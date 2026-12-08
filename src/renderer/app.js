@@ -1330,6 +1330,7 @@ function nextPrompt() {
     for (const name of requested) {
       const input = field(name==='username'?'사용자 이름':name==='passphrase'?'개인키 암호':'비밀번호',name,name==='username'?'text':'password');
       input.maxLength=name==='username'?256:16384;
+      if(name==='password')input.required=false;
       if(!explicit && name==='passphrase' && p.session?.needsUsername)input.required=false;
     }
   }

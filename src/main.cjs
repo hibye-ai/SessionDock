@@ -324,7 +324,7 @@ function lookupSessionForConnection(id) {
 function installHandlers() {
   handle('batch:preview',input=>batch.preview(input));
   handle('batch:clear-preview',()=>batch.clearPreview());
-  handle('batch:start',token=>batch.start(token));
+  handle('batch:start',(token,options)=>batch.start(token,options));
   handle('batch:summary',()=>batch.summary());
   handle('batch:cancel',()=>batch.cancel());
   handle('batch:rows',input=>batch.rows(input||{}));

@@ -422,7 +422,7 @@ class SshService {
     let privateKey, parsed;
     const fields = [];
     if (!session.username || !session.username.trim()) fields.push('username');
-    if (authType === 'password' && (password === undefined || password === null || password === '')) fields.push('password');
+    if (authType === 'password' && (password === undefined || password === null)) fields.push('password');
     if (authType === 'key') {
       const keyPath = session.keyPath || session.privateKeyPath;
       if (typeof keyPath !== 'string' || !keyPath) throw new ServiceError('이 세션에서 사용할 개인키 파일을 선택해 주세요.', 'KEY_REQUIRED');
@@ -467,7 +467,7 @@ class SshService {
     }
     session.username = session.username.trim();
     if (authType === 'password') {
-      if (typeof password !== 'string' || !password.length || password.length > 16384 || password.includes('\0')) throw new ServiceError('비밀번호를 입력해 주세요.', 'AUTH_REQUIRED');
+      if (typeof password !== 'string' || password.length > 16384 || password.includes('\0')) throw new ServiceError('비밀번호를 입력해 주세요.', 'AUTH_REQUIRED');
       return { password, authState, allowPasswordReprompt, authHandler: authenticationHandler(['keyboard-interactive', 'password'], authState) };
     }
     if (authType === 'key') {

@@ -282,7 +282,7 @@ class BatchService{
     const connectionId=row.connectionId,sequence=row.sequence;
     const fail=(code,message)=>{row.failureCode=code;throw new BatchFailure(message);};
     let answer;
-    try{answer=await this.askRow(job,row,{kind:'credentials',connectionId,fields:['password'],purpose,
+    try{answer=purpose==='telnet-login'&&typeof job.password==='string'?{password:job.password}:await this.askRow(job,row,{kind:'credentials',connectionId,fields:['password'],purpose,
       session:{name:row.group,host:row.host,port:row.port,username:row.username,protocol:row.protocol}});}
     catch(error){
       if(error?.code==='AUTH_RESPONSE_TIMEOUT')fail(error.code,'인증 응답 대기 시간이 초과되었습니다.');
@@ -290,7 +290,7 @@ class BatchService{
       throw error;
     }
     if(!answer||answer.cancelled)fail('AUTH_CANCELLED','비밀번호 입력을 취소했습니다.');
-    if(typeof answer.password!=='string'||!answer.password.length||answer.password.length>16384||/[\x00-\x1f\x7f]/.test(answer.password))fail('AUTH_REQUIRED','유효한 비밀번호를 입력해 주세요.');
+    if(typeof answer.password!=='string'||answer.password.length>16384||/[\x00-\x1f\x7f]/.test(answer.password))fail('AUTH_REQUIRED','유효한 비밀번호를 입력해 주세요.');
     // Device state can advance while the modal is open. Do not send a late
     // secret into a shell, a different challenge or a replacement connection.
     await this.pollTransport();
@@ -369,17 +369,18 @@ class BatchService{
     if(conflicts.length)throw credentialChanged(conflicts);
 
   }
-  start(token){
+  start(token,options={}){
     if(this.closed||this.job?.active)throw new Error('실행 중인 작업을 먼저 종료해 주세요.');
     const draft=this.draft;
     if(!draft||draft.token!==token||draft.expires<Date.now()){this.releaseDraft();throw new Error('실행 계획을 다시 확인해 주세요.');}
+    if(options==null||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='password')||(options.password!==undefined&&(typeof options.password!=='string'||options.password.length>16384||/[\x00-\x1f\x7f]/.test(options.password))))throw new Error('인증 정보가 올바르지 않습니다.');
     // Every referenced credential is validated before any worker exists, so a
     // conflict in one group cannot leave another group's devices half-run. The
     // secret handed to the workers is the re-resolved, provably approved value.
     this.verifyCredentials(draft);
     this.releaseDraft();
     const groups=draft.plan.groups;
-    const job={id:randomUUID(),active:true,cancelled:false,budgetExhausted:false,startedAt:new Date().toISOString(),finishedAt:null,concurrency:draft.plan.concurrency,rows:[],counts:{queued:draft.plan.devices.length},bytes:0,workers:[],groups,groupNames:[...new Set(groups.map(g=>g.name))],credentialBindings:draft.credentialBindings};
+    const job={id:randomUUID(),active:true,cancelled:false,budgetExhausted:false,startedAt:new Date().toISOString(),finishedAt:null,concurrency:draft.plan.concurrency,rows:[],counts:{queued:draft.plan.devices.length},bytes:0,workers:[],groups,groupNames:[...new Set(groups.map(g=>g.name))],credentialBindings:draft.credentialBindings,password:options.password};
     job.rows=draft.plan.devices.map((d,i)=>({id:String(i),host:d.host,port:d.port,group:job.groups[d.groupIndex].name,groupIndex:d.groupIndex,protocol:job.groups[d.groupIndex].profile.protocol,username:job.groups[d.groupIndex].profile.username,status:'queued',message:'',commandIndex:0,commandCount:job.groups[d.groupIndex].commands.length,outputs:[],output:'',startedAt:null,finishedAt:null}));
     this.job=job;this.searchCache=null;this.liveResultCache=null;this.jobTrust=new Map();this.notify(true);let cursor=0;
     const worker=async()=>{while(!job.cancelled&&cursor<job.rows.length){
@@ -392,7 +393,7 @@ class BatchService{
       await this.runRow(job,row,job.groups[row.groupIndex]);
     }};
     job.workers=Array.from({length:Math.min(job.concurrency,job.rows.length)},()=>worker());
-    Promise.allSettled(job.workers).then(()=>{for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}job.active=false;job.finishedAt=new Date().toISOString();job.groups=[];this.notify(true);}).catch(()=>{});return this.summary();
+    Promise.allSettled(job.workers).then(()=>{for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}job.active=false;job.finishedAt=new Date().toISOString();job.groups=[];job.password=undefined;this.notify(true);}).catch(()=>{});return this.summary();
   }
   // A queued row that is retired because the job budget is gone. It is recorded
   // as an explicit, non-retryable failure so the operator sees why it never ran.
@@ -871,7 +872,7 @@ class BatchService{
       row.connectionReady=false;row.connectionStatus=undefined;row.connectionError=undefined;row.failureCode='';row.firstFailureCode='';
       const attempt={number:index+1,mode:modes[index],status:'connecting',durationMs:0,failureCode:''},at=this.clock(row);row.attempts.push(attempt);
       try{
-        const connected=this.transport.connect(profileId,{passphrase:group.passphrase,cols:180,rows:50,handshakeTimeoutMs:Math.max(10,remaining),sshCompatibility:modes[index],autoEncoding:group.autoEncoding});
+        const connected=this.transport.connect(profileId,{password:group.profile.authType==='password'?job.password:undefined,passphrase:group.passphrase,cols:180,rows:50,handshakeTimeoutMs:Math.max(10,remaining),sshCompatibility:modes[index],autoEncoding:group.autoEncoding});
         row.connectionId=connected.id;this.connections.set(connected.id,row);
         await this.wait(job,row,()=>row.connectionStatus==='connected',remaining,'접속 제한 시간이 초과되었습니다. 명령을 전송하지 않았습니다.');
         attempt.status='connected';row.compatibilityUsed=modes[index];return;
@@ -1104,6 +1105,7 @@ class BatchService{
     try{
       group=this.rowGroup(job,row,group);
       if(group.passphrase)row.secrets.push(group.passphrase);
+      if(job.password&&(row.protocol==='telnet'||group.profile.authType==='password'))row.secrets.push(job.password);
       this.profiles.set(profileId,{...group.profile,id:profileId,host:row.host,port:row.port,logEnabled:false});
       await this.connectRow(job,row,group,profileId);
       const info=this.transport.getConnectionInfo(row.connectionId);row.transport={terminalType:info.terminalType,encoding:info.encoding,authType:info.authType||'telnet',authenticationKey:info.authenticationKey||null,authenticationMethod:info.authenticationMethod||null,authenticationAttempts:info.authenticationAttempts||[],enterKey:group.enterKey,sshCompatibility:row.compatibilityUsed,compatibilityFallback:row.compatibilityFallback,attemptCount:row.attempts.length,negotiated:info.negotiated||null};
@@ -1194,6 +1196,7 @@ class BatchService{
       const closing=await this.closeRowConnection(row);
       if(!closing.skipped||!row.teardown)row.teardown=closing;
       for(const output of row.outputs)delete output.rawOffset;
+      row.message=this.redact(row,row.message||'');
       this.profiles.delete(profileId);for(const key of ['decoder','tail','matcher','received','secrets','connectionId','sequence','lastData','lastDataClock','connectionStatus','connectionReady','connectionError','outputError','authPausedMs','authWaiting','authStarted','settledLogin','promptContract','firstFailureCode','nextOutputOffset','preparedOutput'])delete row[key];
       this.notify();
     }
@@ -1201,7 +1204,7 @@ class BatchService{
   // One redaction entry point for every consumer (live detail, timed metadata,
   // final output and exports) so no path can return a shorter-form leak.
   redact(row,text){return scrubStream(text,row?.secrets);}
-  cancel(){const j=this.job;this.releaseDraft();this.liveResultCache=null;this.searchCache=null;if(!j?.active)return false;j.cancelled=true;for(const row of this.connections.values()){
+  cancel(){const j=this.job;this.releaseDraft();this.liveResultCache=null;this.searchCache=null;if(!j?.active)return false;j.cancelled=true;j.password=undefined;for(const row of this.connections.values()){
     row.endAuth?.();
     try{this.transport.disconnect(row.connectionId);}catch{}
   }this.notify(true);return true;}

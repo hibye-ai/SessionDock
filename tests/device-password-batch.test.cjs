@@ -55,3 +55,26 @@ test('a changed Telnet device challenge blocks a late password and all commands'
   assert.equal(service.exportRows({jobId:service.summary().id})[0].failureCode,'CREDENTIAL_CHALLENGE');
   assert.doesNotMatch(writes,/synthetic-must-not-write|MUST_NOT_WRITE/);
 });
+
+test('one transient password is used for two devices and discarded between runs', async t => {
+  const a=await batchFixture({password:'synthetic-shared'}), b=await batchFixture({password:'synthetic-shared'});
+  t.after(async()=>{await a.close();await b.close();});
+  const asks=[];const service=new BatchService({autoTrustHostKey:true,ask:p=>{asks.push(p);return {password:'synthetic-shared'};}});t.after(()=>service.close());
+  const plan={concurrency:2,groups:[{name:'test',username:a.username,targets:`127.0.0.1:${a.port}\n127.0.0.1:${b.port}`,commands:'echo CHECK',quietMs:100}]};
+  const preview=service.preview(plan);assert.equal(preview.needsPassword,true);
+  service.start(preview.token,{password:'synthetic-shared'});await wait(()=>!service.summary().active);
+  assert.equal(service.summary().counts.success,2);assert.equal(asks.length,0);assert.equal(service.job.password,undefined);
+  assert(!JSON.stringify(service.exportRows({jobId:service.summary().id})).includes('synthetic-shared'));
+  service.start(service.preview(plan).token);await wait(()=>!service.summary().active);
+  assert.equal(service.summary().counts.success,2);assert.equal(asks.length,2);
+  service.start(service.preview(plan).token,{password:'synthetic-shared'});service.cancel();assert.equal(service.job.password,undefined);await wait(()=>!service.summary().active);
+});
+
+test('empty SSH password is attempted and server decides whether to accept it', async t => {
+  const a=await batchFixture({password:''}), b=await batchFixture({password:'synthetic-required'});
+  t.after(async()=>{await a.close();await b.close();});
+  const service=new BatchService({autoTrustHostKey:true,ask:()=>{throw new Error('unexpected prompt');}});t.after(()=>service.close());
+  const plan={concurrency:2,groups:[{name:'test',username:a.username,targets:`127.0.0.1:${a.port}\n127.0.0.1:${b.port}`,commands:'echo CHECK',quietMs:100}]};
+  service.start(service.preview(plan).token,{password:''});await wait(()=>!service.summary().active);
+  assert.equal(service.summary().counts.success,1);assert.equal(service.summary().counts.error,1);
+});
