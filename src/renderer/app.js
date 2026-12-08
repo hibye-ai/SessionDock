@@ -505,6 +505,7 @@ function openSettings() {
 }
 let fontChoices,installedFontFamilies=[...FONT_SUGGESTIONS];
 const fontPickers=[...document.querySelectorAll('input[name="fontFamily"]')].map(input=>installFontPicker(input,{getFamilies:()=>installedFontFamilies}));
+installFontPicker($('session-form').elements.folder,{getFamilies:()=>['',...state.folders],label:'폴더',allowEmpty:true,openOnClick:true,emptyOptionLabel:'최상위 (미분류)',emptyMessage:'일치하는 폴더가 없습니다. 새 폴더 경로를 직접 입력하세요.',noItemsHint:'등록된 폴더가 없습니다. 새 폴더 경로를 직접 입력할 수 있습니다.'});
 function loadFontChoices() {
   if (!fontChoices) {
     $('terminal-font-families').replaceChildren(...FONT_SUGGESTIONS.map(name => { const option=el('option');option.value=name;return option; }));
@@ -778,6 +779,7 @@ async function openFolderPublish(path) {
   folderPublishPlan = plan;
   renderFolderPublishPreview(plan);
   $('folder-publish-confirm').disabled = false;
+  $('folder-publish-replace').disabled = false;
   $('folder-publish-cancel').disabled = false;
   $('folder-publish-close').disabled = false;
   $('folder-publish-dialog').showModal();
@@ -792,32 +794,40 @@ function cancelFolderPublish({ close = true } = {}) {
   if (close && $('folder-publish-dialog').open) $('folder-publish-dialog').close();
   if (token) void api.cancelFolderSharedExport({ token }).catch(() => {});
 }
-async function confirmFolderPublish() {
+async function confirmFolderPublish(mode) {
   if (folderPublishBusy || !folderPublishPlan?.token) return;
   folderPublishBusy = true;
   $('folder-publish-confirm').disabled = true;
+  $('folder-publish-replace').disabled = true;
   $('folder-publish-cancel').disabled = true;
   $('folder-publish-close').disabled = true;
   $('folder-publish-error').textContent = '';
   try {
-    const result = await api.saveFolderSharedExport({ token: folderPublishPlan.token, confirm: true });
+    const result = await api.saveFolderSharedExport({ token: folderPublishPlan.token, confirm: true, mode });
     if (!result) {
-      toast('공유 세션 저장을 취소했습니다.');
+      toast(mode === 'replace' ? '기존 JSON 덮어쓰기를 취소했습니다.' : '새 JSON 저장을 취소했습니다.');
       return;
     }
     folderPublishPlan = null;
     $('folder-publish-rows').replaceChildren();
     if ($('folder-publish-dialog').open) $('folder-publish-dialog').close();
-    toast(`${result.folder} 폴더의 세션 ${result.sessionCount}개를 공유 JSON으로 저장했습니다.`);
+    const fileName = result.path ? result.path.split(/[\\/]/).pop() : '';
+    toast(mode === 'replace'
+      ? `${result.folder} 폴더의 세션 ${result.sessionCount}개로 ${fileName || '기존 공유 JSON'} 파일을 덮어썼습니다.`
+      : `${result.folder} 폴더의 세션 ${result.sessionCount}개를 ${fileName || '새 공유 JSON'} 파일로 저장했습니다.`);
   } catch (error) {
     const msg = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
     $('folder-publish-error').textContent = msg;
-    if (/변경되었|만료|다시 확인/.test(msg)) folderPublishPlan = null;
+    if (/창을 닫고 다시 확인|미리보기가 (?:유효하지|만료)/.test(msg)) folderPublishPlan = null;
   } finally {
     folderPublishBusy = false;
     $('folder-publish-confirm').disabled = !folderPublishPlan;
+    $('folder-publish-replace').disabled = !folderPublishPlan;
     $('folder-publish-cancel').disabled = false;
     $('folder-publish-close').disabled = false;
+    if ($('folder-publish-dialog').open) {
+      (folderPublishPlan ? $(mode === 'replace' ? 'folder-publish-replace' : 'folder-publish-confirm') : $('folder-publish-cancel')).focus();
+    }
   }
 }
 function openSessionMove(session) {
@@ -1329,6 +1339,16 @@ function nextPrompt() {
     for (const name of requested) {
       const input = field(name==='username'?'사용자 이름':name==='passphrase'?'개인키 암호':'비밀번호',name,name==='username'?'text':'password');
       input.maxLength=name==='username'?256:16384;
+      if(name==='password'){
+        input.required=false;
+        input.placeholder='비밀번호 입력 (없으면 비워 둠)';
+        const sshPassword=p.purpose!=='enable'&&p.purpose!=='telnet-login';
+        if(!p.batch&&!p.purpose)$('prompt-submit').textContent='연결';
+        body.append(el('p','field-hint',sshPassword
+          ?(p.batch?'비운 채 확인하면 비밀번호 없이 접속을 시도하며, 빈 비밀번호를 허용하는 장비에서만 동작합니다. 취소하면 이 장비의 인증을 중단합니다.'
+            :'비운 채 연결하면 비밀번호 없이 접속을 시도하며, 빈 비밀번호를 허용하는 장비에서만 동작합니다. 취소하면 연결을 중단합니다.')
+          :'비밀번호가 없으면 비운 채 확인할 수 있습니다. 취소하면 이 장비의 인증을 중단합니다.'));
+      }
       if(!explicit && name==='passphrase' && p.session?.needsUsername)input.required=false;
     }
   }
@@ -2048,7 +2068,8 @@ document.querySelector('.sidebar .dock-heading').addEventListener('contextmenu',
 $('folder-form').addEventListener('submit', saveFolder);
 $('move-session-form').addEventListener('submit', moveSession);
 $('rename-session-form').addEventListener('submit', renameSession);
-listen('folder-publish-confirm', confirmFolderPublish);
+listen('folder-publish-confirm', () => confirmFolderPublish('new'));
+listen('folder-publish-replace', () => confirmFolderPublish('replace'));
 listen('folder-publish-cancel', () => cancelFolderPublish());
 listen('folder-publish-close', () => cancelFolderPublish());
 $('folder-publish-dialog').addEventListener('cancel', event => { event.preventDefault(); cancelFolderPublish(); });

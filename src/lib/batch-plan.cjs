@@ -118,7 +118,7 @@ function normalizePlan(input,resolveCredential,options={}){
 
   return {groups,devices,concurrency,duplicates};
 }
-function publicPlan(plan){return {concurrency:plan.concurrency,deviceCount:plan.devices.length,duplicates:plan.duplicates,
+function publicPlan(plan){return {needsPassword:plan.groups.some(g=>g.profile.protocol==='telnet'||g.profile.authType==='password'),concurrency:plan.concurrency,deviceCount:plan.devices.length,duplicates:plan.duplicates,
   commandCount:plan.devices.reduce((sum,d)=>sum+plan.groups[d.groupIndex].commands.length,0),
   groups:plan.groups.map(g=>({name:g.name,protocol:g.profile.protocol,username:g.profile.username,deviceCount:plan.devices.filter(d=>d.groupIndex===g.index).length,targets:plan.devices.filter(d=>d.groupIndex===g.index).map(d=>({host:d.host,port:d.port})),commands:[...g.commands],completion:g.completion,prompt:g.prompt,enableCommand:g.enableCommand,pagingMode:g.pagingMode,sshCompatibility:g.sshCompatibility}))};}
 module.exports={normalizePlan,publicPlan,parseTargets,MAX_DEVICES};

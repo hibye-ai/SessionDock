@@ -38,3 +38,13 @@ test('saved/quick, common and batch configuration do not offer device password i
   assert.doesNotMatch(renderer('operations-ui.js'), /hasPassword|clearPasswordField\b/);
   assert.doesNotMatch(renderer('batch-ui.js'), /name="(?:password|enablePassword)"/);
 });
+
+test('empty password is accepted distinctly from cancellation and does not alter agent authentication', async () => {
+  let reply={password:''},asks=0;
+  const service=new SshService({lookupSession:()=>null,knownHosts:new Map(),emit:()=>{},ask:()=>{asks++;return reply;}});
+  const connection={id:'test',closed:false,pending:new Set()};service.connections.set(connection.id,connection);
+  const session={name:'test',host:'127.0.0.1',port:22,username:'user',authType:'password'};
+  const auth=await service._authentication(connection,{...session});assert.equal(auth.password,'');assert.equal(auth.authHandler(null,false),'none');assert.equal(auth.authHandler(['password'],false),'password');
+  reply={cancelled:true};await assert.rejects(service._authentication(connection,{...session}),error=>error.code==='AUTH_CANCELLED');
+  const before=asks;const agent=await service._authentication(connection,{...session,authType:'agent',agentPath:'/synthetic/agent'});assert.equal(agent.agent,'/synthetic/agent');assert.equal(asks,before);
+});

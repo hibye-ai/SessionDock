@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const testPython = require('./python-runtime.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,12 +25,29 @@ function temporary(t) {
 }
 function trustedBuildFixture(root) {
   const project = path.resolve(__dirname, '..');
-  for (const relative of ['scripts/build-release.cjs', 'scripts/release-integrity.cjs', 'analysis/python-runtime-manifest.json']) {
+  for (const relative of ['scripts/build-release.cjs', 'scripts/release-integrity.cjs', 'build-inputs/python-runtime-manifest.json']) {
     const target = path.join(root, relative);
     fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(project, relative), target);
   }
   return { wrapper: path.join(root, 'scripts/build-release.cjs'), env: { ...process.env } };
 }
+
+test('build runtime verification requires prepared matching manifest and pinned regular files', t => {
+  const root = temporary(t), scripts = path.join(root, 'scripts');
+  fs.mkdirSync(scripts); fs.mkdirSync(path.join(root, 'build-inputs'));
+  fs.mkdirSync(path.join(root, 'analysis')); fs.mkdirSync(path.join(root, 'assets/python-runtime'), {recursive:true});
+  fs.copyFileSync(path.resolve('scripts/verify-python-runtime.cjs'), path.join(scripts, 'verify-python-runtime.cjs'));
+  const runtime = path.join(root, 'assets/python-runtime/python.exe');
+  const manifest = JSON.stringify({files:[{name:'python.exe',sha256:createHash('sha256').update('pinned').digest('hex')}]});
+  fs.writeFileSync(path.join(root, 'build-inputs/python-runtime-manifest.json'), manifest);
+  const verify = require(path.join(scripts, 'verify-python-runtime.cjs'));
+  assert.throws(verify);
+  fs.writeFileSync(path.join(root, 'analysis/python-runtime-manifest.json'), '{}'); assert.throws(verify);
+  fs.writeFileSync(path.join(root, 'analysis/python-runtime-manifest.json'), manifest); assert.throws(verify);
+  fs.writeFileSync(runtime, 'pinned'); verify();
+  fs.writeFileSync(runtime, 'tampered'); assert.throws(verify);
+  fs.writeFileSync(runtime, 'pinned'); fs.writeFileSync(path.join(path.dirname(runtime), 'extra'), 'extra'); assert.throws(verify);
+});
 
 test('a signed release fails closed without an organization certificate', () => {
   assert.throws(() => signingConfig(true, {}), /인증서/);
@@ -84,6 +102,7 @@ test('npm run dist preserves spaced output options and builds the renderer first
 const Module = require('node:module'), fs = require('node:fs');
 const original = Module._load;
 Module._load = function(name, ...args) {
+  if (name === './verify-python-runtime.cjs') return () => {};
   if (name === 'electron-builder') return {
     build: async options => { fs.appendFileSync('order.txt','builder\\n'); fs.writeFileSync('calls.json',JSON.stringify(options)); },
     Platform: { WINDOWS: { createTarget: () => ['portable-x64'] } }, Arch: { x64: 1 }
@@ -127,13 +146,13 @@ Module._load = function(name,...args) {
 test('explicit CI build-only mode avoids the mapped drive and does not bypass signing checks',t=>{
   assert.equal(buildOptions(['--build-only'],{}).publish,'never');assert.throws(()=>buildOptions(['--build-only','--build-only'],{}));assert.throws(()=>buildOptions(['--build-only','--signed'],{}),/인증서/);
   const root=temporary(t),preload=path.join(root,'mock.cjs');
-  fs.writeFileSync(preload,`const Module=require('node:module'),original=Module._load;Module._load=function(name,...args){if(name==='electron-builder')return{build:async()=>{},Platform:{WINDOWS:{createTarget:()=>[]}},Arch:{x64:1}};if(name==='./publish-portable.cjs')return{prepareZip:()=>{},publishZip:()=>{throw Error('PUBLISH_MUST_NOT_RUN')}};if(name==='./release-manifest.cjs')return{writeManifest:async()=>{}};return original.call(this,name,...args);};`);
+  fs.writeFileSync(preload,`const Module=require('node:module'),original=Module._load;Module._load=function(name,...args){if(name==='./verify-python-runtime.cjs')return()=>{};if(name==='electron-builder')return{build:async()=>{},Platform:{WINDOWS:{createTarget:()=>[]}},Arch:{x64:1}};if(name==='./publish-portable.cjs')return{prepareZip:()=>{},publishZip:()=>{throw Error('PUBLISH_MUST_NOT_RUN')}};if(name==='./release-manifest.cjs')return{writeManifest:async()=>{}};return original.call(this,name,...args);};`);
   const result=spawnSync(process.execPath,['--require',preload,path.resolve(__dirname,'../scripts/build-release.cjs'),'--build-only'],{cwd:root,encoding:'utf8',windowsHide:true,timeout:10000});assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
 });
 
 test('a failed builder never publishes or starts old-release cleanup',t=>{
   const root=temporary(t),preload=path.join(root,'mock.cjs');
-  fs.writeFileSync(preload,`const Module=require('node:module'),original=Module._load;Module._load=function(name,...args){if(name==='electron-builder')return{build:async()=>{process.on('exit',()=>{process.exitCode=0;});throw Error('SYNTHETIC_BUILD_FAILURE')},Platform:{WINDOWS:{createTarget:()=>[]}},Arch:{x64:1}};if(name==='./publish-portable.cjs')throw Error('PUBLISH_MUST_NOT_RUN');return original.call(this,name,...args);};`);
+  fs.writeFileSync(preload,`const Module=require('node:module'),original=Module._load;Module._load=function(name,...args){if(name==='./verify-python-runtime.cjs')return()=>{};if(name==='electron-builder')return{build:async()=>{process.on('exit',()=>{process.exitCode=0;});throw Error('SYNTHETIC_BUILD_FAILURE')},Platform:{WINDOWS:{createTarget:()=>[]}},Arch:{x64:1}};if(name==='./publish-portable.cjs')throw Error('PUBLISH_MUST_NOT_RUN');return original.call(this,name,...args);};`);
   const result=spawnSync(process.execPath,['--require',preload,path.resolve(__dirname,'../scripts/build-release.cjs'),'--build-only'],{cwd:root,encoding:'utf8',windowsHide:true,timeout:10000});assert.ifError(result.error);assert.equal(result.status,1);assert.match(result.stderr,/SYNTHETIC_BUILD_FAILURE/);assert(!result.stderr.includes('PUBLISH_MUST_NOT_RUN'));
 });
 
@@ -144,7 +163,7 @@ test('installed builder preserves pinned Python copies but signs the app, portab
     shouldSignFile: WinPackager.prototype.shouldSignFile, signIf: WinPackager.prototype.signIf,
     async _sign(file) { signedFiles.push(file); fs.appendFileSync(file, 'SYNTHETIC_SIGNATURE'); return true; } };
   const transformer = WinPackager.prototype.createTransformerForExtraFiles.call(packager, { appOutDir });
-  const copier = new FileCopier(() => false, transformer), manifest = require('../analysis/python-runtime-manifest.json');
+  const copier = new FileCopier(() => false, transformer), manifest = require('../build-inputs/python-runtime-manifest.json');
   for (const { name } of manifest.files) {
     for (const prefix of ['C:\\source\\assets\\python-runtime\\', 'C:/output/resources/python-runtime/']) {
       assert.equal(packager.shouldSignFile(prefix + name, true), false, name);
@@ -152,9 +171,11 @@ test('installed builder preserves pinned Python copies but signs the app, portab
   }
   const destination = path.join(appOutDir, 'resources/python-runtime'); fs.mkdirSync(destination, { recursive: true });
   for (const file of manifest.files.filter(file => file.name.endsWith('.exe'))) {
-    const source = path.resolve(__dirname, '../assets/python-runtime', file.name), target = path.join(destination, file.name);
+    const source = process.platform === 'win32' ? path.resolve(__dirname, '../assets/python-runtime', file.name) : path.join(root, file.name), target = path.join(destination, file.name);
+    if (process.platform !== 'win32') fs.writeFileSync(source, 'fixture executable');
     await copier.copy(source, target, fs.statSync(source));
-    assert.equal(createHash('sha256').update(fs.readFileSync(target)).digest('hex'), file.sha256);
+    assert.deepEqual(fs.readFileSync(target), fs.readFileSync(source));
+    if (process.platform === 'win32') assert.equal(createHash('sha256').update(fs.readFileSync(target)).digest('hex'), file.sha256);
   }
   assert.deepEqual(signedFiles, []);
   const otherSource = path.join(root, 'tools/python.exe'), otherTarget = path.join(appOutDir, 'resources/tools/python.exe');
@@ -190,6 +211,7 @@ test('build-release passes allowVersionReset to publishZip and only on explicit 
   fs.writeFileSync(preload, `
 const Module = require('node:module'), fs = require('node:fs'), original = Module._load;
 Module._load = function(name, ...args) {
+  if (name === './verify-python-runtime.cjs') return () => {};
   if (name === 'electron-builder') return { build: async () => {}, Platform: { WINDOWS: { createTarget: () => ['portable-x64'] } }, Arch: { x64: 1 } };
   if (name === './release-manifest.cjs') return { writeManifest: async () => {} };
   if (name === './publish-portable.cjs') return { prepareZip: () => {}, publishZip: options => {
@@ -214,16 +236,16 @@ Module._load = function(name, ...args) {
   }
 });
 
-test('package.json and both package-lock root versions stay on 0.1.8', () => {
+test('package.json and both package-lock root versions stay on 0.1.9', () => {
   const pkg = require('../package.json');
   const lock = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package-lock.json'), 'utf8'));
-  assert.equal(pkg.version, '0.1.8');
-  assert.equal(lock.version, '0.1.8');
-  assert.equal(lock.packages[''].version, '0.1.8');
+  assert.equal(pkg.version, '0.1.9');
+  assert.equal(lock.version, '0.1.9');
+  assert.equal(lock.packages[''].version, '0.1.9');
   assert.equal(lock.name, pkg.name);
   assert.equal(lock.packages[''].name, pkg.name);
   // The portable artifact name embeds this version, so a drift would publish
-  // SessionDock-<other>-portable.exe while the UI reports 0.1.8.
+  // SessionDock-<other>-portable.exe while the UI reports 0.1.9.
   assert.equal(pkg.build.portable.artifactName, 'SessionDock-${version}-portable.exe');
   assert.equal(pkg.build.appId, 'local.sessiondock.app');
 });
@@ -244,10 +266,10 @@ test('ZIP-only manifest ignores a stale same-version portable and waits for fuse
   const zipName = 'SessionDock.zip';
   const portableName = `SessionDock-${require('../package.json').version}-portable.exe`;
   fs.writeFileSync(path.join(dir,'SessionDock.exe'),'app');
-  const made=spawnSync(path.resolve('assets/python-runtime/python.exe'),['-B','-c',"import importlib.util,sys;s=importlib.util.spec_from_file_location('f',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m.make_zip(sys.argv[2],sys.argv[3])",path.resolve('tests/updater_helper.py'),path.join(output,zipName),require('../package.json').version],{encoding:'utf8',windowsHide:true});assert.equal(made.status,0,made.stderr);
+  const made=spawnSync(testPython,['-B','-c',"import importlib.util,sys;s=importlib.util.spec_from_file_location('f',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m.make_zip(sys.argv[2],sys.argv[3])",path.resolve('tests/updater_helper.py'),path.join(output,zipName),require('../package.json').version],{encoding:'utf8',windowsHide:true});assert.equal(made.status,0,made.stderr);
   fs.writeFileSync(path.join(output,portableName),'stale');
   const script=path.join(root,'check.cjs');
-  fs.writeFileSync(script, "const M=require('node:module'),o=M._load; M._load=function(n,...a){if(n==='./package-security.cjs')return {verifyFuses:async()=>{await new Promise(r=>setTimeout(r,20));return {checked:true}}};if(n==='./verify-release-signature.cjs')return {signatureStatus:()=>({status:'fixture'})};return o.call(this,n,...a)}; require("+JSON.stringify(path.resolve(__dirname,'../scripts/release-manifest.cjs'))+").writeManifest({project:"+JSON.stringify(root)+",directory:"+JSON.stringify(dir)+"}).catch(e=>{console.error(e);process.exitCode=1})");
+  fs.writeFileSync(script, "const M=require('node:module'),o=M._load; M._load=function(n,...a){if(n==='./publish-portable.cjs' && process.platform!=='win32')return {zipVersion:()=>"+JSON.stringify(require('../package.json').version)+"};if(n==='./package-security.cjs')return {verifyFuses:async()=>{await new Promise(r=>setTimeout(r,20));return {checked:true}}};if(n==='./verify-release-signature.cjs')return {signatureStatus:()=>({status:'fixture'})};return o.call(this,n,...a)}; require("+JSON.stringify(path.resolve(__dirname,'../scripts/release-manifest.cjs'))+").writeManifest({project:"+JSON.stringify(root)+",directory:"+JSON.stringify(dir)+"}).catch(e=>{console.error(e);process.exitCode=1})");
   const result=spawnSync(process.execPath,[script],{encoding:'utf8',windowsHide:true});assert.equal(result.status,0,result.stderr);
   const manifest=JSON.parse(fs.readFileSync(path.join(output,'release-manifest.json'),'utf8'));assert.deepEqual(manifest.artifacts.map(a=>a.kind),['zip']);assert.equal(manifest.file,zipName);assert.equal(manifest.fuses.checked,true);assert(!manifest.signatures.portable);
   assert(!fs.readFileSync(path.join(output,'SHA256SUMS.txt'),'utf8').includes('portable'));

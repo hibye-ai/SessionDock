@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "publicationApproved": false,
-  "scope": "SessionDock 0.1.8 public source snapshot and Windows build inputs.",
+  "scope": "SessionDock 0.1.9 public source snapshot and Windows build inputs.",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,7 +9,7 @@
     },
     {
       "path": ".github/workflows/windows.yml",
-      "sha256": "53ff03b056c7a60fa83d19159b220d671d4427ee92a8ff75413bfea5e851b3ee"
+      "sha256": "387d7f769c7ddcc249650eb3e2241c0723f890b43aac0feb8b394999466ecb23"
     },
     {
       "path": ".gitignore",
@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "c2b9ed2cfea14e544160291117cf90255becab8c46c6b34b3b0d705ad2bf96c7"
+      "sha256": "ff6fe81d9db6d1676b16efe592a758dd1ded2bd395b2096c13896e5a0d268e21"
     },
     {
       "path": "assets/automation/python_bridge.py",
@@ -101,11 +101,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "8f21e6e35c8b5830d39e9c7cf3afeed98c04d4ebb87ce3a6e4500a3f2234213f"
+      "sha256": "48a4a8c8f1ca8a74c2f3edf103f4cbe87907f1d2a77bc7d78bc1b005f8915c8f"
     },
     {
       "path": "package.json",
-      "sha256": "175d3a554ee32423b3d3e1682278dcaeec5331584fcc275ed69d2928dac3df9f"
+      "sha256": "4e364cf51e092eac069128e402d3f15bb537c62fc560441635c42c3303477bfe"
     },
     {
       "path": "scripts/after-pack.cjs",
@@ -124,7 +124,7 @@
     },
     {
       "path": "scripts/build-release.cjs",
-      "sha256": "93eeee102ffd6a2d07ea6ef53ab4ae701dca8050af6ceb2a101ec4c11f09b921"
+      "sha256": "1f5e144214452841e69871bca29cf8255c435b10f9feeceeaaf1e27dbde85ece"
     },
     {
       "path": "scripts/color-fixture.cjs",
@@ -230,7 +230,7 @@
     },
     {
       "path": "src/lib/atomic-rename.cjs",
-      "sha256": "5550dfc5b033aafa487d1933425eae404071cce0ee434642cf25e4f11c7f8ca2"
+      "sha256": "5f8e175505504cedb3cd4092049b92169a131665c7f24bb048376664a1295dec"
     },
     {
       "path": "src/lib/automation-regex-worker.cjs",
@@ -262,7 +262,7 @@
     },
     {
       "path": "src/lib/batch-plan.cjs",
-      "sha256": "00d435297ae9cc67bf1b355ad781fb8a829d24708349932b49fa12e496058798"
+      "sha256": "874bad64e87947af6122408301e556a9e618dc23c9c5556cbde1a1764479a36b"
     },
     {
       "path": "src/lib/batch-search.cjs",
@@ -270,7 +270,7 @@
     },
     {
       "path": "src/lib/batch-service.cjs",
-      "sha256": "f8f4698831b7e83a69a49c3fc552e428b5dcd5b130dd97264254aa58899078bc"
+      "sha256": "91c39f5e6666237fa033611ca2ff28181cdd927265eb05d1c23da418f35ea53e"
     },
     {
       "path": "src/lib/batch-terminal.cjs",
@@ -298,11 +298,11 @@
     },
     {
       "path": "src/lib/folder-shared-export-ipc.cjs",
-      "sha256": "4c90b5fd6b9f092bd7f895a0a7b404249088e032eca39e52379df7be271bbf98"
+      "sha256": "c78d711c7ab1430c1aa499ac488c95ebf6a90de9aa589cc08c6676777de345ec"
     },
     {
       "path": "src/lib/folder-shared-export.cjs",
-      "sha256": "102d3953dc392b384d1e66311dfc561c71c67953f976f1cefe7704c97f8ea003"
+      "sha256": "4603a5229af0379d321e98dc9e88317353c410f2b76a9b9c1383c9c152b2aee6"
     },
     {
       "path": "src/lib/hybrid-connect.cjs",
@@ -409,7 +409,7 @@
     },
     {
       "path": "src/lib/ssh-service.cjs",
-      "sha256": "91f27b3f2403c34df9ce9bb2c064774f89fbaea3f4a225c9b0b424af02dc7983"
+      "sha256": "5aa3041cd25f5649baa9ac6ebc35e1e3f41abff00f972db042b52d8a0281d0cf"
     },
     {
       "path": "src/lib/system-fonts.cjs",
@@ -477,7 +477,7 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "fc1f2a5424c935da3f6f6d11b16d1f0f389fffdbe12e199e5c23f4502530e6ac"
+      "sha256": "add3205bf39012ace741b19e02e140215927251b38f635df3dd32df11a250e4a"
     },
     {
       "path": "src/preload.cjs",
@@ -493,15 +493,15 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "9f2f8c9860c2a373eb50abd02f896c5b5992cf97c1fbeb7b178993acca8cdf6e"
+      "sha256": "91622620dd46a144b08dad710baf14ed9e003828d56e6624130f35b271f4122a"
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "3e4089ac059345afdb8d807cc966fb2eff90894543e99193562a42e3e4dac95e"
+      "sha256": "07a264b321b6f7ae2ead0b066a396b00b7331b9c3cd64dd40fc329e9bc1b236a"
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "d5198eacfccf76c5d7eda6f101b83df06047be752f11670e0124273883100448"
+      "sha256": "64d771805dd20d68958d7e8b8baf4107d1609e32ba7e572045a0498edb3df3fa"
     },
     {
       "path": "src/renderer/command-privacy.cjs",
@@ -517,15 +517,15 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "c6a1774e1edeeffdc2ef149cc0e3f824b2984cb9e908e0d0c1f0cbfcbaf7248c"
+      "sha256": "da38f7ca22aaf08d9979da75eaa94edf350ddcc145b6df38d0ecacf2ee0e8392"
     },
     {
       "path": "src/renderer/font-picker.css",
-      "sha256": "fcc21d9a9bd286393996d2a84c084982eec18c247bbb7ee6b69e89117d698546"
+      "sha256": "ed2b38dacec316ebd58a575437728e52563f08e2cb88feb306ff8e015f2ad876"
     },
     {
       "path": "src/renderer/font-picker.js",
-      "sha256": "0d5121aa35762876567c7725d54651c22e24cced99f6914747edbaf8aca8c09c"
+      "sha256": "4379b670c9f5d1f31863df4c7943d3d65ed44981aacff180821b0133efeebcbc"
     },
     {
       "path": "src/renderer/ime-composition.js",
@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "eae12c5e34d6f0d9fd3b0c0affe087ec2e8b52df4d815cdbd1e1a685d5bfaa51",
+      "sha256": "f164b0f87ada9b99f9ec37fd1917ceb36455d1a3b02c1406a13004cde8ff59e0",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -636,22 +636,22 @@
     },
     {
       "path": "tests/dependency-security.test.cjs",
-      "sha256": "21a757efd8dbc68e083bcb9c40aff205a52ec2a7238fddceb0ed1c77cf61a420"
+      "sha256": "e24c9dd9e9c89271c3ea73d70a4c4a9c8852d2c41c11cebd1b1f298db5a75ffa"
     },
     {
       "path": "tests/device-password-batch.test.cjs",
-      "sha256": "b37a5a1160de6caf6fbdf1aedf7f82afe9fc8049e1ec8732754d2f5e0a49ca08",
+      "sha256": "bd82a1e3f471ccac266f89176762090d9f127dfb261ffd7c6d0551d28a5702e0",
       "reviewedFindings": [
         {
           "category": "credentialLiteral",
-          "count": 7,
+          "count": 13,
           "reason": "Synthetic credentials supplied to loopback test connections."
         }
       ]
     },
     {
       "path": "tests/device-password-boundary.test.cjs",
-      "sha256": "2db18163931729efef087f19a958f98613c7fb900b94658988eb8142d0be0d77"
+      "sha256": "dc6240ebec886c698eb95d5f903b7ec522236a3e1b1ed5a13880b03da812dc61"
     },
     {
       "path": "tests/device-password-store.test.cjs",
@@ -659,15 +659,15 @@
     },
     {
       "path": "tests/release-config.test.cjs",
-      "sha256": "a60148d8329711a5ec2a125d08b2fc89fbaf09ba994c41e9935be13c9537acc1"
+      "sha256": "17f6cebf40dc65da168b05380b698c092dbd38cc3a38a9e67e94abf4ac6b59a3"
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
-      "sha256": "90da8c70728eceb0ad5ba77da58b89a85d0d3e12714be733fcf1de847d286d5c"
+      "sha256": "9b0d48110ea62461d5146b28d0aeabe82e170888cffb93c44e809d604d90b9bd"
     },
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",
-      "sha256": "5cc257b6c6d2a31640f6e9586a96846c2ac1169b6ac553a0ef8ff93c97166660"
+      "sha256": "61a45df13bd45a84c18377e47b8ce7503e9e97b25df368037c1b89d4cd024207"
     },
     {
       "path": "tests/telnet-service.test.cjs",
@@ -679,11 +679,11 @@
     },
     {
       "path": "tests/update-internet.test.cjs",
-      "sha256": "b93d74f315808abffafb14041d96f5b43a17ec169b5049d3e7c729d3a2ed1083"
+      "sha256": "4c225bbe4730ee16cd3bb8f52eb80d95bf73e4e52583ccb60e2435a466becb0c"
     },
     {
       "path": "tests/update-service.test.cjs",
-      "sha256": "9821b9ca3c93ab177273d793711e3a96d4473c215b5d2c52c55f9795597146a7"
+      "sha256": "744bbf821611ee02ad49654a568e3611b5c0c8db2ee6adc41738f76647ee5462"
     },
     {
       "path": "tests/updater_helper.py",

@@ -1,6 +1,6 @@
 'use strict';
 const { build, Platform, Arch } = require('electron-builder');
-const pythonFiles = require('../analysis/python-runtime-manifest.json').files;
+const pythonFiles = require('../build-inputs/python-runtime-manifest.json').files;
 
 // electron-builder 26's signExts supports negative, literal path suffixes.
 // Cover source assets and copied resources, on both native path separators.
@@ -58,6 +58,7 @@ async function main() {
   const { allowVersionReset, ...builderOptions } = options;
   console.log(signed ? '인증서 서명이 필수인 Windows 배포본을 빌드합니다.' : '로컬 검증용 Windows 배포본을 빌드합니다. Authenticode 서명 없음.');
   if (allowVersionReset) console.log('--allow-version-reset: 더 최신 버전이 있어도 이 빌드를 게시합니다.');
+  require('./verify-python-runtime.cjs')();
   await build(builderOptions);
   const path = require('node:path');
   const output = path.resolve(options.config.directories?.output || 'dist');

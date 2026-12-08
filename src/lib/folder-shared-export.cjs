@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { assertOutputPathAsync } = require('./session-file.cjs');
+const { atomicRename } = require('./atomic-rename.cjs');
 
 // Match SharedSessions (src/lib/shared-sessions.cjs) and Admin (admin/core.py) limits.
 const MAX_SHARED_SESSIONS = 5000;
@@ -202,7 +203,7 @@ async function replaceConfirmedJson(filename, bytes, expected, protectedFiles, v
   const check = async () => {
     const current = await inspectJsonDestination(filename, protectedFiles());
     if (!expected.stamp || current.target !== expected.target || current.stamp !== expected.stamp) {
-      throw failure('대상 파일이 변경되었습니다. 다시 확인해 주세요.', 'ERR_OUTPUT_CHANGED');
+      throw failure('선택한 파일이 확인 중 변경되었습니다. 내용을 확인한 뒤 덮어쓸 파일을 다시 선택해 주세요.', 'ERR_OUTPUT_CHANGED');
     }
     validate();
   };
@@ -217,8 +218,7 @@ async function replaceConfirmedJson(filename, bytes, expected, protectedFiles, v
     await handle.sync();
     await handle.close();
     handle = undefined;
-    await check();
-    await fs.promises.rename(temporary, expected.target);
+    await atomicRename(temporary, expected.target, { beforeRename: check });
     created = false;
     return { path: expected.target, bytes: bytes.length };
   } catch (error) {
@@ -233,7 +233,7 @@ async function replaceConfirmedJson(filename, bytes, expected, protectedFiles, v
 async function writeFreshJsonExclusive(filename, bytes, protectedFiles = [], validate = () => {}) {
   validateBytes(bytes);
   const { target, stamp } = await inspectJsonDestination(filename, protectedFiles);
-  if (stamp !== null) throw failure('같은 이름의 파일이 있습니다. 다시 저장해 주세요.', 'ERR_FILE_EXISTS');
+  if (stamp !== null) throw failure('같은 이름의 파일이 이미 있습니다. 다른 파일 이름을 입력하거나 기존 JSON 덮어쓰기를 선택해 주세요.', 'ERR_FILE_EXISTS');
   validate();
   const flags = fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW || 0);
   let handle;
@@ -254,7 +254,7 @@ async function writeFreshJsonExclusive(filename, bytes, protectedFiles = [], val
       try { await fs.promises.unlink(target); } catch { /* preserve original error */ }
     }
     if (error.code === 'EEXIST' || error.code === 'EISDIR') {
-      throw failure('저장 중 같은 이름의 파일이 생겼습니다. 다시 저장해 주세요.', 'ERR_FILE_EXISTS');
+      throw failure('저장 중 같은 이름의 파일이 생겼습니다. 다른 파일 이름을 입력하거나 기존 JSON 덮어쓰기를 선택해 주세요.', 'ERR_FILE_EXISTS');
     }
     if (error.code?.startsWith('ERR_')) throw error;
     throw failure('파일을 저장하지 못했습니다. 경로와 쓰기 권한을 확인해 주세요.', 'ERR_SHARED_WRITE');

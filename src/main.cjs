@@ -324,7 +324,7 @@ function lookupSessionForConnection(id) {
 function installHandlers() {
   handle('batch:preview',input=>batch.preview(input));
   handle('batch:clear-preview',()=>batch.clearPreview());
-  handle('batch:start',token=>batch.start(token));
+  handle('batch:start',(token,options)=>batch.start(token,options));
   handle('batch:summary',()=>batch.summary());
   handle('batch:cancel',()=>batch.cancel());
   handle('batch:rows',input=>batch.rows(input||{}));
@@ -817,7 +817,7 @@ app.whenReady().then(() => {
   });
   electronSession.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   require('./lib/session-table-ipc.cjs').registerTableImport({handle,dialog,getWindow:()=>window,store,protectedFiles:protectedOutputFiles,owner:()=>rendererEpoch});
-  require('./lib/folder-shared-export-ipc.cjs').registerFolderSharedExport({handle,dialog,getWindow:()=>window,store,protectedFiles:()=>[...protectedOutputFiles(),...shared.listSources().map(source=>source.path)],owner:()=>rendererEpoch,isShuttingDown:()=>updateShutdown||quitting});
+  require('./lib/folder-shared-export-ipc.cjs').registerFolderSharedExport({handle,dialog,getWindow:()=>window,store,protectedFiles:()=>protectedOutputFiles(),sharedSourceFiles:()=>shared.listSources().map(source=>source.path),owner:()=>rendererEpoch,isShuttingDown:()=>updateShutdown||quitting});
   installHandlers(); createWindow();
   sharedStartup.start();
   updateNotice = createUpdateNotice({ getSettings:()=>store.getSettings(), saveSettings:input=>store.saveSettings(input), getStatus:()=>updater.status(), getGeneration:()=>updater.generation, onNotice:()=>sendDirect({type:'update-notice'}) });
