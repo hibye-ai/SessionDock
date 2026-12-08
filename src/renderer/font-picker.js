@@ -3,7 +3,7 @@ const ROW_HEIGHT = 30;
 let nextPickerId = 0;
 
 /** getFamilies returns the parent's current array (including its loading fallback). */
-export function installFontPicker(input, { getFamilies }) {
+export function installFontPicker(input, { getFamilies, label = '글꼴', allowEmpty = false, openOnClick = false }) {
   if (installedPickers.has(input)) return installedPickers.get(input);
 
   const doc = input.ownerDocument;
@@ -37,7 +37,7 @@ export function installFontPicker(input, { getFamilies }) {
   Object.assign(button.style, { flex: '0 0 30px', padding: '0', margin: '0' });
   button.tabIndex = -1; // The editable combobox provides the keyboard entry point.
   button.textContent = '▾';
-  button.setAttribute('aria-label', '글꼴 목록 열기');
+  button.setAttribute('aria-label', `${label} 목록 열기`);
   button.setAttribute('aria-haspopup', 'listbox');
   button.setAttribute('aria-expanded', 'false');
   button.setAttribute('aria-controls', id);
@@ -60,7 +60,7 @@ export function installFontPicker(input, { getFamilies }) {
     background: 'var(--panel2, #2a2c2f)', color: 'var(--text, #e4e5e7)',
   });
   list.setAttribute('role', 'listbox');
-  list.setAttribute('aria-label', '글꼴 목록');
+  list.setAttribute('aria-label', `${label} 목록`);
   list.hidden = true;
 
   let opened = false;
@@ -86,7 +86,7 @@ export function installFontPicker(input, { getFamilies }) {
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
     button.setAttribute('aria-expanded', 'false');
-    button.setAttribute('aria-label', '글꼴 목록 열기');
+    button.setAttribute('aria-label', `${label} 목록 열기`);
     status.textContent = '';
   }
 
@@ -152,7 +152,7 @@ export function installFontPicker(input, { getFamilies }) {
       option.setAttribute('aria-selected', String(fold(families[index]) === fold(input.value)));
       option.setAttribute('aria-posinset', String(index + 1));
       option.setAttribute('aria-setsize', String(families.length));
-      option.textContent = families[index];
+      option.textContent = families[index] || '루트 폴더';
       option.title = families[index];
       fragment.append(option);
     }
@@ -160,7 +160,7 @@ export function installFontPicker(input, { getFamilies }) {
     if (!families.length) {
       const empty = doc.createElement('div');
       empty.className = 'font-picker-empty';
-      empty.textContent = '일치하는 글꼴이 없습니다. 이름을 직접 입력하세요.';
+      empty.textContent = `일치하는 ${label}이 없습니다. 이름을 직접 입력하세요.`;
       fragment.append(empty);
     }
     list.replaceChildren(fragment);
@@ -183,7 +183,7 @@ export function installFontPicker(input, { getFamilies }) {
     const previous = families[active];
     const values = getFamilies();
     families = [...new Set((Array.isArray(values) ? values : [])
-      .filter(name => typeof name === 'string' && name.trim()))]
+      .filter(name => typeof name === 'string' && (allowEmpty || name.trim())))]
       .filter(name => fold(name).includes(fold(query)));
     let nextActive = families.findIndex(name => name === previous);
     if (nextActive < 0) nextActive = families.findIndex(name => fold(name) === fold(input.value));
@@ -195,7 +195,7 @@ export function installFontPicker(input, { getFamilies }) {
     active = nextActive;
     revealActive();
     render();
-    status.textContent = families.length ? `글꼴 ${families.length}개. 방향키로 이동하고 Enter로 선택하세요.` : '일치하는 글꼴이 없습니다. 이름을 직접 입력하세요.';
+    status.textContent = families.length ? `${label} ${families.length}개. 방향키로 이동하고 Enter로 선택하세요.` : `일치하는 ${label}이 없습니다. 이름을 직접 입력하세요.`;
   }
 
   function open(filter = '') {
@@ -207,7 +207,7 @@ export function installFontPicker(input, { getFamilies }) {
       list.hidden = false;
       input.setAttribute('aria-expanded', 'true');
       button.setAttribute('aria-expanded', 'true');
-      button.setAttribute('aria-label', '글꼴 목록 닫기');
+      button.setAttribute('aria-label', `${label} 목록 닫기`);
       openEvents = new win.AbortController();
       const options = { capture: true, signal: openEvents.signal };
       doc.addEventListener('pointerdown', event => {
@@ -288,6 +288,7 @@ export function installFontPicker(input, { getFamilies }) {
   });
   list.addEventListener('scroll', render, { passive: true });
   // No wheel listener: native wheel scrolling and overscroll containment apply.
+  if (openOnClick) input.addEventListener('click', () => { if (!opened) open(); });
   input.addEventListener('compositionstart', () => { composing = true; });
   input.addEventListener('compositionend', () => {
     composing = false;

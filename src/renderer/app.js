@@ -505,6 +505,7 @@ function openSettings() {
 }
 let fontChoices,installedFontFamilies=[...FONT_SUGGESTIONS];
 const fontPickers=[...document.querySelectorAll('input[name="fontFamily"]')].map(input=>installFontPicker(input,{getFamilies:()=>installedFontFamilies}));
+installFontPicker($('session-form').elements.folder,{getFamilies:()=>['',...state.folders],label:'폴더',allowEmpty:true,openOnClick:true});
 function loadFontChoices() {
   if (!fontChoices) {
     $('terminal-font-families').replaceChildren(...FONT_SUGGESTIONS.map(name => { const option=el('option');option.value=name;return option; }));
