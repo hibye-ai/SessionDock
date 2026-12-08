@@ -779,6 +779,7 @@ async function openFolderPublish(path) {
   folderPublishPlan = plan;
   renderFolderPublishPreview(plan);
   $('folder-publish-confirm').disabled = false;
+  $('folder-publish-replace').disabled = false;
   $('folder-publish-cancel').disabled = false;
   $('folder-publish-close').disabled = false;
   $('folder-publish-dialog').showModal();
@@ -793,15 +794,16 @@ function cancelFolderPublish({ close = true } = {}) {
   if (close && $('folder-publish-dialog').open) $('folder-publish-dialog').close();
   if (token) void api.cancelFolderSharedExport({ token }).catch(() => {});
 }
-async function confirmFolderPublish() {
+async function confirmFolderPublish(mode) {
   if (folderPublishBusy || !folderPublishPlan?.token) return;
   folderPublishBusy = true;
   $('folder-publish-confirm').disabled = true;
+  $('folder-publish-replace').disabled = true;
   $('folder-publish-cancel').disabled = true;
   $('folder-publish-close').disabled = true;
   $('folder-publish-error').textContent = '';
   try {
-    const result = await api.saveFolderSharedExport({ token: folderPublishPlan.token, confirm: true });
+    const result = await api.saveFolderSharedExport({ token: folderPublishPlan.token, confirm: true, mode });
     if (!result) {
       toast('공유 세션 저장을 취소했습니다.');
       return;
@@ -817,6 +819,7 @@ async function confirmFolderPublish() {
   } finally {
     folderPublishBusy = false;
     $('folder-publish-confirm').disabled = !folderPublishPlan;
+    $('folder-publish-replace').disabled = !folderPublishPlan;
     $('folder-publish-cancel').disabled = false;
     $('folder-publish-close').disabled = false;
   }
@@ -2050,7 +2053,8 @@ document.querySelector('.sidebar .dock-heading').addEventListener('contextmenu',
 $('folder-form').addEventListener('submit', saveFolder);
 $('move-session-form').addEventListener('submit', moveSession);
 $('rename-session-form').addEventListener('submit', renameSession);
-listen('folder-publish-confirm', confirmFolderPublish);
+listen('folder-publish-confirm', () => confirmFolderPublish('new'));
+listen('folder-publish-replace', () => confirmFolderPublish('replace'));
 listen('folder-publish-cancel', () => cancelFolderPublish());
 listen('folder-publish-close', () => cancelFolderPublish());
 $('folder-publish-dialog').addEventListener('cancel', event => { event.preventDefault(); cancelFolderPublish(); });

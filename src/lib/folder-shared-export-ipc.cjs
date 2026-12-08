@@ -68,8 +68,9 @@ function registerFolderSharedExport({
     if (isShuttingDown()) throw failure('앱 종료 중이라 저장할 수 없습니다.', 'ERR_SHUTTING_DOWN');
     if (inFlight) throw failure('다른 공유 세션 게시가 진행 중입니다.', 'ERR_BUSY');
     if (!isPlainObject(input) ||
-        Object.keys(input).some(key => !['token', 'confirm'].includes(key)) ||
+        Object.keys(input).some(key => !['token', 'confirm', 'mode'].includes(key)) ||
         input.confirm !== true ||
+        ![undefined, 'new', 'replace'].includes(input.mode) ||
         typeof input.token !== 'string' ||
         !input.token) {
       throw failure('미리보기 확인 후 저장해 주세요.', 'ERR_VALIDATION');
@@ -94,13 +95,19 @@ function registerFolderSharedExport({
         pending = null;
         throw failure('폴더 내용이 변경되었습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
       }
-      const chosen = await dialog.showSaveDialog(getWindow(), {
-        title: '공유 세션 저장',
-        buttonLabel: '저장',
-        defaultPath: safeDefaultFilename(plan.folder),
-        filters: [{ name: 'SessionDock 공유 세션', extensions: ['json'] }]
-      });
-      if (chosen.canceled || !chosen.filePath) return null;
+      const replacing = input.mode === 'replace';
+      const chosen = replacing
+        ? await dialog.showOpenDialog(getWindow(), {
+          title: '덮어쓸 공유 세션 파일 선택', buttonLabel: '선택', properties: ['openFile'],
+          filters: [{ name: 'SessionDock 공유 세션', extensions: ['json'] }]
+        })
+        : await dialog.showSaveDialog(getWindow(), {
+          title: '새 공유 세션 저장', buttonLabel: '저장',
+          defaultPath: safeDefaultFilename(plan.folder),
+          filters: [{ name: 'SessionDock 공유 세션', extensions: ['json'] }]
+        });
+      const filename = replacing ? chosen.filePaths?.[0] : chosen.filePath;
+      if (chosen.canceled || !filename) return null;
       const validate = () => {
         if (!isShuttingDown() && pending === plan && plan.epoch === owner() && Date.now() <= plan.expires) {
           let built;
@@ -114,15 +121,15 @@ function registerFolderSharedExport({
       // Exempt only the explicitly selected source; other aliases and protected
       // application files still pass through the normal identity checks.
       const comparable = file => platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
-      const outputProtections = () => [...protectedFiles(), ...sharedSourceFiles().filter(file => comparable(file) !== comparable(chosen.filePath))];
-      const destination = await inspectJsonDestination(chosen.filePath, outputProtections());
+      const outputProtections = () => [...protectedFiles(), ...sharedSourceFiles().filter(file => comparable(file) !== comparable(filename))];
+      const destination = await inspectJsonDestination(filename, outputProtections());
       validate();
-      // Windows and macOS save dialogs already confirm replacement.
-      if (destination.stamp !== null && platform !== 'win32' && platform !== 'darwin') {
+      if (replacing) {
+        if (destination.stamp === null) throw failure('파일이 없어졌습니다. 다시 선택해 주세요.', 'ERR_OUTPUT_CHANGED');
         const { response } = await dialog.showMessageBox(getWindow(), {
           type: 'warning',
           message: '기존 공유 세션 파일을 덮어쓸까요?',
-          detail: `${chosen.filePath}\n\n기존 내용은 병합하지 않고 새 목록으로 덮어씁니다. 원본 세션은 바뀌지 않습니다.`,
+          detail: `${filename}\n\n기존 내용은 병합하지 않고 새 목록으로 덮어씁니다. 원본 세션은 바뀌지 않습니다.`,
           buttons: ['덮어쓰기', '취소'],
           defaultId: 1,
           cancelId: 1,
@@ -130,10 +137,18 @@ function registerFolderSharedExport({
         });
         if (response !== 0) return null;
         validate();
+      } else if (destination.stamp !== null) {
+        throw failure('같은 이름의 파일이 있습니다. 기존 JSON 덮어쓰기를 선택해 주세요.', 'ERR_FILE_EXISTS');
       }
-      const written = destination.stamp === null
-        ? await writeFreshJsonExclusive(chosen.filePath, afterDialog.bytes, outputProtections(), validate)
-        : await replaceConfirmedJson(chosen.filePath, afterDialog.bytes, destination, outputProtections, validate);
+      let written;
+      try {
+        written = replacing
+          ? await replaceConfirmedJson(filename, afterDialog.bytes, destination, outputProtections, validate)
+          : await writeFreshJsonExclusive(filename, afterDialog.bytes, outputProtections(), validate);
+      } catch (error) {
+        if (!replacing && error.code === 'ERR_FILE_EXISTS') throw failure('같은 이름의 파일이 있습니다. 기존 JSON 덮어쓰기를 선택해 주세요.', 'ERR_FILE_EXISTS');
+        throw error;
+      }
       pending = null;
       return {
         path: written.path,
