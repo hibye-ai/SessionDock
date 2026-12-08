@@ -16,13 +16,14 @@ test('dependency guard preserves reviewed postinstall hooks and application vers
  for(const name of ['patch-ssh2-legacy.cjs','patch-xterm-webgl.cjs','patch-xterm-work-budget.cjs'])assert.equal(pkg.scripts.postinstall.includes(name),true);
  const expected={
   'global-agent':'4.1.3',
-  'app-builder-lib@26.15.3':{'minimatch@^10.2.5':'11.0.5','@electron/universal@2.0.3':{'minimatch@^9.0.3':'11.0.5'}},
+  'tar':'8.1.5',
+  'app-builder-lib@26.18.0':{'minimatch@^10.2.5':'11.0.11','@electron/universal@2.0.3':{'minimatch@^9.0.3':'11.0.11'}},
  };
  assert.deepEqual(pkg.overrides,expected,'Only the reviewed consumer/version-scoped override is allowed');
  const {createRequire}=require('node:module');
  for(const parent of ['app-builder-lib','@electron/universal']){
   const req=createRequire(require.resolve(parent+'/package.json'));
-  assert.equal(req('minimatch/package.json').version,'11.0.5');
+  assert.equal(req('minimatch/package.json').version,'11.0.11');
  }
  // Consumers needing older RegExp/makeRe APIs must not receive v11.
  for(const [parent,version] of [['@electron/asar','3.1.5'],['dir-compare','3.1.5'],['glob','3.1.5'],['filelist','5.1.9']]){

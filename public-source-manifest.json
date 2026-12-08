@@ -101,11 +101,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "0ab7017b03b12610e3c8d7a186e09529fda9b7e0982ec6e163522332ff663b5b"
+      "sha256": "48a4a8c8f1ca8a74c2f3edf103f4cbe87907f1d2a77bc7d78bc1b005f8915c8f"
     },
     {
       "path": "package.json",
-      "sha256": "8d65b21b873a347269f2910e3fe08ff6073aa3dce263694dac7b3fbab59968cf"
+      "sha256": "4e364cf51e092eac069128e402d3f15bb537c62fc560441635c42c3303477bfe"
     },
     {
       "path": "scripts/after-pack.cjs",
@@ -298,11 +298,11 @@
     },
     {
       "path": "src/lib/folder-shared-export-ipc.cjs",
-      "sha256": "202db4a694271bb0cd470304c1e0b23a334169ad37bc16626d8bd84d5cb56726"
+      "sha256": "c78d711c7ab1430c1aa499ac488c95ebf6a90de9aa589cc08c6676777de345ec"
     },
     {
       "path": "src/lib/folder-shared-export.cjs",
-      "sha256": "fcaebe70c8c4ffeec205ac000d74767005d5d9eeab4bc34ef192cd182e7622af"
+      "sha256": "4603a5229af0379d321e98dc9e88317353c410f2b76a9b9c1383c9c152b2aee6"
     },
     {
       "path": "src/lib/hybrid-connect.cjs",
@@ -409,7 +409,7 @@
     },
     {
       "path": "src/lib/ssh-service.cjs",
-      "sha256": "1fde5337409c0de520a97c901d7264c67ec501f81fea44cf8c80012a3f992ba4"
+      "sha256": "5aa3041cd25f5649baa9ac6ebc35e1e3f41abff00f972db042b52d8a0281d0cf"
     },
     {
       "path": "src/lib/system-fonts.cjs",
@@ -493,15 +493,15 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "539d065aee5a21d85daddcbc2fe12a16d09c957a5ac04c158ad4270a97d29a76"
+      "sha256": "91622620dd46a144b08dad710baf14ed9e003828d56e6624130f35b271f4122a"
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "eb1f2b0e6b9e05d7843251c941e9504f332a64a605f1b38a8d8d0d57219eb863"
+      "sha256": "07a264b321b6f7ae2ead0b066a396b00b7331b9c3cd64dd40fc329e9bc1b236a"
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "d5198eacfccf76c5d7eda6f101b83df06047be752f11670e0124273883100448"
+      "sha256": "64d771805dd20d68958d7e8b8baf4107d1609e32ba7e572045a0498edb3df3fa"
     },
     {
       "path": "src/renderer/command-privacy.cjs",
@@ -517,15 +517,15 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "c6a1774e1edeeffdc2ef149cc0e3f824b2984cb9e908e0d0c1f0cbfcbaf7248c"
+      "sha256": "da38f7ca22aaf08d9979da75eaa94edf350ddcc145b6df38d0ecacf2ee0e8392"
     },
     {
       "path": "src/renderer/font-picker.css",
-      "sha256": "fcc21d9a9bd286393996d2a84c084982eec18c247bbb7ee6b69e89117d698546"
+      "sha256": "ed2b38dacec316ebd58a575437728e52563f08e2cb88feb306ff8e015f2ad876"
     },
     {
       "path": "src/renderer/font-picker.js",
-      "sha256": "4a50e9b05c7f39b857271f10ea82fb27b9e1d1f8901c6361133ab791aa540fa7"
+      "sha256": "4379b670c9f5d1f31863df4c7943d3d65ed44981aacff180821b0133efeebcbc"
     },
     {
       "path": "src/renderer/ime-composition.js",
@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "728212218f57cbb8b845c171e4b963950e4db5cd69e810030deca43a6021bdcd",
+      "sha256": "f164b0f87ada9b99f9ec37fd1917ceb36455d1a3b02c1406a13004cde8ff59e0",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -636,7 +636,7 @@
     },
     {
       "path": "tests/dependency-security.test.cjs",
-      "sha256": "77c0a7ce2826ff41405f713d2e6f17157e0cf6c1c6cc31fcbdcad856d6059c54"
+      "sha256": "e24c9dd9e9c89271c3ea73d70a4c4a9c8852d2c41c11cebd1b1f298db5a75ffa"
     },
     {
       "path": "tests/device-password-batch.test.cjs",
