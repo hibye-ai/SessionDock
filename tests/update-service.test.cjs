@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const testPython = require('./python-runtime.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
@@ -7,6 +8,12 @@ const fs = require('node:fs');
 const { UpdateService, compareVersions, runWorker } = require('../src/lib/update-service.cjs');
 const { SessionStore } = require('../src/lib/session-store.cjs');
 const { writeArchiveManifest } = require('./unsigned-release-fixture.cjs');
+
+
+function prepareRuntime(runtime) {
+  if (process.platform === 'win32') fs.cpSync(path.resolve('assets/python-runtime'), runtime, {recursive:true});
+  else { fs.mkdirSync(runtime, {recursive:true}); fs.copyFileSync(testPython, path.join(runtime, path.basename(testPython))); }
+}
 
 test('numeric version comparison uses arbitrary precision', () => {
   assert.equal(compareVersions('0.1.40', '0.1.4'), 1);
@@ -81,14 +88,19 @@ test('isolated worker exchanges UTF-8 Korean paths and errors', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'업데이트-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const fixture=path.resolve('tests/updater_helper.py');
-  const made=require('node:child_process').spawnSync(path.resolve('assets/python-runtime/python.exe'),['-B','-c',"import importlib.util,sys;s=importlib.util.spec_from_file_location('fixture',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m.make_zip(sys.argv[2])",fixture,path.join(root,'SessionDock.zip')],{encoding:'utf8',windowsHide:true});
+  const made=require('node:child_process').spawnSync(testPython,['-B','-c',"import importlib.util,sys;s=importlib.util.spec_from_file_location('fixture',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m.make_zip(sys.argv[2])",fixture,path.join(root,'SessionDock.zip')],{encoding:'utf8',windowsHide:true});
   assert.equal(made.status,0,made.stderr);
-  const python=path.resolve('assets/python-runtime/python.exe');
+  const python=testPython;
   const automation=path.join(root,'automation'); fs.mkdirSync(automation);
 
   const helper=path.join(automation,'update_helper.py');
   fs.copyFileSync(path.resolve('assets/automation/update_helper.py'),helper);
   writeArchiveManifest(path.join(root,'SessionDock.zip'),'0.1.4');
+  if (process.platform !== 'win32') {
+    await assert.rejects(runWorker(python,helper,'scan',{folder:root,currentVersion:'0.1.3'}), /Windows file locking/);
+    await assert.rejects(runWorker(python,helper,'stage',{folder:root,name:'other.zip',stageDir:path.join(root,'stage')}), /Release requires SessionDock.zip/);
+    return;
+  }
   const result=await runWorker(python,helper,'scan',{folder:root,currentVersion:'0.1.3'});
   assert.equal(result.folder,root);
   assert.equal(result.candidate.version,'0.1.4');
@@ -102,14 +114,14 @@ test('worker timeout terminates a blocking child', async t => {
   const script=path.join(root,'blocked.py');
   fs.writeFileSync(script,'import time\ntime.sleep(30)\n');
   const start=Date.now();
-  await assert.rejects(runWorker(path.resolve('assets/python-runtime/python.exe'),script,'scan',{},200),/시간이 초과/);
+  await assert.rejects(runWorker(testPython,script,'scan',{},200),/시간이 초과/);
   assert(Date.now()-start<5000);
 });
 
 test('streamed progress handles split UTF-8, callback errors and one final response', async t => {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'updater-stream-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  const script=path.join(root,'worker.py'), python=path.resolve('assets/python-runtime/python.exe');
+  const script=path.join(root,'worker.py'), python=testPython;
   const progress={type:'stage-progress',phase:'copy',completed:1,total:2,unit:'bytes'};
   const wire=JSON.stringify(progress)+'\n'+JSON.stringify({ok:true,result:'한글'});
   fs.writeFileSync(script,'import sys\nb='+JSON.stringify(wire)+".encode('utf-8')\nfor x in b:\n sys.stdout.buffer.write(bytes([x])); sys.stdout.buffer.flush()\n");
@@ -152,15 +164,10 @@ test('prepared roots are removed on recheck, reprepare, and folder change', asyn
 test('install readiness failure and cancellation remove only owned roots after child exit', async t => {
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'updater-owner-'));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
-  const runtime=path.join(base,'runtime');fs.mkdirSync(runtime);
-  fs.copyFileSync(path.resolve('assets/python-runtime/python.exe'),path.join(runtime,'python.exe'));
-  for(const item of fs.readdirSync(path.resolve('assets/python-runtime'))) {
-    if(item==='python.exe')continue;
-    fs.cpSync(path.resolve('assets/python-runtime',item),path.join(runtime,item),{recursive:true});
-  }
+  const runtime=path.join(base,'runtime'); prepareRuntime(runtime);
   const helper=path.join(base,'helper.py');
 
-  const service=new UpdateService({currentVersion:'0.1.3',pythonExecutable:path.join(runtime,'python.exe'),helperPath:helper,installDir:base,userDataDir:base,
+  const service=new UpdateService({currentVersion:'0.1.3',pythonExecutable:path.join(runtime,path.basename(testPython)),helperPath:helper,installDir:base,userDataDir:base,
     worker:async(_p,_h,command,input)=>command==='scan'?{candidate:{name:'SessionDock-0.1.4.zip',version:'0.1.4'}}:(fs.mkdirSync(input.stageDir),{version:'0.1.4',stageDir:input.stageDir,files:{}})});
   await service.check(base);await service.prepare();let root=service.preparedRoot;
   fs.writeFileSync(helper,'print("bad", flush=True)\n');
@@ -183,12 +190,11 @@ test('install readiness failure and cancellation remove only owned roots after c
 test('helper exit after readiness clears held root and permits retry', async t => {
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'updater-exit-'));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
-  const runtime=path.join(base,'runtime'); fs.mkdirSync(runtime);
-  fs.cpSync(path.resolve('assets/python-runtime'),runtime,{recursive:true});
+  const runtime=path.join(base,'runtime'); prepareRuntime(runtime);
   const helper=path.join(base,'helper.py');
 
   fs.writeFileSync(helper,'import time\nprint("{\\"ready\\":true}", flush=True)\ntime.sleep(0.3)\n');
-  const service=new UpdateService({currentVersion:'0.1.3',pythonExecutable:path.join(runtime,'python.exe'),helperPath:helper,installDir:base,userDataDir:base,
+  const service=new UpdateService({currentVersion:'0.1.3',pythonExecutable:path.join(runtime,path.basename(testPython)),helperPath:helper,installDir:base,userDataDir:base,
     worker:async(_p,_h,command,input)=>command==='scan'?{candidate:{name:'SessionDock-0.1.4.zip',version:'0.1.4'}}:(fs.mkdirSync(input.stageDir),{version:'0.1.4',stageDir:input.stageDir,files:{}})});
   await service.check(base); await service.prepare(); const root=service.preparedRoot;
   const runner=await service.install();
@@ -237,11 +243,11 @@ test('close removes a prepared root and blocks subsequent work', async () => {
 test('close cancels an unapproved helper and preserves an approved handoff', async t => {
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'updater-handoff-'));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
-  const runtime=path.join(base,'runtime'); fs.cpSync(path.resolve('assets/python-runtime'),runtime,{recursive:true});
+  const runtime=path.join(base,'runtime'); prepareRuntime(runtime);
   const helper=path.join(base,'helper.py');
 
   fs.writeFileSync(helper, 'import sys,time,json,os\nplan=json.loads(sys.stdin.read())\nprint("{\\"ready\\":true}", flush=True)\nwhile not os.path.exists(plan["approvalPath"]): time.sleep(.02)\nopen(os.path.join(plan["userDataDir"],"approved-marker"),"w").write("ok")\n');
-  const make=()=>new UpdateService({currentVersion:'0.1.3',pythonExecutable:path.join(runtime,'python.exe'),helperPath:helper,installDir:base,userDataDir:base,
+  const make=()=>new UpdateService({currentVersion:'0.1.3',pythonExecutable:path.join(runtime,path.basename(testPython)),helperPath:helper,installDir:base,userDataDir:base,
     worker:async(_p,_h,command,input)=>command==='scan'?{candidate:{name:'SessionDock-0.1.4.zip',version:'0.1.4'}}:(fs.mkdirSync(input.stageDir),{version:'0.1.4',stageDir:input.stageDir,files:{}})});
   const pending=make(); await pending.check(base); await pending.prepare(); const abandoned=pending.preparedRoot;
   const runner=await pending.install(); await pending.close();

@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const testPython = require('./python-runtime.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -32,13 +33,18 @@ test('persisted source migration distinguishes absent, blank, legacy inaccessibl
   new SessionStore(root).saveSettings({theme:'light'});
   const original = JSON.parse(fs.readFileSync(file,'utf8'));
   for (const [settings, local] of [[undefined,false],[{},false],[{updateDirectory:'  ',updateCheckOnStartup:false},false],
-    [{updateDirectory:missing,updateCheckOnStartup:false},true],[{updateDirectory:unc},true],
+    [{updateDirectory:missing,updateCheckOnStartup:false},true],
+    ...(process.platform === 'win32' ? [[{updateDirectory:unc},true]] : []),
     [{updateDirectory:missing,updateFromLocalFolder:false},false],[{updateFromLocalFolder:true},true]]) {
     fs.writeFileSync(file,JSON.stringify({...original,settings}));
     const loaded = new SessionStore(root).getSettings();
     assert.equal(loaded.updateFromLocalFolder,local);
     assert.equal(loaded.updateCheckOnStartup,settings?.updateCheckOnStartup ?? true);
     assert.equal(updateLocation(loaded),local ? settings.updateDirectory ?? '' : null);
+  }
+  if (process.platform !== 'win32') {
+    fs.writeFileSync(file, JSON.stringify({...original, settings:{updateDirectory:unc}}));
+    assert.throws(() => new SessionStore(root), {code:'ERR_STORE_LOAD'});
   }
   fs.writeFileSync(file,JSON.stringify({...original,settings:{updateDirectory:missing,updateCheckOnStartup:false}}));
   const store = new SessionStore(root);
@@ -299,13 +305,19 @@ test('main prepare requires the current official offer before any artifact reque
 
 test('real bundled helper stages a ZIP-only fixture and rejects a different embedded version despite matching HTTP hash', async t => {
   const root = profile(t), archive = path.join(root,'SessionDock.zip');
-  const python = path.resolve('assets/python-runtime/python.exe'), helper = path.resolve('assets/automation/update_helper.py');
+  const python = testPython, helper = path.resolve('assets/automation/update_helper.py');
   const made = spawnSync(python,['-B','-c',"import importlib.util,sys;s=importlib.util.spec_from_file_location('fixture',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m.make_zip(sys.argv[2], '0.1.8')",path.resolve('tests/updater_helper.py'),archive],{encoding:'utf8',windowsHide:true});
   assert.equal(made.status,0,made.stderr);
   const zip=fs.readFileSync(archive);
   let version='0.1.8';
   const {service,commands} = fixture(t,url=>response(url===METADATA ? json(offer({version},zip)) : zip),{worker:(command,input)=>runWorker(python,helper,command,input)});
   await service.check();
+  if (process.platform !== 'win32') {
+    await assert.rejects(service.prepare(), /Windows file locking/);
+    assert.equal(service.status().prepared,false);
+    assert.equal(service.ownedRoots.size,0);
+    return;
+  }
   assert.equal((await service.prepare()).archiveSha256,sha(zip));
   assert.equal(fs.existsSync(path.join(service.preparedRoot,'stage','archive.zip')),true);
   assert.equal(fs.existsSync(commands.at(-1).input.folder),false);
@@ -319,7 +331,7 @@ test('real bundled helper stages a ZIP-only fixture and rejects a different embe
 test('bundled local scanner distinguishes an absent folder from a folder with no update', async t => {
   const root = profile(t);
   const service = new UpdateService({currentVersion:'0.1.7',installDir:root,
-    pythonExecutable:path.resolve('assets/python-runtime/python.exe'),helperPath:path.resolve('assets/automation/update_helper.py'),
+    pythonExecutable:testPython,helperPath:path.resolve('assets/automation/update_helper.py'),
     httpsOptions:{get(){assert.fail('local check must not request HTTPS');}}});
   t.after(()=>service.close());
   assert.equal((await service.check(root)).candidate,null);
@@ -328,7 +340,7 @@ test('bundled local scanner distinguishes an absent folder from a folder with no
 
 test('bundled pending checker rejects a UNC temp target before any write or lookup on the share', async t => {
   const installDir = profile(t);
-  const python = path.resolve('assets/python-runtime/python.exe'), helper = path.resolve('assets/automation/update_helper.py');
+  const python = testPython, helper = path.resolve('assets/automation/update_helper.py');
   await assert.rejects(runWorker(python,helper,'pending',{installDir,localTempDir:'\\\\offline.invalid\\updates'}),
     {message:'업데이트 파일을 다운로드하지 못했습니다. 다시 시도해 주세요.'});
 });
