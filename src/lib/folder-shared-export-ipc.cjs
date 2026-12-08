@@ -144,7 +144,7 @@ function registerFolderSharedExport({
       try {
         written = replacing
           ? await replaceConfirmedJson(filename, afterDialog.bytes, destination, outputProtections, validate)
-          : await writeFreshJsonExclusive(filename, afterDialog.bytes, outputProtections(), validate);
+          : await writeFreshJsonExclusive(filename, afterDialog.bytes, [...protectedFiles(), ...sharedSourceFiles()], validate);
       } catch (error) {
         if (!replacing && error.code === 'ERR_FILE_EXISTS') throw failure('같은 이름의 파일이 있습니다. 기존 JSON 덮어쓰기를 선택해 주세요.', 'ERR_FILE_EXISTS');
         throw error;

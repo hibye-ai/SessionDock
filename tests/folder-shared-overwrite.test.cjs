@@ -32,6 +32,10 @@ test('publish selects and confirms replacement once, keeps cancellations and pro
   assert.equal(prompts, 2); assert.equal(opens, 3); assert.equal(saves, 0);
   canceled = true; assert.equal(await publish('new'), null); canceled = false;
   assert.equal(await fs.readFile(target, 'utf8'), 'old bytes');
+  await fs.unlink(target);
+  await assert.rejects(publish('new'), { code: 'ERR_PROTECTED_OUTPUT' });
+  await assert.rejects(fs.stat(target), { code: 'ENOENT' });
+  await fs.writeFile(target, 'old bytes');
   response = 0;
   assert.equal((await publish('replace')).path, target);
   assert.equal(prompts, 3);
