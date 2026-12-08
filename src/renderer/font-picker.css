@@ -113,6 +113,8 @@
   padding: 6px 10px;
   color: var(--muted, #aeb2b8);
   line-height: 18px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .font-picker > .font-picker-status {

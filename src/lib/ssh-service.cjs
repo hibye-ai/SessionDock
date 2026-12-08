@@ -467,7 +467,7 @@ class SshService {
     }
     session.username = session.username.trim();
     if (authType === 'password') {
-      if (typeof password !== 'string' || password.length > 16384 || password.includes('\0')) throw new ServiceError('비밀번호를 입력해 주세요.', 'AUTH_REQUIRED');
+      if (typeof password !== 'string' || password.length > 16384 || password.includes('\0')) throw new ServiceError('유효한 비밀번호를 입력해 주세요.', 'AUTH_REQUIRED');
       return { password, authState, allowPasswordReprompt, authHandler: authenticationHandler(['keyboard-interactive', 'password'], authState) };
     }
     if (authType === 'key') {

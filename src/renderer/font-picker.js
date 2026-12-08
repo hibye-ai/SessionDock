@@ -2,9 +2,24 @@ const installedPickers = new WeakMap();
 const ROW_HEIGHT = 30;
 let nextPickerId = 0;
 
+function subjectParticle(word) {
+  const code = word ? word.charCodeAt(word.length - 1) : 0;
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 === 0 ? '가' : '이';
+  return '이';
+}
+
 /** getFamilies returns the parent's current array (including its loading fallback). */
-export function installFontPicker(input, { getFamilies, label = '글꼴', allowEmpty = false, openOnClick = false }) {
+export function installFontPicker(input, {
+  getFamilies,
+  label = '글꼴',
+  allowEmpty = false,
+  openOnClick = false,
+  emptyOptionLabel = '최상위 (미분류)',
+  emptyMessage,
+  noItemsHint = '',
+}) {
   if (installedPickers.has(input)) return installedPickers.get(input);
+  const noMatchText = emptyMessage ?? `일치하는 ${label}${subjectParticle(label)} 없습니다. 이름을 직접 입력하세요.`;
 
   const doc = input.ownerDocument;
   const win = doc.defaultView;
@@ -152,15 +167,23 @@ export function installFontPicker(input, { getFamilies, label = '글꼴', allowE
       option.setAttribute('aria-selected', String(fold(families[index]) === fold(input.value)));
       option.setAttribute('aria-posinset', String(index + 1));
       option.setAttribute('aria-setsize', String(families.length));
-      option.textContent = families[index] || '루트 폴더';
-      option.title = families[index];
+      const display = families[index] || emptyOptionLabel;
+      option.textContent = display;
+      option.title = display;
       fragment.append(option);
     }
     spacer((families.length - end) * ROW_HEIGHT);
     if (!families.length) {
       const empty = doc.createElement('div');
       empty.className = 'font-picker-empty';
-      empty.textContent = `일치하는 ${label}이 없습니다. 이름을 직접 입력하세요.`;
+      Object.assign(empty.style, { wordBreak: 'keep-all', overflowWrap: 'break-word' });
+      empty.textContent = noMatchText;
+      fragment.append(empty);
+    } else if (allowEmpty && noItemsHint && !query.trim() && families.length === 1 && families[0] === '') {
+      const empty = doc.createElement('div');
+      empty.className = 'font-picker-empty';
+      Object.assign(empty.style, { wordBreak: 'keep-all', overflowWrap: 'break-word' });
+      empty.textContent = noItemsHint;
       fragment.append(empty);
     }
     list.replaceChildren(fragment);
@@ -182,9 +205,10 @@ export function installFontPicker(input, { getFamilies, label = '글꼴', allowE
     if (!opened) return;
     const previous = families[active];
     const values = getFamilies();
+    const foldedQuery = fold(query);
     families = [...new Set((Array.isArray(values) ? values : [])
       .filter(name => typeof name === 'string' && (allowEmpty || name.trim())))]
-      .filter(name => fold(name).includes(fold(query)));
+      .filter(name => fold(name).includes(foldedQuery) || (!name && !!emptyOptionLabel && fold(emptyOptionLabel).includes(foldedQuery)));
     let nextActive = families.findIndex(name => name === previous);
     if (nextActive < 0) nextActive = families.findIndex(name => fold(name) === fold(input.value));
     active = nextActive;
@@ -195,7 +219,11 @@ export function installFontPicker(input, { getFamilies, label = '글꼴', allowE
     active = nextActive;
     revealActive();
     render();
-    status.textContent = families.length ? `${label} ${families.length}개. 방향키로 이동하고 Enter로 선택하세요.` : `일치하는 ${label}이 없습니다. 이름을 직접 입력하세요.`;
+    status.textContent = !families.length
+      ? noMatchText
+      : (allowEmpty && noItemsHint && !query.trim() && families.length === 1 && families[0] === ''
+        ? `${emptyOptionLabel}. ${noItemsHint}`
+        : `${label} ${families.length}개. 방향키로 이동하고 Enter로 선택하세요.`);
   }
 
   function open(filter = '') {

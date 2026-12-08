@@ -15,7 +15,13 @@ test('session folder popup scrolls and submits the selected folder', async () =>
     await page.addScriptTag({ content: `${source}\nwindow.installFontPicker = installFontPicker;` });
     await page.evaluate(() => {
       const form = document.querySelector('#session-form');
-      window.installFontPicker(form.elements.folder, { getFamilies: () => ['', ...Array.from({length: 100}, (_, i) => `folder/${String(i).padStart(3, '0')}`)], label: '폴더', allowEmpty: true, openOnClick: true });
+      window.installFontPicker(form.elements.folder, {
+        getFamilies: () => ['', ...Array.from({length: 100}, (_, i) => `folder/${String(i).padStart(3, '0')}`)],
+        label: '폴더', allowEmpty: true, openOnClick: true,
+        emptyOptionLabel: '최상위 (미분류)',
+        emptyMessage: '일치하는 폴더가 없습니다. 새 폴더 경로를 직접 입력하세요.',
+        noItemsHint: '등록된 폴더가 없습니다. 새 폴더 경로를 직접 입력할 수 있습니다.',
+      });
       document.querySelector('#session-dialog').showModal();
       form.addEventListener('submit', event => { event.preventDefault(); window.savedFolder = new FormData(form).get('folder'); });
     });
@@ -23,6 +29,7 @@ test('session folder popup scrolls and submits the selected folder', async () =>
     await input.click();
     const list = page.getByRole('listbox', { name: '폴더 목록' });
     assert(await list.isVisible());
+    assert.equal(await list.locator('[role="option"]').first().textContent(), '최상위 (미분류)');
     const initial = await list.evaluate(el => ({ height: el.clientHeight, total: el.scrollHeight, top: el.scrollTop }));
     assert(initial.total > initial.height);
     await list.hover();
@@ -40,5 +47,12 @@ test('session folder popup scrolls and submits the selected folder', async () =>
     await input.press('Home');
     await input.press('Enter');
     assert.equal(await input.inputValue(), '');
+    await input.type('최상위');
+    assert.equal(await list.locator('[role="option"]').first().textContent(), '최상위 (미분류)');
+    await input.fill('');
+    await input.type('없는폴더');
+    assert.equal(await list.locator('.font-picker-empty').textContent(), '일치하는 폴더가 없습니다. 새 폴더 경로를 직접 입력하세요.');
+    await input.press('Escape');
+    assert.equal(await list.isVisible(), false);
   } finally { await browser.close(); }
 });

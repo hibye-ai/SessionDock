@@ -19,7 +19,7 @@ test('publish selects and confirms replacement once, keeps cancellations and pro
     protectedFiles: () => [internal], sharedSourceFiles: () => [target], platform: 'win32', dialog: {
       showOpenDialog: async (_window, options) => { opens++; assert.deepEqual(options.properties, ['openFile']); return { canceled, filePaths: canceled ? [] : [selected] }; },
       showSaveDialog: async () => { saves++; return { canceled, filePath: selected }; },
-      showMessageBox: async (_window, options) => { prompts++; assert.ok(options.detail.includes(selected)); await onConfirm(); return { response }; }
+      showMessageBox: async (_window, options) => { prompts++; assert.ok(options.message.includes(path.basename(selected))); assert.ok(options.detail.includes(selected)); assert.match(options.detail, /병합하지 않음/); assert.match(options.detail, /취소/); await onConfirm(); return { response }; }
     } });
   const preview = () => handlers['folders:shared-export-preview']('Team');
   const save = (plan, mode) => handlers['folders:shared-export-save']({ token: plan.token, confirm: true, mode });

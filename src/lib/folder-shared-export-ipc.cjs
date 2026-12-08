@@ -77,7 +77,7 @@ function registerFolderSharedExport({
     }
     const plan = pending;
     if (!plan || plan.token !== input.token) {
-      throw failure('미리보기가 유효하지 않습니다. 다시 확인해 주세요.', 'ERR_STALE_PLAN');
+      throw failure('미리보기가 유효하지 않습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
     }
     if (plan.epoch !== owner() || Date.now() > plan.expires) {
       pending = null;
@@ -98,11 +98,11 @@ function registerFolderSharedExport({
       const replacing = input.mode === 'replace';
       const chosen = replacing
         ? await dialog.showOpenDialog(getWindow(), {
-          title: '덮어쓸 공유 세션 파일 선택', buttonLabel: '선택', properties: ['openFile'],
+          title: '덮어쓸 공유 세션 JSON 선택', buttonLabel: '선택', properties: ['openFile'],
           filters: [{ name: 'SessionDock 공유 세션', extensions: ['json'] }]
         })
         : await dialog.showSaveDialog(getWindow(), {
-          title: '새 공유 세션 저장', buttonLabel: '저장',
+          title: '새 공유 세션 JSON 저장', buttonLabel: '저장',
           defaultPath: safeDefaultFilename(plan.folder),
           filters: [{ name: 'SessionDock 공유 세션', extensions: ['json'] }]
         });
@@ -125,11 +125,13 @@ function registerFolderSharedExport({
       const destination = await inspectJsonDestination(filename, outputProtections());
       validate();
       if (replacing) {
-        if (destination.stamp === null) throw failure('파일이 없어졌습니다. 다시 선택해 주세요.', 'ERR_OUTPUT_CHANGED');
+        if (destination.stamp === null) throw failure('선택한 파일을 찾을 수 없습니다. 덮어쓸 파일을 다시 선택해 주세요.', 'ERR_OUTPUT_CHANGED');
+        const fileName = path.basename(filename);
         const { response } = await dialog.showMessageBox(getWindow(), {
           type: 'warning',
-          message: '기존 공유 세션 파일을 덮어쓸까요?',
-          detail: `${filename}\n\n기존 내용은 병합하지 않고 새 목록으로 덮어씁니다. 원본 세션은 바뀌지 않습니다.`,
+          title: '공유 세션 게시',
+          message: `"${fileName}" 파일을 덮어쓸까요?`,
+          detail: `경로: ${filename}\n\n"${plan.folder}" 폴더의 세션 ${afterDialog.preview.sessionCount}개로 기존 파일 내용을 통째로 바꿉니다(병합하지 않음).\n원본 로컬 세션은 바뀌지 않으며, 취소하면 기존 파일을 그대로 유지합니다.`,
           buttons: ['덮어쓰기', '취소'],
           defaultId: 1,
           cancelId: 1,
@@ -138,7 +140,7 @@ function registerFolderSharedExport({
         if (response !== 0) return null;
         validate();
       } else if (destination.stamp !== null) {
-        throw failure('같은 이름의 파일이 있습니다. 기존 JSON 덮어쓰기를 선택해 주세요.', 'ERR_FILE_EXISTS');
+        throw failure('같은 이름의 파일이 이미 있습니다. 다른 파일 이름을 입력하거나 "기존 JSON 덮어쓰기…"를 선택해 주세요.', 'ERR_FILE_EXISTS');
       }
       let written;
       try {
@@ -146,7 +148,12 @@ function registerFolderSharedExport({
           ? await replaceConfirmedJson(filename, afterDialog.bytes, destination, outputProtections, validate)
           : await writeFreshJsonExclusive(filename, afterDialog.bytes, [...protectedFiles(), ...sharedSourceFiles()], validate);
       } catch (error) {
-        if (!replacing && error.code === 'ERR_FILE_EXISTS') throw failure('같은 이름의 파일이 있습니다. 기존 JSON 덮어쓰기를 선택해 주세요.', 'ERR_FILE_EXISTS');
+        if (!replacing && error.code === 'ERR_FILE_EXISTS') throw failure('같은 이름의 파일이 이미 있습니다. 다른 파일 이름을 입력하거나 "기존 JSON 덮어쓰기…"를 선택해 주세요.', 'ERR_FILE_EXISTS');
+        if (!replacing && error.code === 'ERR_PROTECTED_OUTPUT' &&
+            sharedSourceFiles().some(file => comparable(file) === comparable(filename)) &&
+            !protectedFiles().some(file => comparable(file) === comparable(filename))) {
+          throw failure('등록된 공유 세션 파일 경로에는 새 JSON으로 저장할 수 없습니다. 다른 파일 이름을 입력하거나 기존 파일이 있으면 "기존 JSON 덮어쓰기…"를 선택해 주세요.', 'ERR_PROTECTED_OUTPUT');
+        }
         throw error;
       }
       pending = null;
