@@ -7,7 +7,7 @@ const path = require('node:path');
 const { registerFolderSharedExport } = require('../src/lib/folder-shared-export-ipc.cjs');
 
 test('publish selects and confirms replacement once, keeps cancellations and protects files', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'publish-test-'));
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'publish-test-')));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const target = path.join(dir, 'shared.json'), internal = path.join(dir, 'settings.json');
   await fs.writeFile(target, 'old bytes'); await fs.writeFile(internal, 'settings');
