@@ -236,16 +236,16 @@ Module._load = function(name, ...args) {
   }
 });
 
-test('package.json and both package-lock root versions stay on 0.1.8', () => {
+test('package.json and both package-lock root versions stay on 0.1.9', () => {
   const pkg = require('../package.json');
   const lock = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package-lock.json'), 'utf8'));
-  assert.equal(pkg.version, '0.1.8');
-  assert.equal(lock.version, '0.1.8');
-  assert.equal(lock.packages[''].version, '0.1.8');
+  assert.equal(pkg.version, '0.1.9');
+  assert.equal(lock.version, '0.1.9');
+  assert.equal(lock.packages[''].version, '0.1.9');
   assert.equal(lock.name, pkg.name);
   assert.equal(lock.packages[''].name, pkg.name);
   // The portable artifact name embeds this version, so a drift would publish
-  // SessionDock-<other>-portable.exe while the UI reports 0.1.8.
+  // SessionDock-<other>-portable.exe while the UI reports 0.1.9.
   assert.equal(pkg.build.portable.artifactName, 'SessionDock-${version}-portable.exe');
   assert.equal(pkg.build.appId, 'local.sessiondock.app');
 });

@@ -1,7 +1,7 @@
 {
   "name": "sessiondock",
   "productName": "SessionDock",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "sessionDockReleaseNotes": "공식 웹 업데이트와 공유 세션 게시를 추가했습니다.\n장비 비밀번호는 저장하지 않고 연결할 때마다 입력합니다.",
   "description": "Standalone Windows SSH2 and Telnet terminal and session manager.",
   "author": "SessionDock",

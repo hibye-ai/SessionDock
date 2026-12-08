@@ -12,7 +12,7 @@ test('F03 all installed and locked minimatch versions are outside GHSA-g3hv-75wg
  assert.equal(affected.length,0,'Affected dev dependency paths: '+affected.join(', '));
 });
 test('dependency guard preserves reviewed postinstall hooks and application version',()=>{
- const pkg=require('../package.json');assert.equal(pkg.version,'0.1.8');assert.equal(lock.version,pkg.version);assert.equal(lock.packages[''].version,pkg.version);
+ const pkg=require('../package.json');assert.equal(pkg.version,'0.1.9');assert.equal(lock.version,pkg.version);assert.equal(lock.packages[''].version,pkg.version);
  for(const name of ['patch-ssh2-legacy.cjs','patch-xterm-webgl.cjs','patch-xterm-work-budget.cjs'])assert.equal(pkg.scripts.postinstall.includes(name),true);
  const expected={
   'global-agent':'4.1.3',

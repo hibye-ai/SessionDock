@@ -7,7 +7,7 @@
 <h1>Windows용 SSH2·Telnet 터미널</h1>
 
 <p>
-  <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.1.8">
+  <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.1.9">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/cta-download-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="docs/cta-download-light.svg">
@@ -71,11 +71,11 @@
   <tbody>
     <tr>
       <td width="34%" valign="top"><strong>압축 해제 후 실행</strong></td>
-      <td valign="top">Windows x64용 <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.1.8"><code>SessionDock.zip</code></a>을 새 폴더에 압축 해제하고 <code>SessionDock.exe</code>를 실행하세요.</td>
+      <td valign="top">Windows x64용 <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.1.9"><code>SessionDock.zip</code></a>을 새 폴더에 압축 해제하고 <code>SessionDock.exe</code>를 실행하세요.</td>
     </tr>
     <tr>
       <td valign="top"><strong>무결성 검사 (SHA-256)</strong></td>
-      <td valign="top"><code>Get-FileHash -Algorithm SHA256 .\SessionDock.zip</code>의 출력값을 <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.1.8">GitHub Release</a>의 SHA-256과 비교하세요.</td>
+      <td valign="top"><code>Get-FileHash -Algorithm SHA256 .\SessionDock.zip</code>의 출력값을 <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.1.9">GitHub Release</a>의 SHA-256과 비교하세요.</td>
     </tr>
   </tbody>
 </table>

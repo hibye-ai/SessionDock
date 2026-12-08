@@ -82,7 +82,7 @@ test('import buttons expose exact approved strong/p microcopy, order and DOM att
   }
 });
 
-test('export, CSV controls, routes, preload/main IPC and 0.1.8 metadata remain intact', () => {
+test('export, CSV controls, routes, preload/main IPC and 0.1.9 metadata remain intact', () => {
   const html = read('src/renderer/index.html');
   const app = read('src/renderer/app.js');
   const preload = read('src/preload.cjs');
@@ -113,7 +113,7 @@ test('export, CSV controls, routes, preload/main IPC and 0.1.8 metadata remain i
   for (const route of ['securecrt', 'putty', 'putty-file', 'windterm', 'file']) {
     assert.ok(main.includes(`'${route}'`), `main missing import kind ${route}`);
   }
-  assert.equal(pkg.version, '0.1.8');
+  assert.equal(pkg.version, '0.1.9');
   assert.equal(
     pkg.sessionDockReleaseNotes,
     '공식 웹 업데이트와 공유 세션 게시를 추가했습니다.\n장비 비밀번호는 저장하지 않고 연결할 때마다 입력합니다.'
