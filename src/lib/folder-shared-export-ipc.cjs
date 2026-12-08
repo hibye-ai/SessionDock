@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
+const path = require('node:path');
 const {
   buildFolderSharedExport,
   safeDefaultFilename,
@@ -29,6 +30,8 @@ function registerFolderSharedExport({
   getWindow,
   store,
   protectedFiles,
+  sharedSourceFiles = () => [],
+  platform = process.platform,
   owner,
   isShuttingDown = () => false
 }) {
@@ -108,12 +111,17 @@ function registerFolderSharedExport({
         throw failure('폴더나 창 상태가 변경되었습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
       };
       const afterDialog = validate();
-      const destination = await inspectJsonDestination(chosen.filePath, protectedFiles());
+      // Exempt only the explicitly selected source; other aliases and protected
+      // application files still pass through the normal identity checks.
+      const comparable = file => platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
+      const outputProtections = () => [...protectedFiles(), ...sharedSourceFiles().filter(file => comparable(file) !== comparable(chosen.filePath))];
+      const destination = await inspectJsonDestination(chosen.filePath, outputProtections());
       validate();
-      if (destination.stamp !== null) {
+      // Windows and macOS save dialogs already confirm replacement.
+      if (destination.stamp !== null && platform !== 'win32' && platform !== 'darwin') {
         const { response } = await dialog.showMessageBox(getWindow(), {
           type: 'warning',
-          message: '기존 JSON 파일을 덮어쓸까요?',
+          message: '기존 공유 세션 파일을 덮어쓸까요?',
           detail: `${chosen.filePath}\n\n기존 내용은 병합하지 않고 새 목록으로 덮어씁니다. 원본 세션은 바뀌지 않습니다.`,
           buttons: ['덮어쓰기', '취소'],
           defaultId: 1,
@@ -124,8 +132,8 @@ function registerFolderSharedExport({
         validate();
       }
       const written = destination.stamp === null
-        ? await writeFreshJsonExclusive(chosen.filePath, afterDialog.bytes, protectedFiles(), validate)
-        : await replaceConfirmedJson(chosen.filePath, afterDialog.bytes, destination, protectedFiles, validate);
+        ? await writeFreshJsonExclusive(chosen.filePath, afterDialog.bytes, outputProtections(), validate)
+        : await replaceConfirmedJson(chosen.filePath, afterDialog.bytes, destination, outputProtections, validate);
       pending = null;
       return {
         path: written.path,

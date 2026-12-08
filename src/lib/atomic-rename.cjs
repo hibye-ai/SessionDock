@@ -28,7 +28,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // (V7-M-07).
 async function atomicRename(source, destination, { beforeRename } = {}) {
   for (let attempt = 0; ; attempt++) {
-    beforeRename?.();
+    await beforeRename?.();
     try { await fs.promises.rename(source, destination); return; }
     catch (error) {
       if (process.platform !== 'win32' || !transient.has(error.code) || attempt === 8) throw error;

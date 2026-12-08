@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { assertOutputPathAsync } = require('./session-file.cjs');
+const { atomicRename } = require('./atomic-rename.cjs');
 
 // Match SharedSessions (src/lib/shared-sessions.cjs) and Admin (admin/core.py) limits.
 const MAX_SHARED_SESSIONS = 5000;
@@ -217,8 +218,7 @@ async function replaceConfirmedJson(filename, bytes, expected, protectedFiles, v
     await handle.sync();
     await handle.close();
     handle = undefined;
-    await check();
-    await fs.promises.rename(temporary, expected.target);
+    await atomicRename(temporary, expected.target, { beforeRename: check });
     created = false;
     return { path: expected.target, bytes: bytes.length };
   } catch (error) {
