@@ -5,7 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
-test('SSH password prompt explains empty submit vs cancel and submits empty string distinctly', async () => {
+test('SSH password prompt submits empty string distinctly from cancel', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
@@ -30,7 +30,6 @@ test('SSH password prompt explains empty submit vs cancel and submits empty stri
     }));
     await page.waitForSelector('#prompt-dialog[open]');
     const body = await page.locator('#prompt-body').textContent();
-    assert.match(body, /빈 비밀번호를 허용하는 장비에서만 동작합니다/);
     assert.match(body, /취소하면 연결을 중단합니다/);
     assert.equal(await page.locator('#prompt-submit').textContent(), '연결');
     await page.locator('#prompt-submit').click();

@@ -1341,13 +1341,9 @@ function nextPrompt() {
       input.maxLength=name==='username'?256:16384;
       if(name==='password'){
         input.required=false;
-        input.placeholder='비밀번호 입력 (없으면 비워 둠)';
-        const sshPassword=p.purpose!=='enable'&&p.purpose!=='telnet-login';
+        input.placeholder='비밀번호 입력';
         if(!p.batch&&!p.purpose)$('prompt-submit').textContent='연결';
-        body.append(el('p','field-hint',sshPassword
-          ?(p.batch?'비운 채 확인하면 비밀번호 없이 접속을 시도하며, 빈 비밀번호를 허용하는 장비에서만 동작합니다. 취소하면 이 장비의 인증을 중단합니다.'
-            :'비운 채 연결하면 비밀번호 없이 접속을 시도하며, 빈 비밀번호를 허용하는 장비에서만 동작합니다. 취소하면 연결을 중단합니다.')
-          :'비밀번호가 없으면 비운 채 확인할 수 있습니다. 취소하면 이 장비의 인증을 중단합니다.'));
+        body.append(el('p','field-hint',p.batch||p.purpose==='enable'||p.purpose==='telnet-login'?'취소하면 이 장비의 인증을 중단합니다.':'취소하면 연결을 중단합니다.'));
       }
       if(!explicit && name==='passphrase' && p.session?.needsUsername)input.required=false;
     }
