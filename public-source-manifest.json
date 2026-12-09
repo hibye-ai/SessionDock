@@ -493,11 +493,11 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "91622620dd46a144b08dad710baf14ed9e003828d56e6624130f35b271f4122a"
+      "sha256": "4f2600f95562bcf846f69c11b8006480c444c29f26cebef5289adfe4bf523e98"
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "07a264b321b6f7ae2ead0b066a396b00b7331b9c3cd64dd40fc329e9bc1b236a"
+      "sha256": "bb36510a14d92cadfb8c70e8ca3c3a8d9eccbfcb6bb17da71760f62fe6cbd430"
     },
     {
       "path": "src/renderer/batch.css",
