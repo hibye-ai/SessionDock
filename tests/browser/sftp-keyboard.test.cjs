@@ -135,7 +135,7 @@ test('SFTP targeting and responsive controls, workspace, split and log regressio
       await page.locator('#command-input').click();
       assert.equal(await page.locator('#command-input').evaluate(e=>e===document.activeElement),true);
       await page.locator('#command-target').scrollIntoViewIfNeeded();
-      assert.ok((await page.locator('#command-target').boundingBox()).width>=120);
+      assert.ok((await page.locator('#command-target').boundingBox()).width>=84);
       await page.locator('.command-private-toggle input').scrollIntoViewIfNeeded();
       assert.ok(await page.locator('.command-private-toggle input').isVisible());
       await page.getByRole('button',{name:'도움말(H)',exact:true}).click();
@@ -192,12 +192,14 @@ test('SFTP targeting and responsive controls, workspace, split and log regressio
     await splitPage.getByText('로그 폴더를 열지 못했습니다. 폴더와 연결 상태를 확인해 주세요.').waitFor();
     assert.equal(await splitPage.getByText('RAW_SECRET_PATH').count(),0);
     await splitPage.evaluate(()=>{qa.logMode='reject'});await splitPage.locator('#open-settings').click();
-    await splitPage.locator('[data-settings-page="logging"]').click();await splitPage.locator('#settings-open-logs').click();
-    await splitPage.waitForFunction(()=>[...document.querySelectorAll('.toast.error')].filter(e=>e.textContent.includes('로그 폴더를 열지 못했습니다')).length===2);
+    await splitPage.locator('#settings-form [name=quickUsername]').fill('unsaved-fixture');await splitPage.locator('[data-settings-page="logging"]').click();await splitPage.locator('#settings-open-logs').click();
+    await splitPage.locator('#settings-open-logs-error').getByText('로그 폴더를 열지 못했습니다. 폴더와 연결 상태를 확인해 주세요.').waitFor();
     assert.equal(await splitPage.getByText('RAW_SECRET_PATH').count(),0);
     await splitPage.evaluate(()=>{qa.logMode='success'});await splitPage.locator('#settings-open-logs').click();
     assert.equal((await calls(splitPage,'showLogs')).length,3);
-    assert.equal(await splitPage.locator('.toast.error').count(),2);
+    await splitPage.waitForFunction(()=>document.querySelector('#settings-open-logs-error').textContent==='');
+    assert.equal(await splitPage.locator('#settings-form [name=quickUsername]').inputValue(),'unsaved-fixture');
+    assert.equal(await splitPage.locator('.toast.error').count(),1);
     await splitPage.close();
   } finally { await browser.close(); fs.rmSync(root,{recursive:true,force:true}); }
 });

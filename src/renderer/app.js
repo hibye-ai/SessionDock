@@ -1311,7 +1311,7 @@ function updateStatus() {
 }
 const prompts=[]; let activePrompt=null;
 function nextPrompt() {
-  if(activePrompt || !prompts.length)return; activePrompt=prompts.shift(); const p=activePrompt; const body=$('prompt-body'); body.replaceChildren(); $('prompt-form').reset(); $('prompt-submit').textContent='확인';
+  if(activePrompt || !prompts.length)return; activePrompt=prompts.shift(); const p=activePrompt; const body=$('prompt-body'); body.replaceChildren();body.dataset.hostKey=String(p.kind==='host-key'||p.kind==='host-key-changed'); $('prompt-form').reset(); $('prompt-submit').textContent='확인';
   const field=(label,name,type='password')=>{const wrapper=el('label','',label), input=el('input'); input.name=name;input.type=type;input.autocomplete='off';input.required=true;
     if(type==='password'){const box=el('div','input-password-wrapper'),toggle=el('button','password-toggle-button');toggle.type='button';toggle.setAttribute('aria-label',passwordToggleLabel(label,false));box.append(input,toggle);wrapper.append(box);bindPasswordToggle(box);}
     else wrapper.append(input);
@@ -1321,10 +1321,12 @@ function nextPrompt() {
     $('prompt-eyebrow').textContent='SSH 호스트 키';
     $('prompt-title').textContent=changed?'저장된 호스트 키가 다릅니다':'처음 연결하는 서버입니다';
     body.append(el('p','',`${p.host}:${p.port}`));
+    const fingerprints=el('div','prompt-fingerprints');fingerprints.tabIndex=0;fingerprints.setAttribute('role','region');fingerprints.setAttribute('aria-label','호스트 키 지문');
     if(changed){
-      body.append(el('p','','서버 키가 변경되었습니다. 확인된 장비만 새 키로 덮어쓰세요.'),el('span','field-hint','저장된 키'),el('div','fingerprint previous-fingerprint',p.previousFingerprint),el('span','field-hint','새 키'));
+      body.append(el('p','','서버 키가 변경되었습니다. 확인된 장비만 새 키로 덮어쓰세요.'));
+      fingerprints.append(el('span','field-hint','저장된 키'),el('div','fingerprint previous-fingerprint',p.previousFingerprint),el('span','field-hint','새 키'));
     } else body.append(el('p','','이 서버의 키를 저장하고 연결할까요?'));
-    body.append(el('div','fingerprint new-fingerprint',p.fingerprint));
+    fingerprints.append(el('div','fingerprint new-fingerprint',p.fingerprint));body.append(fingerprints);
     $('prompt-submit').textContent=changed?'덮어쓰고 연결':'저장하고 연결';
   }
   else if(p.kind==='keyboard-interactive') { $('prompt-eyebrow').textContent='서버 인증';$('prompt-title').textContent=p.name||'서버 인증';if(p.session?.host)body.append(el('p','',sessionAddress(p.session)));if(p.instructions)body.append(el('p','',p.instructions));(p.prompts||[]).forEach((item,index)=>field(item.prompt,`answer-${index}`,item.echo?'text':'password')); }
@@ -1355,6 +1357,7 @@ function nextPrompt() {
 }
 $('prompt-dialog').addEventListener('keydown',event=>{
   if(!['host-key','host-key-changed'].includes(activePrompt?.kind)||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+  if(event.target.closest('.prompt-fingerprints')&&['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
   event.preventDefault();event.stopPropagation();
   const buttons=[$('prompt-cancel'),$('prompt-submit')],index=buttons.indexOf(document.activeElement);
   const next=event.key==='Home'?0:event.key==='End'?1:(Math.max(0,index)+(event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:1)+buttons.length)%buttons.length;
@@ -2185,7 +2188,7 @@ $('settings-form').elements.logFilenameTemplate.addEventListener('input',()=>{$(
 $('log-template-preset').addEventListener('change',()=>{if($('log-template-preset').value){formValue($('settings-form'),'logFilenameTemplate',$('log-template-preset').value);updateLogPreview();updateSettingsFooter();}});
 listen('global-font-defaults',()=>{for(const [key,value] of Object.entries({fontFamily:APPEARANCE_DEFAULTS.fontFamily,fontWeight:'normal',fontSize:14,lineHeight:1,letterSpacing:0}))formValue($('settings-form'),key,value);updateColorPreview();updateSettingsFooter();});
 listen('session-font-defaults',()=>{for(const [key,value] of Object.entries({fontFamily:'',fontWeight:'',fontSize:0,lineHeight:0,letterSpacing:-1}))formValue($('session-form'),key,value);updateTerminalPreview();});
-listen('browse-log-directory',async()=>{const directory=await api.chooseLogDirectory();if(directory){formValue($('settings-form'),'logDirectory',directory);updateLogPreview();updateSettingsFooter();}});listen('settings-open-logs',openLogs);
+listen('browse-log-directory',async()=>{const directory=await api.chooseLogDirectory();if(directory){formValue($('settings-form'),'logDirectory',directory);updateLogPreview();updateSettingsFooter();}});listen('settings-open-logs',async()=>{const error=$('settings-open-logs-error');error.textContent='';try{await openLogs();}catch(failure){error.textContent=failure.message;}});
 let settingsUpdateOffer = null;
 async function refreshUpdateStatus(){showSettingsUpdateOffer(await api.updateStatus(),'현재 버전 '+$('app-version').textContent);}
 function syncUpdateSourceFields() {

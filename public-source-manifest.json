@@ -493,15 +493,15 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "2f9d391bfdab4d3d1144257dc94e1900cae89d1b80e1f22952d796cd41d66a79"
+      "sha256": "7089aad0a1aec53f16707a276c41a262dac23071d1e6e02be17a07b6e417d902"
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "bb36510a14d92cadfb8c70e8ca3c3a8d9eccbfcb6bb17da71760f62fe6cbd430"
+      "sha256": "757126880bf4327d7e955204a9b98da8ce2581ea94fbdec9dc4c7dff10d26c5e"
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "64d771805dd20d68958d7e8b8baf4107d1609e32ba7e572045a0498edb3df3fa"
+      "sha256": "031d92bafa6c3306ea1edc7adcc379a568df6ca62420e01d88558f874bd0ad6d"
     },
     {
       "path": "src/renderer/command-privacy.cjs",
@@ -517,7 +517,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "48a1e525e1f421957fe2102a7be86a468d256ae19db8eeae86354103915ecbd1"
+      "sha256": "3d71020f619706208536e136a0f09f4078328e32b1b7efdf6db016f9caa2907e"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "7c4a5949af7284e283eb3a9a1230df9276d07839195a8c6ab45aae6d5b4d86fe",
+      "sha256": "b313afe566041ef9dd7d18042e263d751cb5b7eb98121f7994c32adb772a54df",
       "reviewedFindings": [
         {
           "category": "privateIPv4",

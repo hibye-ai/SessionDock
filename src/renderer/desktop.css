@@ -730,9 +730,13 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
 /* Very short windows need a scrollable workspace and file controls. */
 @media (max-height: 400px) {
   .command-shortcuts { display: none; }
-  .command-sender { flex-wrap: nowrap; overflow-x: auto; }
+  .command-sender { flex-wrap: nowrap; overflow-x: auto; gap: 2px; padding: 0 4px; }
+  .command-sender .command-private-toggle { gap: 2px; padding: 0; }
+  .command-sender #command-target { width: 84px; }
+  .command-sender #send-command { min-width: 40px; padding: 0 4px; }
+  .command-sender #send-command svg { display: none; }
   .command-sender > * { flex-shrink: 0; }
-  .command-sender .command-field { flex: 0 0 110px; }
+  .command-sender .command-field { flex: 1 0 50px; }
 }
 @media (max-height: 600px) {
   .file-panel { overflow-y: auto; }
@@ -795,3 +799,21 @@ body.light button:focus-visible, body.light [tabindex]:focus-visible { outline-c
 /* Keep keyboard focus distinct from the one-pixel selection edge, without
    changing row geometry or touching circular connection-state indicators. */
 body :is(.session-list :is(.folder-heading, .session-row), .session-categories button, .filter-tabs button, .menu-trigger, .menu-popup button, .context-menu button):focus-visible { outline: 1px solid var(--text); outline-offset: -2px; }
+
+/* Keep host identity and the decision visible while fingerprints scroll. */
+.prompt-modal { overflow: hidden; }
+.prompt-modal > form { display: flex; flex-direction: column; max-height: calc(100vh - 47px); min-height: 0; }
+.prompt-modal .modal-header, .prompt-modal .modal-footer { flex-shrink: 0; }
+.prompt-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.prompt-modal .modal-body[data-host-key="true"] { overflow: hidden; padding-top: 8px; padding-bottom: 8px; }
+.prompt-modal .modal-body[data-host-key="true"] > p { flex-shrink: 0; }
+.prompt-modal .modal-body[data-host-key="true"] > p:first-child { max-height: 3.4em; overflow-y: auto; overflow-wrap: anywhere; }
+.prompt-fingerprints { min-height: 30px; flex: 1 1 auto; overflow-y: auto; }
+
+.folder-publish-modal[open] { display: flex; flex-direction: column; overflow: hidden; }
+.folder-publish-modal .modal-header, .folder-publish-modal .modal-footer { flex-shrink: 0; }
+.folder-publish-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.folder-publish-modal .folder-publish-summary, .folder-publish-modal #folder-publish-error:not(:empty) { flex-shrink: 0; padding: 5px 16px; max-height: 3.5em; overflow: auto; }
+.folder-publish-modal #folder-publish-error:empty { display: none; }
+.folder-publish-modal #folder-publish-error { margin: 0; }
+@media (max-height: 300px) { .folder-publish-modal .modal-body { padding-top: 0; padding-bottom: 0; } }

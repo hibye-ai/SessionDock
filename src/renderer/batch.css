@@ -71,3 +71,20 @@ body.light .batch-result-table tbody tr.selected td.batch-state-success{color:va
 .batch-result-table tbody tr.selected td.batch-state-error{font-weight:600}
 .batch-result-table tbody tr.selected td.batch-state-success{font-weight:600}
 body.light .batch-options,body.light .batch-modal :is(input,select,textarea){border-color:#7b8b9f}
+
+/* Keep the selected device and its failure reason readable at every width. */
+.batch-preview-heading strong{white-space:normal;overflow-wrap:anywhere;max-height:5em;overflow:auto}
+.batch-result-table th{white-space:nowrap}
+.batch-device-error{padding:5px 12px;color:var(--danger);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:80px;overflow:auto;flex-shrink:0}
+.batch-device-error:empty{display:none}
+@media(max-height:500px), (max-width:700px){
+  .batch-shell{overflow:auto}
+  .batch-navigation,.batch-footer,.batch-search,.batch-find,.batch-result-pages{flex-wrap:wrap}
+  .batch-navigation .flex-spacer,.batch-footer .flex-spacer{display:none}
+  .batch-config,.batch-results{flex:0 0 auto}
+  .batch-result-panes{flex:none;display:flex;flex-direction:column}
+  .batch-result-table{flex:none;height:140px;border-right:0;border-bottom:1px solid var(--line)}
+  .batch-preview{flex:none}
+  #batch-output{flex:none;min-height:120px;max-height:240px}
+}
+#batch-export-feedback:not(:empty){flex:1 0 100%;white-space:normal;overflow-wrap:anywhere;color:var(--text)}
