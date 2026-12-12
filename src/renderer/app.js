@@ -502,11 +502,11 @@ function updateSettingsFooter() {
   if (!settingsBaseline) return;
   const dirty = settingsSnapshot() !== settingsBaseline || !!shortcutSettings?.isDirty(), page = document.querySelector('[data-settings-page].selected')?.dataset.settingsPage, immediate = page === 'sessions' || page === 'shared', note = $('settings-footer-note');
   note.classList.toggle('dirty', dirty);
-  note.textContent = dirty ? (immediate ? '다른 페이지에 적용하지 않은 변경이 있습니다' : '적용하지 않은 변경이 있습니다') : page === 'sessions' ? 'CSV는 확인 후 추가 · 설정 적용은 다른 설정을 저장합니다' : immediate ? '항목을 클릭하면 바로 실행됩니다' : '';
+  note.textContent = dirty ? (immediate ? '다른 페이지에 적용하지 않은 변경이 있습니다' : '적용하지 않은 변경이 있습니다') : page === 'sessions' ? 'CSV는 확인 후 추가 · 설정 적용은 다른 설정을 저장합니다' : page === 'shared' ? '등록·새로고침은 즉시 반영 · 해제는 확인 후 반영' : '';
   note.title = note.textContent;
-  $('settings-apply').textContent = page === 'sessions' ? '설정 적용' : '적용';
-  $('settings-apply').classList.toggle('primary-button',page !== 'sessions');
-  $('settings-apply').classList.toggle('secondary-button',page === 'sessions');
+  $('settings-apply').textContent = immediate ? '설정 적용' : '적용';
+  $('settings-apply').classList.toggle('primary-button',!immediate);
+  $('settings-apply').classList.toggle('secondary-button',immediate);
   $('settings-cancel').textContent = dirty || !immediate ? '취소' : '닫기';
 }
 let logPreviewGeneration=0,logPreviewTimer;

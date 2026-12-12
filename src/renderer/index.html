@@ -105,7 +105,7 @@
           <section data-session-panel="terminal" class="hidden">
             <h3>터미널 에뮬레이션</h3><label>터미널 유형<select name="terminalType"><option value="xterm-256color">xterm-256color</option><option value="xterm">xterm</option><option value="vt100">VT100</option><option value="vt220">VT220</option><option value="ansi">ANSI</option><option value="linux">Linux</option></select></label>
             <label>문자 인코딩<select name="encoding"><option value="utf-8">UTF-8</option><option value="cp949">한국어 CP949</option><option value="euc-kr">한국어 EUC-KR</option><option value="shift_jis">일본어 Shift_JIS</option><option value="gb18030">중국어 GB18030</option><option value="big5">중국어 Big5</option></select></label><p class="field-hint">인코딩 변경은 다음 연결부터 적용됩니다.</p>
-            <div id="ssh-ctrl-arrow-field"><label>Ctrl+방향키 단어 이동<select name="ctrlArrowMode"><option value="word">일반 SSH 단어 이동 (ESC b/f)</option><option value="native">기존 키코드 전송 (xterm)</option></select></label><p class="field-hint">Ctrl+←/→에 적용하며 사용자 키 매핑이 우선합니다. 대체 화면·application 키·마우스 모드에서는 기존 키코드를 보냅니다.</p></div>
+            <div id="ssh-ctrl-arrow-field"><label>Ctrl+방향키 단어 이동<select name="ctrlArrowMode"><option value="word">일반 SSH 단어 이동 (ESC b/f)</option><option value="native">기존 키코드 전송 (xterm)</option></select></label><p class="field-hint">Ctrl+←/→에 적용하며 사용자 키 매핑이 우선합니다. 대체 화면, 응용 프로그램 커서 키·키패드 모드 또는 마우스 모드에서는 기존 키코드를 보냅니다.</p></div>
             <h3>글꼴과 간격</h3>
             <label>글꼴<input name="fontFamily" list="terminal-font-families" maxlength="128" placeholder="전체 설정의 글꼴 사용" autocomplete="off"></label>
             <p class="field-hint system-font-status">설치된 글꼴을 불러옵니다. 고정폭 글꼴을 권장합니다.</p>
@@ -209,7 +209,7 @@
           <h3>공유 목록 등록</h3>
           <p class="field-hint">이 PC 또는 네트워크 공유(UNC) 경로의 읽기 전용 세션 목록을 등록합니다.</p>
           <label>목록 이름<input id="shared-source-name" maxlength="100" placeholder="예시 공유 세션 1"></label>
-          <label>공유 파일 경로<div class="input-with-button"><input id="shared-source-path" maxlength="4096" placeholder="예: \\fileserver.example.com\sessions\shared-sessions.json"><button type="button" class="secondary-button shared-operation" id="shared-browse">찾아보기</button></div></label>
+          <label>공유 파일 경로<div class="input-with-button"><input id="shared-source-path" maxlength="4096" placeholder="예: \\서버\공유\목록.json"><button type="button" class="secondary-button shared-operation" id="shared-browse">찾아보기</button></div></label>
           <button type="button" class="secondary-button shared-operation" id="shared-add">공유 목록 등록</button>
           <div id="shared-source-list" class="shared-source-list"></div>
           <p id="shared-result" class="field-hint" role="status"></p>
