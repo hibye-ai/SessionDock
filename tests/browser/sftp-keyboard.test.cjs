@@ -42,7 +42,7 @@ async function launch({width=1100,height=700,deviceScaleFactor=1,settings={}}={}
       updateStatus:async()=>({}),updateRestartPending:async()=>false,updateResult:noop,takeUpdateNotice:noop,takeSharedStartupNotice:noop,
       readLayout:async()=>(await readSettings()).layout,saveLayout:async layout=>{rec('saveLayout',layout);return (await writeSettings({layout})).layout;},
       saveSettings:async data=>{rec('saveSettings',data);return writeSettings(data);},
-      logPreview:makePreview,chooseLogDirectory:async()=> defaultLogDirectory+'/chosen',showLogs:async()=>rec('showLogs',(await readSettings()).logDirectory),
+      logPreview:makePreview,chooseLogDirectory:async()=> defaultLogDirectory+'/chosen',showLogs:async()=>{rec('showLogs');if(control.logMode==='reject')throw Error('RAW_SECRET_PATH');return control.logMode==='failure'?'RAW_SECRET_PATH':'';},
       connect:async sessionId=>{const id='connection-'+(++index);rec('connect',sessionId,id);emit({type:'status',id,status:'connected'});return {id};},
       disconnect:async id=>{rec('disconnect',id);return null;},resize:noop,resizeMany:noop,outputAck:noop,
       listDirectory:async(id,pathname)=>{
@@ -92,7 +92,7 @@ async function files(page){
   await page.locator('#toggle-files').click();
   await page.locator('.remote-file[data-name="alpha.txt"]').waitFor();
 }
-test('SFTP keyboard operations follow the focused row and selection after filtering', async () => {
+test('SFTP targeting and responsive controls, workspace, split and log regressions', async () => {
   browser = await chromium.launch({headless:true});
   try {
     const page=await launch();
@@ -126,6 +126,78 @@ test('SFTP keyboard operations follow the focused row and selection after filter
     await page.locator('#remote-filter').fill('');
     await row('subfolder').dblclick();
     assert.deepEqual((await calls(page,'ls')).at(-1),['ls','connection-1','/home/demo/subfolder']);
+    for (const [width,height] of [[640,360],[512,288],[426,240]]) {
+      await page.setViewportSize({width,height});
+      await page.evaluate(()=>qa.emit({type:'transfer',id:'connection-1',status:'progress',transferId:'fixture',direction:'download',remotePath:'/home/demo/test.txt',transferred:1,total:2}));
+      const cancel=page.locator('#transfer-jobs button');
+      await cancel.click();
+      assert.deepEqual((await calls(page,'cancelTransfer')).at(-1),['cancelTransfer','connection-1','fixture']);
+      await page.locator('#command-input').click();
+      assert.equal(await page.locator('#command-input').evaluate(e=>e===document.activeElement),true);
+      await page.locator('#command-target').scrollIntoViewIfNeeded();
+      assert.ok((await page.locator('#command-target').boundingBox()).width>=120);
+      await page.locator('.command-private-toggle input').scrollIntoViewIfNeeded();
+      assert.ok(await page.locator('.command-private-toggle input').isVisible());
+      await page.getByRole('button',{name:'도움말(H)',exact:true}).click();
+      const popup=page.locator('.menu-popup:not(.hidden)');
+      const box=await popup.boundingBox();
+      assert.ok(box.x>=0 && box.x+box.width<=width);
+      await page.keyboard.press('Escape');
+    }
+    for(const [width,height] of [[853,480],[910,512]]) {
+      await page.setViewportSize({width,height});
+      await page.evaluate(()=>{for(let i=1;i<=8;i++)qa.emit({type:'transfer',id:'connection-1',status:'progress',transferId:'job-'+i,direction:'download',remotePath:'/home/demo/file'+i,transferred:1,total:2});});
+      assert.ok((await page.locator('#remote-files').boundingBox()).height>=70);
+      for(let i=0;i<8;i++)await page.locator('#transfer-jobs button').nth(i).click();
+      await page.locator('.remote-file[data-name="alpha.txt"]').click();
+    }
+    await page.setViewportSize({width:1100,height:700});
+    await page.locator('#terminal-search').click();
+    await page.locator('#search-case').focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#terminal-search-box').isVisible(),false);
+    assert.equal(await page.evaluate(()=>document.activeElement?.classList.contains('xterm-helper-textarea')),true);
+    assert.ok((await page.locator('#remote-files').boundingBox()).height>70);
     await page.close();
+    const workspace=ids=>({sessionIds:ids,activeIndex:0,split:false,splitDirection:'columns',splitColumns:[1,1],splitRows:[1]});
+    const layout={...base.layout,workspace:workspace(profiles.slice(0,2).map(p=>p.id)),workspaces:[{id:'11111111-1111-4111-8111-111111111111',name:'Named',workspace:workspace([profiles[2].id])}],selectedWorkspaceId:'11111111-1111-4111-8111-111111111111'};
+    const namedPage=await launch({settings:{layout}});
+    await tools(namedPage,'named-workspaces');
+    await namedPage.locator('#operations-workspace-list option').waitFor();
+    await namedPage.locator('[data-action="workspace-open"]').click();
+    await namedPage.locator('#workspaces-dialog').waitFor({state:'hidden'});
+    assert.deepEqual((await calls(namedPage,'connect')).map(c=>c[1]),[profiles[2].id]);
+    await tools(namedPage,'restore-workspace');
+    await namedPage.waitForFunction(()=>qa.calls.filter(c=>c[0]==='connect').length===3);
+    assert.deepEqual((await calls(namedPage,'connect')).map(c=>c[1]),[profiles[2].id,profiles[0].id,profiles[1].id]);
+    assert.equal(await namedPage.locator('.terminal-pane').count(),3);
+    await namedPage.close();
+    const splitPage=await launch();
+    await connect(splitPage,0);await connect(splitPage,1);
+    await view(splitPage,'split-columns');
+    let divider=splitPage.locator('.split-divider[data-axis="columns"]');
+    await divider.focus();for(let i=0;i<5;i++)await splitPage.keyboard.press('ArrowRight');
+    const ratio=await divider.getAttribute('aria-valuenow');
+    assert.ok(Number(ratio)>50);
+    await view(splitPage,'split-rows');await view(splitPage,'split-columns');
+    divider=splitPage.locator('.split-divider[data-axis="columns"]');
+    assert.equal(await divider.getAttribute('aria-valuenow'),ratio);
+    await tools(splitPage,'save-workspace');
+    await splitPage.waitForFunction(async()=>{const s=await readSettings();return s.layout.workspace.sessionIds.length===2;});
+    await splitPage.reload();await splitPage.waitForSelector('body[data-ready=true]');
+    await tools(splitPage,'restore-workspace');
+    divider=splitPage.locator('.split-divider[data-axis="columns"]');
+    assert.equal(await divider.getAttribute('aria-valuenow'),ratio);
+    await splitPage.evaluate(()=>{qa.logMode='failure'});await tools(splitPage,'open-logs');
+    await splitPage.getByText('로그 폴더를 열지 못했습니다. 폴더와 연결 상태를 확인해 주세요.').waitFor();
+    assert.equal(await splitPage.getByText('RAW_SECRET_PATH').count(),0);
+    await splitPage.evaluate(()=>{qa.logMode='reject'});await splitPage.locator('#open-settings').click();
+    await splitPage.locator('[data-settings-page="logging"]').click();await splitPage.locator('#settings-open-logs').click();
+    await splitPage.waitForFunction(()=>[...document.querySelectorAll('.toast.error')].filter(e=>e.textContent.includes('로그 폴더를 열지 못했습니다')).length===2);
+    assert.equal(await splitPage.getByText('RAW_SECRET_PATH').count(),0);
+    await splitPage.evaluate(()=>{qa.logMode='success'});await splitPage.locator('#settings-open-logs').click();
+    assert.equal((await calls(splitPage,'showLogs')).length,3);
+    assert.equal(await splitPage.locator('.toast.error').count(),2);
+    await splitPage.close();
   } finally { await browser.close(); fs.rmSync(root,{recursive:true,force:true}); }
 });

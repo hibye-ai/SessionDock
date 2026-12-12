@@ -727,6 +727,18 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
 .startup-toasts { top: auto; right: 16px; bottom: 38px; max-width: min(360px, calc(100vw - 32px)); }
 
 /* ---------- Responsive ---------- */
+/* Very short windows need a scrollable workspace and file controls. */
+@media (max-height: 400px) {
+  .command-shortcuts { display: none; }
+  .command-sender { flex-wrap: nowrap; overflow-x: auto; }
+  .command-sender > * { flex-shrink: 0; }
+  .command-sender .command-field { flex: 0 0 110px; }
+}
+@media (max-height: 600px) {
+  .file-panel { overflow-y: auto; }
+  .file-panel > * { flex-shrink: 0; }
+  .file-panel .remote-files { flex: 1 0 70px; min-height: 70px; }
+}
 @media (max-width: 1100px) {
   .file-panel { width: 245px; }
   .connection-bar-label .connection-bar-caption, .command-target-caption { display: none; }
