@@ -266,6 +266,7 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .session-properties { flex-shrink: 0; border-top: 1px solid var(--line); background: var(--panel); }
 .session-properties .dock-heading { height: 24px; min-height: 24px; padding: 0 10px; border-bottom: 0; background: transparent; color: var(--subtle); font-size: 11px; font-weight: 600; }
 .session-properties dl { margin: 0; padding: 0 10px 8px; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 3px 10px; min-height: 70px; font-size: 11px; line-height: 16px; }
+.session-properties dl[data-empty="true"] { min-height: 0; display: block; }
 .session-properties dt { color: var(--subtle); }
 .session-properties dd { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-variant-numeric: tabular-nums; }
 .session-properties dd:first-of-type { white-space: normal; overflow-wrap: anywhere; max-height: 48px; overflow-y: auto; user-select: text; }

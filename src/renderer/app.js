@@ -398,7 +398,7 @@ function focusConnectionBar() { $('connection-address').focus(); $('connection-a
 function updateConnectionBar() {
   const choice=$('connection-protocol').value,telnet=choice==='telnet';
   $('connection-protocol').title=choice==='auto'?'자동: 포트/스킴 감지 · SSH 포트 닫힘 시 Telnet 자동 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
-  $('connection-address').placeholder=telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 또는 IP 주소 검색 · 새 주소는 자동 연결':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
+  $('connection-address').placeholder=telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 검색 또는 주소 입력':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
 }
 let addressMatches={items:[],total:0,exactIds:[]},addressMatchIndex=-1,addressConnecting=false;
 function hideAddressSuggestions(){ $('address-suggestions').classList.add('hidden');$('connection-address').setAttribute('aria-expanded','false');$('connection-address').removeAttribute('aria-activedescendant');addressMatchIndex=-1; }
@@ -844,7 +844,7 @@ async function moveSession(event) {
   } catch (error) { $('move-session-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
   finally { submit.disabled = false; }
 }
-function updateSessionProperties(){const s=sessionById(state.selected),properties=$('session-properties');properties.replaceChildren();const details=state.selection.size>1?[['선택',`${state.selection.size}개 세션`],['연결','Enter'],['이동','폴더에 드래그'],['삭제','Delete']]:!s&&state.selectedFolder?[['폴더',state.selectedFolder],['세션',String(sessionTree.folders.get(state.selectedFolder)?.total||0)],['이름 변경','F2']]:[...(s?[['이름',s.name]]:[]),['프로토콜',s?(s.protocol==='telnet'?'Telnet':'SSH2'):'—'],['호스트',s?`${s.host}:${s.port}`:'세션을 선택하세요'],['사용자',s?.username||'—'],['폴더',s?.folder||'—']];for(const [name,value]of details){const detail=el('dd','',value);detail.title=value;properties.append(el('dt','',name),detail);}}
+function updateSessionProperties(){const s=sessionById(state.selected),properties=$('session-properties');properties.replaceChildren();properties.dataset.empty=String(!s&&!state.selectedFolder&&state.selection.size<=1);const details=state.selection.size>1?[['선택',`${state.selection.size}개 세션`],['연결','Enter'],['이동','폴더에 드래그'],['삭제','Delete']]:!s&&state.selectedFolder?[['폴더',state.selectedFolder],['세션',String(sessionTree.folders.get(state.selectedFolder)?.total||0)],['이름 변경','F2']]:!s?[['','세션을 선택하세요']]:[...(s?[['이름',s.name]]:[]),['프로토콜',s?(s.protocol==='telnet'?'Telnet':'SSH2'):'—'],['호스트',s?`${s.host}:${s.port}`:'세션을 선택하세요'],['사용자',s?.username||'—'],['폴더',s?.folder||'—']];for(const [name,value]of details){const detail=el('dd','',value);detail.title=value;if(name)properties.append(el('dt','',name));properties.append(detail);}}
 function formValue(form, name, value) { const field = form.elements.namedItem(name); if (field?.type === 'checkbox') field.checked = !!value; else if (field) field.value = value ?? ''; }
 function showSessionPage(page) {
   document.querySelectorAll('[data-session-page]').forEach(node => { const selected = node.dataset.sessionPage === page; node.classList.toggle('selected', selected); node.setAttribute('aria-current', selected ? 'page' : 'false'); });
