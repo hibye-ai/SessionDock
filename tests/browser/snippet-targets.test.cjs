@@ -118,6 +118,19 @@ test('saved commands show and send only their confirmed targets', async()=>{
     assert.match(await p.locator('#message-body').innerText(),/Alpha SSH, Bravo SSH/);
     await p.locator('#message-ok').click(); await p.waitForFunction(()=>qa.calls.filter(x=>x[0]==='input').length===4);
     assert.deepEqual((await calls(p,'input')).slice(2).map(x=>x.slice(1)),[['connection-1','test-all\r'],['connection-2','test-all\r']]);
+    // The existing UI policy requires an active connected tab even when other
+    // sessions are connected; explain that restriction without broadening it.
+    await p.evaluate(()=>qa.emit({type:'status',id:'connection-2',status:'disconnected'}));
+    for(const id of ['active','selected','all']) {
+      assert.equal(await card(id).getAttribute('aria-disabled'),'true');
+      assert.match(await card(id).getAttribute('aria-label'),/연결된 탭을 선택/);
+    }
+    await card('all').dispatchEvent('contextmenu',{clientX:50,clientY:50,bubbles:true});
+    assert.equal(await p.getByRole('menuitem',{name:'연결된 모든 세션에 전송'}).isDisabled(),true);
+    await p.keyboard.press('Escape');await card('all').focus();await p.keyboard.press('Enter');
+    assert.equal((await calls(p,'input')).length,4);
+    assert.match(await p.locator('#toasts').innerText(),/연결된 탭을 선택/);
+    await p.evaluate(()=>qa.emit({type:'status',id:'connection-2',status:'connected'}));
     await card('selected').click();
     await p.locator('.terminal-tab[data-connection-id="connection-2"]').evaluate(e=>e.dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true})));
     await p.locator('#message-ok').click(); await p.waitForTimeout(50);

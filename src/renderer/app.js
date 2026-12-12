@@ -1597,11 +1597,20 @@ function findTerminal(previous = false, incremental = false) {
 function commandTargets(scope){return [...state.connections.values()].filter(c=>c.status==='connected'&&(scope==='all'||scope==='selected'&&c.commandSelected||scope==='active'&&c.id===state.active));}
 function snippetScope(snippet){return snippet.target||'active';}
 function snippetScopeLabel(scope){return {active:'현재 세션',selected:'선택한 탭 그룹',all:'연결된 모든 세션'}[scope]||'사용할 수 없는 대상';}
-function snippetAvailable(snippet){return !state.emptyWorkspace && state.connections.get(state.active)?.status==='connected' && commandTargets(snippetScope(snippet)).length>0;}
+function snippetUnavailableReason(snippet){
+  if(state.emptyWorkspace||state.connections.get(state.active)?.status!=='connected')return '명령을 보내려면 연결된 탭을 선택하세요.';
+  const scope=snippetScope(snippet);
+  if(!['active','selected','all'].includes(scope))return '저장된 전송 대상을 확인해 주세요.';
+  if(!commandTargets(scope).length)return scope==='selected'?'연결된 탭을 Ctrl+클릭해 그룹을 선택하세요.':'전송할 연결된 세션이 없습니다.';
+  return '';
+}
 function updateSnippetAvailability(){
   document.querySelectorAll('.snippet-card').forEach(card=>{
     const snippet=state.snippets.find(item=>item.id===card.dataset.snippetId);
-    card.setAttribute('aria-disabled',String(!snippet||!snippetAvailable(snippet)));
+    const reason=snippet?snippetUnavailableReason(snippet):'저장 명령을 찾을 수 없습니다.';
+    card.setAttribute('aria-disabled',String(!!reason));
+    card.title=card.dataset.baseTitle+(reason?'\n'+reason:'');
+    card.setAttribute('aria-label',card.dataset.baseLabel+(reason?' · '+reason:''));
   });
 }
 let commandInputSensitive=false, commandInputOwner=null, commandConfirmationTargets=null;
@@ -1717,14 +1726,15 @@ function renderSnippets() {
   const folders=[...new Set(state.snippets.map(s=>s.folder||'').filter(Boolean))].sort();const selector=$('snippet-folder-filter');selector.replaceChildren(new Option('모든 폴더',''),...folders.map(folder=>new Option(folder,folder)));selector.value=folders.includes(folder)?folder:'';
   for (const snippet of state.snippets.filter(s=>(!folder||s.folder===folder||s.folder?.startsWith(folder+'/'))&&(!query||`${s.name} ${s.command} ${s.folder||''}`.toLocaleLowerCase().includes(query)))) {
     const scope=snippetScope(snippet), target=snippetScopeLabel(scope);
-    const card = button(snippet.name, null, 'snippet-card', () => sendSnippet(snippet)); card.replaceChildren(el('span','snippet-name',snippet.name),el('span','snippet-target',target));card.title = `${snippet.folder?snippet.folder+' / ':''}${snippet.name}\n전송 대상: ${target}\n${snippet.command}`; card.dataset.snippetId = snippet.id;
-    card.setAttribute('aria-label', `${snippet.name} · 전송 대상: ${target}`); card.setAttribute('aria-disabled', String(!snippetAvailable(snippet)));
+    const card = button(snippet.name, null, 'snippet-card', () => sendSnippet(snippet)); card.replaceChildren(el('span','snippet-name',snippet.name),el('span','snippet-target',target));card.dataset.baseTitle = `${snippet.folder?snippet.folder+' / ':''}${snippet.name}\n전송 대상: ${target}\n${snippet.command}`;card.dataset.baseLabel = `${snippet.name} · 전송 대상: ${target}`;card.dataset.snippetId = snippet.id;
     list.append(card);
   }
+  updateSnippetAvailability();
 }
-async function sendSnippet(snippet) { const scope=snippetScope(snippet);if(!snippetAvailable(snippet))throw new Error('전송할 연결된 대상이 없습니다. 대상 세션이나 탭 그룹을 확인해 주세요.');await sendCommand(snippet.command,false,scope,'명령어 실행',true,snippetScopeLabel(scope)); }
+async function sendSnippet(snippet) { const scope=snippetScope(snippet),reason=snippetUnavailableReason(snippet);if(reason)throw new Error(reason);await sendCommand(snippet.command,false,scope,'명령어 실행',true,snippetScopeLabel(scope)); }
 function showSnippetMenu(event, snippet) {
-  showContextMenu(event, [[`${snippetScopeLabel(snippetScope(snippet))}에 전송`, () => sendSnippet(snippet), !snippetAvailable(snippet)], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
+  const reason=snippetUnavailableReason(snippet);
+  showContextMenu(event, [[`${snippetScopeLabel(snippetScope(snippet))}에 전송`, () => sendSnippet(snippet), !!reason, {hint:reason}], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
 }
 function openSnippet(snippet=null){state.snippetsVisible=true;switchView('sessions');state.snippetId=snippet?.id||null;$('snippet-form').reset();formValue($('snippet-form'),'name',snippet?.name||'');formValue($('snippet-form'),'command',snippet?.command||'');formValue($('snippet-form'),'folder',snippet?.folder||'');formValue($('snippet-form'),'target',snippet?.target||'active');$('snippet-dialog').showModal();}
 let sessionDataBusy = false;
