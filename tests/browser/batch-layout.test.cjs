@@ -54,7 +54,7 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
     const rows=[row(10,false),row(11,true)];
     const noop=async()=>null;
     const record=(name,...args)=>history.push([name,...args]);
-    window.qa={history,emit:e=>emit(e),setFinished:()=>{job=finished;emit({type:'batch',summary:job});},newJob:()=>{job={...finished,id:'new-job-'+(++serial)};emit({type:'batch',summary:job});},rejectStart:false};
+    window.qa={history,pendingRows:[],emit:e=>emit(e),setFinished:()=>{job=finished;emit({type:'batch',summary:job});},newJob:()=>{job={...finished,id:'new-job-'+(++serial)};emit({type:'batch',summary:job});},rejectStart:false};
     window.sessionDock={
       bootstrap:async()=>({...await fixtureRead(),version:'0.1.9',credentials:[],sharedSources:[],snippets:[],defaultLogDirectory:'/tmp/local-log-fixture',encryptionAvailable:true,platform:'win32'}),
       onEvent:fn=>{emit=fn;return ()=>{};},rendererReady:noop,windowState:async()=>({maximized:false,focused:true}),
@@ -73,9 +73,9 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
       },
       batchSummary:async()=>job,
       cancelBatch:async()=>{record('cancelBatch');job={...job,active:false,cancelled:true,counts:{cancelled:2}};emit({type:'batch',summary:job});return job;},
-      batchRows:async filter=>{record('batchRows',filter);let items=filter.status?rows.filter(r=>r.status===filter.status):rows;if(filter.query&&!/192|검증|확인|show/.test(filter.query))items=[];return {rows:items,total:items.length};},
+      batchRows:async filter=>{record('batchRows',filter);if(qa.delayRows)return new Promise(resolve=>qa.pendingRows.push(resolve));let items=filter.status?rows.filter(r=>r.status===filter.status):rows;if(filter.query&&!/192|검증|확인|show/.test(filter.query))items=[];return {rows:items,total:items.length};},
       batchDetail:async({rowId,offset})=>{
-        const target=rows.find(r=>r.id===rowId),output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(50):'';
+        const target=rows.find(r=>r.id===rowId)||{id:rowId,host:'192.0.2.50',port:2200,group:'새 그룹',statusText:'완료'},output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(50):'';
         return {...target,...(rowId===11?{message:'출력 안정화 조건으로 완료했습니다.',transport:{authType:'password',enterKey:'cr'}}:{}),output:output.slice(offset,offset+65536),offset,requestedOffset:offset,totalChars:output.length,commands:rowId===11?[{index:1,command:'show version',outputOffset:8},{index:2,command:'show interfaces',outputOffset:30}]:[]};
       },
       exportBatch:async opts=>{record('exportBatch',opts);if(qa.exportMode==='deferred')return new Promise((resolve,reject)=>{qa.resolveExport=resolve;qa.rejectExport=reject});if(qa.exportMode==='reject')throw Error('RAW_PATH');if(qa.exportMode==='cancel')return null;return {devices:2,opened:qa.exportMode==='success',openError:'RAW_PATH',path:'/tmp/검증용결과.xlsx'};},
@@ -148,6 +148,14 @@ test('batch results stay reachable and display failure details in small windows'
     await p.evaluate(()=>qa.resolveExport({devices:2,opened:true}));await p.waitForTimeout(100);assert.equal(await p.locator('#batch-export-feedback').innerText(),'');
     await p.evaluate(()=>{qa.resolveExport=null});await p.locator('#batch-export-txt').click();await p.waitForFunction(()=>typeof qa.rejectExport==='function');
     await p.evaluate(()=>qa.newJob());await p.evaluate(()=>qa.rejectExport(Error('RAW_PATH')));await p.waitForTimeout(100);assert.equal(await p.locator('#batch-export-feedback').innerText(),'');
+    await p.locator('#batch-status').selectOption('');await p.waitForTimeout(200);
+    await p.evaluate(()=>{qa.delayRows=true;document.querySelector('#batch-search').dispatchEvent(new Event('input',{bubbles:true}))});await p.waitForFunction(()=>qa.pendingRows.length===1);
+    const cleared=await p.evaluate(()=>{qa.newJob();return {rows:document.querySelectorAll('#batch-rows tr').length,title:document.querySelector('#batch-device-title').textContent,error:document.querySelector('#batch-device-error').textContent,output:document.querySelector('#batch-output').textContent}});
+    assert.deepEqual(cleared,{rows:0,title:'새 작업 결과를 불러오는 중입니다.',error:'',output:''});
+    await p.evaluate(()=>qa.pendingRows.shift()({rows:[{id:10,host:'192.0.2.10',port:22,group:'old',status:'error',statusText:'실패',commandIndex:0,commandCount:1}],total:1}));
+    await p.waitForFunction(()=>qa.pendingRows.length===1);assert.equal(await p.locator('#batch-rows tr').count(),0);
+    await p.evaluate(()=>{qa.delayRows=false;qa.pendingRows.shift()({rows:[{id:50,host:'192.0.2.50',port:2200,group:'new',status:'success',statusText:'완료',commandIndex:1,commandCount:1}],total:1})});
+    await p.getByText('192.0.2.50:2200',{exact:true}).waitFor();assert.equal(await p.locator('#batch-rows').getByText('192.0.2.10:22').count(),0);
     await p.locator('#batch-dialog').evaluate(e=>e.close());
     await p.setViewportSize({width:1024,height:576});await openPublish(p);await p.keyboard.press('Escape');
     await p.setViewportSize({width:426,height:240});await openPublish(p);
