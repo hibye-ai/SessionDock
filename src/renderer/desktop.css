@@ -396,7 +396,9 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 /* ---------- Button bar ---------- */
 .snippet-page { height: 60px; min-height: 60px; flex-shrink: 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; background: var(--panel); }
 .snippet-list { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; gap: 4px; padding: 4px 8px; }
-.snippet-card { flex-shrink: 0; min-width: 70px; max-width: 220px; height: 26px; padding: 3px 12px; border: 1px solid var(--control-line); background: var(--panel2); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.snippet-card { display: flex; align-items: center; gap: 7px; flex-shrink: 0; min-width: 70px; max-width: 280px; height: 26px; padding: 3px 8px; border: 1px solid var(--control-line); background: var(--panel2); font-size: 11px; white-space: nowrap; }
+.snippet-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.snippet-target { flex-shrink: 0; color: var(--muted); }
 .snippet-card:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
 .snippet-card[aria-disabled="true"] { opacity: .5; }
 .button-bar-empty { padding: 5px 0; font-size: 11px; color: var(--subtle); }

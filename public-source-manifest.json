@@ -493,7 +493,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "f1c38da6cf63087a9e9d68ec8f3ff504b0bd039353d1e501ddad88cb1bae8476"
+      "sha256": "9c8b71d3be9f503346fc02b9d1b70f988c5717070fb9273aabbe86f03bee24a4"
     },
     {
       "path": "src/renderer/batch-ui.js",
@@ -517,7 +517,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "374a63abc37768ae6eb7e5eca5be4a2dcdaa3f9143a44c91abd29c72784f7de2"
+      "sha256": "792cbb193ebe09fb0ab4c96f4f5582578c2563106641abec5c2cf2960c5bf125"
     },
     {
       "path": "src/renderer/font-picker.css",

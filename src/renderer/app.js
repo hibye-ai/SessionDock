@@ -1316,7 +1316,7 @@ function updateStatus() {
   syncCommandPrivacy();
   for(const id of ['connect-selected','tree-connect'])$(id).disabled=!state.selection.size&&!sessionById(state.selected);
   for(const id of ['edit-selected','tree-edit'])$(id).disabled=state.selection.size>1||!!sessionById(state.selected)?.sharedSourceId||state.selectedFolder.startsWith('@shared/')||(!sessionById(state.selected)&&!state.selectedFolder);
-  document.querySelectorAll('.snippet-card').forEach(node => node.setAttribute('aria-disabled', String(!connected))); syncMenuStates();
+  updateSnippetAvailability(); syncMenuStates();
 }
 const prompts=[]; let activePrompt=null;
 function nextPrompt() {
@@ -1595,6 +1595,15 @@ function findTerminal(previous = false, incremental = false) {
   const found = previous ? c.search.findPrevious(term,options) : c.search.findNext(term,options); input.style.borderColor = found ? '' : 'var(--danger)'; updateSearchResult(c);
 }
 function commandTargets(scope){return [...state.connections.values()].filter(c=>c.status==='connected'&&(scope==='all'||scope==='selected'&&c.commandSelected||scope==='active'&&c.id===state.active));}
+function snippetScope(snippet){return snippet.target||'active';}
+function snippetScopeLabel(scope){return {active:'현재 세션',selected:'선택한 탭 그룹',all:'연결된 모든 세션'}[scope]||'사용할 수 없는 대상';}
+function snippetAvailable(snippet){return !state.emptyWorkspace && state.connections.get(state.active)?.status==='connected' && commandTargets(snippetScope(snippet)).length>0;}
+function updateSnippetAvailability(){
+  document.querySelectorAll('.snippet-card').forEach(card=>{
+    const snippet=state.snippets.find(item=>item.id===card.dataset.snippetId);
+    card.setAttribute('aria-disabled',String(!snippet||!snippetAvailable(snippet)));
+  });
+}
 let commandInputSensitive=false, commandInputOwner=null, commandConfirmationTargets=null;
 function clearCommandInput(){ $('command-input').value='';commandInputSensitive=false;commandDraft='';commandHistoryIndex=-1;hideCommandSuggestions(); }
 function syncCommandPrivacy(){
@@ -1629,8 +1638,9 @@ function updateCommandTargetLabel(){
   label.classList.toggle('hidden',!sensitive&&!broadcast);
   $('command-bar').classList.toggle('broadcast',broadcast);$('command-bar').classList.toggle('sensitive',sensitive);
   $('tabbar')?.setAttribute('data-broadcast',broadcast?scope:'');
+  updateSnippetAvailability();
 }
-async function sendCommand(command,forceAll=false,targetOverride=null,title='명령어 전송 확인',forceConfirm=false){
+async function sendCommand(command,forceAll=false,targetOverride=null,title='명령어 전송 확인',forceConfirm=false,targetLabel=''){
   if(state.commandSending)return;
   const sensitive=syncCommandPrivacy();command??=$('command-input').value;
   if(!sensitive&&!command.trim())return;
@@ -1645,8 +1655,10 @@ async function sendCommand(command,forceAll=false,targetOverride=null,title='명
     if(sensitive)clearCommandInput();
     if(forceConfirm||targets.length>1||scope!=='active'||/[\r\n]/.test(command)){
       if(!sensitive)commandConfirmationTargets=approved;
-      const accepted=await message(title,`대상: ${targets.map(c=>c.name).join(', ')}\n${sensitive?'민감 입력을 전송합니다. 내용은 표시하거나 이력에 남기지 않습니다.':'아래 명령어를 전송하고 실행합니다.'}`,{confirm:true,...(sensitive?{}:{command})});
+      const accepted=await message(title,`${targetLabel?`전송 범위: ${targetLabel}\n`:''}대상: ${targets.map(c=>c.name).join(', ')}\n${sensitive?'민감 입력을 전송합니다. 내용은 표시하거나 이력에 남기지 않습니다.':'아래 명령어를 전송하고 실행합니다.'}`,{confirm:true,...(sensitive?{}:{command})});
       commandConfirmationTargets=null;if(!accepted)return;
+      const currentTargets=commandTargets(scope);
+      if(currentTargets.length!==approved.length||currentTargets.some(c=>!approved.some(item=>item.record===c&&item.id===c.id)))throw new Error('확인 중 전송 대상이 변경되었습니다. 다시 확인해 주세요.');
     }
     if(approved.some(({record,id})=>state.connections.get(id)!==record||record.status!=='connected'))throw new Error('확인 중 연결 대상이 변경되었습니다. 다시 확인해서 전송해 주세요.');
     if(!sensitive&&approved.some(({record})=>isSensitiveConnection(record)))throw new Error('확인 중 인증 입력이 감지되어 전송을 취소했습니다. 현재 세션에서 민감 입력으로 전송하세요.');
@@ -1704,14 +1716,15 @@ function renderSnippets() {
   const query=$('snippet-search').value.trim().toLocaleLowerCase(), folder=$('snippet-folder-filter').value;
   const folders=[...new Set(state.snippets.map(s=>s.folder||'').filter(Boolean))].sort();const selector=$('snippet-folder-filter');selector.replaceChildren(new Option('모든 폴더',''),...folders.map(folder=>new Option(folder,folder)));selector.value=folders.includes(folder)?folder:'';
   for (const snippet of state.snippets.filter(s=>(!folder||s.folder===folder||s.folder?.startsWith(folder+'/'))&&(!query||`${s.name} ${s.command} ${s.folder||''}`.toLocaleLowerCase().includes(query)))) {
-    const card = button(snippet.name, null, 'snippet-card', () => sendSnippet(snippet)); card.title = `${snippet.folder?snippet.folder+' / ':''}${snippet.name}\n${snippet.command}`; card.dataset.snippetId = snippet.id;
-    card.setAttribute('aria-label', `현재 세션에 전송: ${snippet.name}`); card.setAttribute('aria-disabled', String(state.emptyWorkspace || state.connections.get(state.active)?.status !== 'connected'));
+    const scope=snippetScope(snippet), target=snippetScopeLabel(scope);
+    const card = button(snippet.name, null, 'snippet-card', () => sendSnippet(snippet)); card.replaceChildren(el('span','snippet-name',snippet.name),el('span','snippet-target',target));card.title = `${snippet.folder?snippet.folder+' / ':''}${snippet.name}\n전송 대상: ${target}\n${snippet.command}`; card.dataset.snippetId = snippet.id;
+    card.setAttribute('aria-label', `${snippet.name} · 전송 대상: ${target}`); card.setAttribute('aria-disabled', String(!snippetAvailable(snippet)));
     list.append(card);
   }
 }
-async function sendSnippet(snippet) { await sendCommand(snippet.command,false,snippet.target||'active','명령어 실행',true); }
+async function sendSnippet(snippet) { const scope=snippetScope(snippet);if(!snippetAvailable(snippet))throw new Error('전송할 연결된 대상이 없습니다. 대상 세션이나 탭 그룹을 확인해 주세요.');await sendCommand(snippet.command,false,scope,'명령어 실행',true,snippetScopeLabel(scope)); }
 function showSnippetMenu(event, snippet) {
-  showContextMenu(event, [['현재 세션에 전송', () => sendSnippet(snippet), state.emptyWorkspace || state.connections.get(state.active)?.status !== 'connected'], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
+  showContextMenu(event, [[`${snippetScopeLabel(snippetScope(snippet))}에 전송`, () => sendSnippet(snippet), !snippetAvailable(snippet)], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
 }
 function openSnippet(snippet=null){state.snippetsVisible=true;switchView('sessions');state.snippetId=snippet?.id||null;$('snippet-form').reset();formValue($('snippet-form'),'name',snippet?.name||'');formValue($('snippet-form'),'command',snippet?.command||'');formValue($('snippet-form'),'folder',snippet?.folder||'');formValue($('snippet-form'),'target',snippet?.target||'active');$('snippet-dialog').showModal();}
 let sessionDataBusy = false;
