@@ -137,7 +137,7 @@ export function installBatchUI({api,toast,showError}){
   function resetJobView(){
     revision++;detailRequest++;rowId=null;detail=null;offset=0;detailOffset=0;rowsKey='';
     $('batch-rows').replaceChildren();syncActiveDescendant();paint();
-    $('batch-device-title').textContent='새 작업 결과를 불러오는 중입니다.';
+    $('batch-device-title').textContent='장비별 실행 결과';
     $('batch-device-error').textContent='';$('batch-device-meta').textContent='';
     $('batch-no-results').hidden=false;$('batch-no-results').textContent='새 작업 결과를 불러오는 중입니다.';
     $('batch-result-count').textContent='0개';$('batch-page-prev').disabled=true;$('batch-page-next').disabled=true;
@@ -158,7 +158,7 @@ export function installBatchUI({api,toast,showError}){
     if(rowId!==null)await loadDetail();else{detail=null;paint();$('batch-device-title').textContent='검색 조건에 맞는 장비가 없습니다.';$('batch-device-meta').textContent='';$('batch-device-error').textContent='';$('batch-output-range').textContent='';$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));}
   }finally{refreshing=false;if(resultsVisible()&&(refreshQueued||version!==revision))queueMicrotask(()=>refresh().catch(fail));}}
   function resetOutputPages(){$('batch-output-page').textContent='';$('batch-output-range').textContent='';for(const id of ['first','prev','next','last'])$(`batch-output-${id}`).disabled=true;}
-  function paint(term=$('batch-search').value){const target=$('batch-output');target.replaceChildren();rememberOutputScroll();hits=[];hit=-1;$('batch-copy').disabled=!detail;if(!detail){detailPages=[];resetOutputPages();$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));$('batch-hit-count').textContent='';$('batch-hit-prev').disabled=true;$('batch-hit-next').disabled=true;return;}const text=String(detail.output??''),query=String(term??'');
+  function paint(term=$('batch-search').value){const target=$('batch-output');target.replaceChildren();rememberOutputScroll();hits=[];hit=-1;$('batch-copy').disabled=!detail;if(!detail){detailPages=[];resetOutputPages();$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));$('batch-command-jump').disabled=true;$('batch-hit-count').textContent='';$('batch-hit-prev').disabled=true;$('batch-hit-next').disabled=true;return;}const text=String(detail.output??''),query=String(term??'');
     // Highlight with the same fold mapping the backend lists/positions matches
     // with, so a query that matches a row is also highlighted here even when
     // locale lower-casing changes length (İ -> i̇).
@@ -203,7 +203,7 @@ export function installBatchUI({api,toast,showError}){
     if(!previous||previous.id!==detail.id||previous.output!==combined||previous.offset!==detail.offset){paint();const after=before===null?null:outputPosition(target,lengthBefore(pages,newIndex));if(after!==null){target.scrollTop+=after.top-before.top;target.scrollLeft+=after.left-before.left;}else{if(mode==='reset'||!previous||previous.id!==detail.id)target.scrollTop=0;target.scrollLeft=oldLeft;}rememberOutputScroll();}
     const total=reportedTotal,size=combined.length,from=total?Math.min(detail.offset,total-1)+1:0,to=Math.min(detail.offset+size,total),count=Math.ceil(total/DETAIL_PAGE),first=total?Math.floor(pages[0].requestedOffset/DETAIL_PAGE)+1:0,last=total?Math.floor(pages.at(-1).requestedOffset/DETAIL_PAGE)+1:0;$('batch-output-page').textContent=count?`${first===last?first:`${first}–${last}`} / ${count}쪽`:'출력 없음';$('batch-output-range').textContent=total?`${from}–${to} / ${total}자`:'';for(const id of ['first','prev'])$(`batch-output-${id}`).disabled=first<=1;for(const id of ['next','last'])$(`batch-output-${id}`).disabled=last>=count;
     const t=result.transport,a=t?.negotiated,times=result.timings||{},parts=[];if(t){if(t.compatibilityFallback)parts.push('구형 호환 자동 적용');parts.push(t.terminalType,t.encoding==='auto'?null:t.encoding,t.enterKey.toUpperCase());if(result.protocol==='ssh'){parts.push(`인증 ${{password:'비밀번호',key:'개인키',publickey:'개인키',agent:'SSH 에이전트'}[t.authType]||t.authType}${t.authenticationKey?' ('+t.authenticationKey+')':''}`);if(a)parts.push(`서버 키 ${a.srvHostKey}`,a.kex,a.cs?.cipher);}}if(times.connectMs!==undefined)parts.push(`접속 ${times.connectMs}ms`);if(times.loginMs!==undefined)parts.push(`초기 프롬프트 ${times.loginMs}ms`);if(summary?.active)parts.push(result.phase||'');$('batch-device-meta').textContent=parts.filter(Boolean).join(' · ');
-    const jump=$('batch-command-jump'),value=jump.value,commands=Array.isArray(result.commands)?result.commands:[];jump.replaceChildren(new Option('명령별 이동',''));for(const item of commands)jump.append(new Option(`${item.index}. ${item.command}`,String(item.index)));jump.value=commands.some(item=>String(item.index)===value)?value:'';return true;
+    const jump=$('batch-command-jump'),value=jump.value,commands=Array.isArray(result.commands)?result.commands:[];jump.replaceChildren(new Option('명령별 이동',''));jump.disabled=!commands.length;for(const item of commands)jump.append(new Option(`${item.index}. ${item.command}`,String(item.index)));jump.value=commands.some(item=>String(item.index)===value)?value:'';return true;
   }
   // The whole row is the hit target; the host button stays for semantics only.
   // Row ids are derived, not stored: a DOM id must be stable across refreshes so

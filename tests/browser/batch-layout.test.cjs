@@ -151,7 +151,7 @@ test('batch results stay reachable and display failure details in small windows'
     await p.locator('#batch-status').selectOption('');await p.waitForTimeout(200);
     await p.evaluate(()=>{qa.delayRows=true;document.querySelector('#batch-search').dispatchEvent(new Event('input',{bubbles:true}))});await p.waitForFunction(()=>qa.pendingRows.length===1);
     const cleared=await p.evaluate(()=>{qa.newJob();return {rows:document.querySelectorAll('#batch-rows tr').length,title:document.querySelector('#batch-device-title').textContent,error:document.querySelector('#batch-device-error').textContent,output:document.querySelector('#batch-output').textContent}});
-    assert.deepEqual(cleared,{rows:0,title:'새 작업 결과를 불러오는 중입니다.',error:'',output:''});
+    assert.deepEqual(cleared,{rows:0,title:'장비별 실행 결과',error:'',output:''});assert.equal(await p.locator('#batch-copy').isDisabled(),true);assert.equal(await p.locator('#batch-command-jump').isDisabled(),true);
     await p.evaluate(()=>qa.pendingRows.shift()({rows:[{id:10,host:'192.0.2.10',port:22,group:'old',status:'error',statusText:'실패',commandIndex:0,commandCount:1}],total:1}));
     await p.waitForFunction(()=>qa.pendingRows.length===1);assert.equal(await p.locator('#batch-rows tr').count(),0);
     await p.evaluate(()=>{qa.delayRows=false;qa.pendingRows.shift()({rows:[{id:50,host:'192.0.2.50',port:2200,group:'new',status:'success',statusText:'완료',commandIndex:1,commandCount:1}],total:1})});
