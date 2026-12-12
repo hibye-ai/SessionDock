@@ -6,6 +6,7 @@ const project = process.cwd();
 const test = require('node:test');
 const os = require('node:os');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-sftp-test-'));
+test.after(()=>fs.rmSync(root,{recursive:true,force:true}));
 const {chromium} = require(project + '/node_modules/playwright');
 const {SessionStore} = require(project + '/src/lib/session-store.cjs');
 const {logLocation} = require(project + '/src/lib/logging-settings.cjs');
@@ -119,7 +120,7 @@ test('compact sidebar keeps the focused session and its details reachable',async
     await p.locator('#filter-all').click();assert.equal(await p.locator('.session-row').count(),3);
     const folder=p.locator('.folder-heading').first();await folder.dblclick();assert.equal(await p.locator('.session-row').count(),0);await folder.dblclick();assert.equal(await p.locator('.session-row').count(),3);
     await p.close();
-  }finally{await browser.close();fs.rmSync(root,{recursive:true,force:true});}
+  }finally{await browser.close();}
 });
 
 test('CSV preview respects mode controls and invalidates changed or cancelled options',async()=>{
@@ -150,5 +151,5 @@ test('CSV preview respects mode controls and invalidates changed or cancelled op
     assert.deepEqual(await p.evaluate(()=>qa.csvCalls.filter(c=>c[0]==='apply').map(c=>c[1])),[{token:'preview-token',confirm:false},{token:'late-token',confirm:false}]);
     await start.scrollIntoViewIfNeeded();await start.focus();assert.equal(await p.evaluate(()=>document.activeElement.id),'import-csv');
     await p.locator('#settings-cancel').click();await p.close();
-  }finally{await browser.close();fs.rmSync(root,{recursive:true,force:true});}
+  }finally{await browser.close();}
 });
