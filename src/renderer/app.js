@@ -400,7 +400,7 @@ const compactAddressMedia=window.matchMedia('(max-width: 480px)');
 compactAddressMedia.addEventListener('change',()=>updateConnectionBar());
 function updateConnectionBar() {
   const choice=$('connection-protocol').value,telnet=choice==='telnet';
-  $('connection-protocol').title=choice==='auto'?'자동: 주소와 포트로 연결 방식 선택 · SSH 포트가 닫히면 Telnet 자동 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
+  $('connection-protocol').title=choice==='auto'?'자동: 주소와 포트로 방식 선택 · SSH 포트 거부 또는 Telnet 감지 시 확인 후 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
   const input=$('connection-address'),hint=telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 검색 또는 주소 입력':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
   const style=getComputedStyle(input),canvas=document.createElement('canvas'),context=canvas.getContext('2d');
   const available=input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
@@ -1281,7 +1281,7 @@ async function closeTerminal(id, { confirm = true } = {}) {
 }
 async function closeTerminals(ids) {
   const records = ids.map(id => state.connections.get(id)).filter(Boolean); if (!records.length) return;
-  if (state.settings.confirmTabClose && records.some(c => ['connected', 'connecting'].includes(c.status)) && !(await message('탭 닫기', `${records.length}개 탭을 닫습니다.\n${records.map(c => c.name).join('\n')}`, { confirm: true,action:'탭 닫기' }))) return;
+  if (state.settings.confirmTabClose && records.some(c => ['connected', 'connecting'].includes(c.status)) && !(await message('탭 닫기', `${records.length}개 탭을 닫습니다. 연결 중이거나 연결을 시도 중인 탭은 연결도 종료합니다.\n${records.map(c => c.name).join('\n')}`, { confirm: true,action:'탭 닫기' }))) return;
   for (const c of records) await closeTerminal(c.id, { confirm: false });
 }
 function applyLogLoss(c, loss) {

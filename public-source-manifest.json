@@ -262,7 +262,7 @@
     },
     {
       "path": "src/lib/batch-plan.cjs",
-      "sha256": "874bad64e87947af6122408301e556a9e618dc23c9c5556cbde1a1764479a36b"
+      "sha256": "33eeebd976519ec862c828b76b6679238e7e7bc553f6c1150c7704d6f1b92c16"
     },
     {
       "path": "src/lib/batch-search.cjs",
@@ -493,7 +493,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "3b07b29360de495e0f02f1a98617ec7e49b03ef24095f94b520df249f7c5999a"
+      "sha256": "f1c38da6cf63087a9e9d68ec8f3ff504b0bd039353d1e501ddad88cb1bae8476"
     },
     {
       "path": "src/renderer/batch-ui.js",
@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "2dc7286047cabe119aeec20762bad68337db969098e052494af6803e8338dd61",
+      "sha256": "e07de30dcd093c8b2c3e32aaadaaaceaf637ee348fc982f5c5879b1204be526c",
       "reviewedFindings": [
         {
           "category": "privateIPv4",

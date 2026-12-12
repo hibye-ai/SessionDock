@@ -33,7 +33,7 @@
 
     <form id="connection-bar" class="connection-bar" aria-label="빠른 연결 주소 바">
       <span class="connection-bar-label" aria-hidden="true"><span data-icon="terminal"></span><span class="connection-bar-caption">빠른 연결</span></span>
-      <div class="connection-field"><select id="connection-protocol" aria-label="빠른 연결 프로토콜" title="자동: 주소와 포트로 연결 방식 선택 · SSH 포트가 닫히면 Telnet 자동 전환"><option value="auto">자동</option><option value="ssh">SSH</option><option value="telnet">Telnet</option></select>
+      <div class="connection-field"><select id="connection-protocol" aria-label="빠른 연결 프로토콜" title="자동: 주소와 포트로 방식 선택 · SSH 포트 거부 또는 Telnet 감지 시 확인 후 전환"><option value="auto">자동</option><option value="ssh">SSH</option><option value="telnet">Telnet</option></select>
       <div class="connection-address-wrap"><span class="address-icon" aria-hidden="true" data-icon="search"></span><input id="connection-address" aria-label="빠른 연결 주소" placeholder="장비 이름 검색 또는 주소 입력" autocomplete="off" spellcheck="false" maxlength="1024" role="combobox" aria-autocomplete="list" aria-controls="address-options" aria-expanded="false"><kbd>Enter</kbd><div id="address-suggestions" class="address-suggestions hidden"><div id="address-options" role="listbox" aria-label="일치하는 등록 세션"></div><div id="address-match-status" class="address-match-status" role="status"></div></div></div>
       <button id="address-connect" type="submit" class="connect-button" title="연결: Enter · 직접 연결: Shift+Enter" aria-label="연결"><span data-icon="play"></span>연결</button>
       </div>
@@ -63,7 +63,7 @@
   </div>
   <dialog id="update-notice-dialog" class="modal compact-modal" aria-labelledby="update-notice-title">
     <div class="modal-header"><h2 id="update-notice-title">업데이트</h2><button type="button" id="update-notice-close" class="icon-button" aria-label="닫기"><span data-icon="close"></span></button></div>
-    <div class="modal-body"><p id="update-notice-message"></p><p id="update-notice-notes" class="hidden" tabindex="0"></p><label class="check-label"><input id="update-notice-snooze" type="checkbox"> 다음 주까지 알림 숨기기</label><p id="update-notice-error" class="form-error" role="alert"></p></div>
+    <div class="modal-body"><p id="update-notice-message"></p><p id="update-notice-notes" class="hidden" tabindex="0"></p><label class="check-label"><input id="update-notice-snooze" type="checkbox"> 7일 동안 알림 숨기기</label><p id="update-notice-error" class="form-error" role="alert"></p></div>
     <div class="modal-footer"><button type="button" id="update-notice-cancel" class="secondary-button">취소</button><button type="button" id="update-notice-install" class="primary-button">업데이트</button></div>
   </dialog>
   <dialog id="update-progress-dialog" class="modal compact-modal update-progress-dialog" aria-labelledby="update-progress-title" aria-describedby="update-progress-status">
@@ -141,7 +141,7 @@
         <section data-settings-panel="general">
           <h3>일반</h3>
           <label>테마<select name="theme"><option value="dark">다크</option><option value="light">라이트</option></select></label>
-          <label>빠른 연결 기본 사용자<input name="quickUsername" maxlength="256" placeholder="연결할 때 입력"></label><p class="field-hint">빠른 연결에서 사용자@호스트를 입력하면 입력한 사용자 이름을 우선합니다.</p>
+          <label>빠른 연결 기본 사용자<input name="quickUsername" maxlength="256" placeholder="연결할 때 입력"></label><p class="field-hint">빠른 연결에서 사용자@호스트를 입력하면 기본 이름 대신 입력한 사용자를 씁니다.</p>
           <button type="button" id="open-data-folder" class="secondary-button small"><span data-icon="folder"></span>데이터 폴더 열기</button>
           <button type="button" id="create-desktop-shortcut" class="secondary-button small"><span data-icon="zap"></span>바탕화면 바로가기 생성</button>
           
@@ -165,7 +165,7 @@
         <section data-settings-panel="interaction" class="hidden">
           <h3>탭</h3>
           <label class="check-label"><input name="middleClickClosesTab" type="checkbox" checked> 휠 클릭으로 탭 닫기</label>
-          <label class="check-label"><input name="confirmTabClose" type="checkbox" checked> 연결 중인 탭을 닫기 전에 확인</label>
+          <label class="check-label"><input name="confirmTabClose" type="checkbox" checked> 연결됐거나 연결을 시도 중인 탭을 닫기 전에 확인</label>
           <label class="check-label"><input name="focusNewTab" type="checkbox" checked> 새 탭으로 자동 전환</label>
           <h3>마우스·클립보드</h3>
           <label>터미널 우클릭 동작<select name="rightClickAction"><option value="menu">메뉴 열기</option><option value="paste">붙여넣기</option></select></label>
@@ -174,7 +174,7 @@
           <label class="check-label"><input name="middleClickPaste" type="checkbox"> 터미널에서 휠 클릭으로 붙여넣기</label>
           <label class="check-label"><input name="confirmMultilinePaste" type="checkbox" checked> 여러 줄을 붙여넣기 전에 확인</label>
           <h3>프로그램 종료</h3>
-          <label class="check-label"><input name="confirmAppExit" type="checkbox" checked> 연결이 남아 있으면 종료 전에 확인</label>
+          <label class="check-label"><input name="confirmAppExit" type="checkbox" checked> 연결이나 일괄 작업이 남아 있으면 종료 전에 확인</label>
         </section>
         <section data-settings-panel="terminal" class="hidden">
           <h3>글꼴과 간격</h3>
@@ -224,7 +224,7 @@
           <button type="button" id="import-file" class="import-option"><span data-icon="file"></span><div><strong>SessionDock·SecureCRT 파일 가져오기</strong><p>SessionDock(JSON)·SecureCRT(XML)에서 내보낸 파일을 불러옵니다.</p></div><span class="import-chevron" aria-hidden="true" data-icon="folderChevron"></span></button>
           <h3>CSV 양식</h3>
           <button type="button" id="save-sample-csv" class="secondary-button">예시 CSV 저장…</button>
-          <label>폴더 열 개수 <select id="csv-folder-count"><option value="auto" selected>자동</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option></select></label>
+          <label>폴더 열 개수<select id="csv-folder-count"><option value="auto" selected>자동</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option></select></label>
           <label class="check-label" for="csv-header"><input type="checkbox" id="csv-header" checked>첫 행은 제목 (수동)</label>
           <label class="check-label" for="csv-has-id"><input type="checkbox" id="csv-has-id">첫 열은 ID (수동)</label>
           <button type="button" id="import-csv" class="secondary-button">CSV 가져오기 · 미리보기…</button>
