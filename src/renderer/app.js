@@ -1582,7 +1582,7 @@ function findTerminal(previous = false, incremental = false) {
   const input = $('terminal-search-input'), text = input.value;
   if(!text){ c.search.clearDecorations();c.searchResult=null;$('search-result').textContent='';input.style.borderColor='';return; }
   const options = { regex: $('search-regex').getAttribute('aria-pressed') === 'true', caseSensitive: $('search-case').getAttribute('aria-pressed') === 'true', wholeWord: $('search-word').getAttribute('aria-pressed') === 'true', incremental, decorations: { matchBackground: '#72592a', matchOverviewRuler: '#aa8844', activeMatchBackground: '#3c6b91', activeMatchColorOverviewRuler: '#64a8db' } };
-  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='올바르지 않은 정규식';input.style.borderColor='var(--danger)';return;}
+  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='잘못된 정규식';input.style.borderColor='var(--danger)';return;}
   let term=text;
   // SearchAddon's wholeWord path can stop at a non-word match on the same line.
   // Use zero-width boundaries so next/previous keep examining all candidates.

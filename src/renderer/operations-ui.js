@@ -624,7 +624,7 @@ export function installOperationsUI(ctx) {
   const deleteWorkspace = button('삭제…', 'workspace-delete', 'secondary-button small operations-danger');
   workspaceTools.append(addWorkspace, updateWorkspace, renameWorkspace, duplicateWorkspace, deleteWorkspace);
   workspaceEditor.append(label('작업공간 이름', workspaceName), workspaceTools,
-    hint('현재 탭 순서·선택 탭·분할 배치를 저장합니다. 이름은 중복할 수 없으며 최대 50개까지 저장할 수 있습니다.'),
+    hint('탭 순서와 선택한 탭, 분할 배치를 저장합니다. 이름이 겹치지 않게 최대 50개까지 저장하세요.'),
     hint('[열기]를 누르면 저장된 세션에 연결하고 배치를 복원합니다.'), workspaceDetails);
   const workspaceColumns = node('div', 'operations-columns'); workspaceColumns.append(workspaceSidebar, workspaceEditor);
   workspaces.content(workspaceColumns);
