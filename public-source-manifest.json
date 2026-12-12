@@ -29,7 +29,7 @@
     },
     {
       "path": "assets/automation/update_helper.py",
-      "sha256": "2f642e266634409368122f116587df2d0e4b180cc7b45624e8f7cb0972bdcbdf"
+      "sha256": "008be605eddad8d442465597d678d14f676ff69c0c1b78296028dee4fcfd4ee8"
     },
     {
       "path": "assets/icon.ico",
@@ -262,7 +262,7 @@
     },
     {
       "path": "src/lib/batch-plan.cjs",
-      "sha256": "970092b86695b5938de9b817a4f0ff7ac8319c85dabe27686691327a86131213"
+      "sha256": "8d801176bf3ab18d776749e93e1ec6292462bd789e963cb7ac8a3c8327ee651b"
     },
     {
       "path": "src/lib/batch-search.cjs",
@@ -270,7 +270,7 @@
     },
     {
       "path": "src/lib/batch-service.cjs",
-      "sha256": "91c39f5e6666237fa033611ca2ff28181cdd927265eb05d1c23da418f35ea53e"
+      "sha256": "d9e34b068105a53529d5b621422c68483e346a14ec52e59f35f3c223dc0a7045"
     },
     {
       "path": "src/lib/batch-terminal.cjs",
@@ -306,7 +306,7 @@
     },
     {
       "path": "src/lib/folder-shared-export.cjs",
-      "sha256": "4603a5229af0379d321e98dc9e88317353c410f2b76a9b9c1383c9c152b2aee6"
+      "sha256": "968a3c123134194964f639d4f1832a2f27457ceddefbf57605fe104c4025b6aa"
     },
     {
       "path": "src/lib/hybrid-connect.cjs",
@@ -338,7 +338,7 @@
     },
     {
       "path": "src/lib/putty-import.cjs",
-      "sha256": "e5e47e6f0f56019e23e69bc85ee58f2a885a483f8d49149c6819755a452f42f4",
+      "sha256": "3f8ffc1ce4ec863afe9e44e08fb482cc796db835d3765ed90cc24cc8e5888467",
       "reviewedFindings": [
         {
           "category": "credentialLiteral",
@@ -357,7 +357,7 @@
     },
     {
       "path": "src/lib/securecrt-import.cjs",
-      "sha256": "1c7cdd7e6194a97c3d2890a272e742243a0ef39815f7ce33ce97f723f775452d"
+      "sha256": "ad4b0466e85f89c4b9f75f596036c53029edf6cc34f5ca90b8efe555d715639b"
     },
     {
       "path": "src/lib/service-shutdown.cjs",
@@ -365,7 +365,7 @@
     },
     {
       "path": "src/lib/session-file.cjs",
-      "sha256": "b44021ccbc70597395267934a242381fc9360964f41778d15f9b9fa8b7b81330"
+      "sha256": "c710f1222b2a5f1578ce52596cb32bf350bc81c8052f6c206dcc687265cfe003"
     },
     {
       "path": "src/lib/session-store.cjs",
@@ -373,15 +373,15 @@
     },
     {
       "path": "src/lib/session-table-ipc.cjs",
-      "sha256": "7d269922e93075562eada36f80463cec6d1061374084184744a034ddf79f53e5"
+      "sha256": "be667dba7050fe46a612bdcf9f1e9cea8a3a27f0dd48420460343cfbf4b07b9e"
     },
     {
       "path": "src/lib/session-table.cjs",
-      "sha256": "95b14fad2619f65a719cbf566ff99310620f181196b0f47ae0153a495ebd68cb"
+      "sha256": "5c73ecb384708977e16c1ce01f8b9ba6fe342c245a78035eba88059b04a3af13"
     },
     {
       "path": "src/lib/shared-sessions.cjs",
-      "sha256": "68b6c236578ba83551fc573423966d251d5e2f4ccb957d7b4f8c972db53114dc"
+      "sha256": "964e534324bb9ec81185a0dc35f911eba60dcc04d44c4db69e10d73b74d8f9dd"
     },
     {
       "path": "src/lib/shared-startup.cjs",
@@ -417,7 +417,7 @@
     },
     {
       "path": "src/lib/ssh-service.cjs",
-      "sha256": "5aa3041cd25f5649baa9ac6ebc35e1e3f41abff00f972db042b52d8a0281d0cf"
+      "sha256": "c18434afc7f88a2c33007d11fa0716ae706348d6b3dfa9442433c09d012f51c8"
     },
     {
       "path": "src/lib/system-fonts.cjs",
@@ -433,7 +433,7 @@
     },
     {
       "path": "src/lib/terminal-encoding.cjs",
-      "sha256": "459e08dfa1716c4d85564c71f7da6f480df2cd42be95048042c38f98ebf0f16f"
+      "sha256": "5910d1336bf22fe7360fbeae7063418711c71b9b5c71265b267efaa93a4d03cd"
     },
     {
       "path": "src/lib/terminal-log-queue.cjs",
@@ -481,11 +481,11 @@
     },
     {
       "path": "src/lib/windterm-import.cjs",
-      "sha256": "d0398fbb6091be689b46164efda2b2543e51b9e6631ff3541a3d709c3f5613c2"
+      "sha256": "e4b38e71e1324cc19684ea97e93c6b730cd291fb1274176bf6f7746e2a177077"
     },
     {
       "path": "src/main.cjs",
-      "sha256": "b0e1a9abb9331bc305022db64d550dc5f4e90cc7436c5fdecd3b29d4bdca4131"
+      "sha256": "2854941d61b8e43d5f7b4713f65c497a36eb054b531c97fc39a19d1b2b72fb38"
     },
     {
       "path": "src/preload.cjs",
@@ -501,7 +501,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "e712a19de5e328ac350b85fc1513c9642addd50b212ea519f2340159f92dc76c"
+      "sha256": "bc88b062f1a36070467acbe623fa00babc99539ecef78d3bfdc5a6caa301b372"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -509,7 +509,7 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "f9a772caeee571356db8fa5d6bad3d204a7edeeb9ab3c6c53eeccda76c47f5c7"
+      "sha256": "f4d31bc0e5dca1dbdb190d9eec3bd0acb263d0267be10b75cb27c2f6dec5847b"
     },
     {
       "path": "src/renderer/batch.css",
@@ -529,7 +529,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "792cbb193ebe09fb0ab4c96f4f5582578c2563106641abec5c2cf2960c5bf125"
+      "sha256": "629bc2c0cc904f750e1aa1ef0d741c6b404fcba146b5bd5cfbc2bf4a39065868"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -545,7 +545,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "495b09aa8b3f521581eff2a1c17c6ead6f39c5041bc8a32e3905469407dc9103",
+      "sha256": "16a22d6fd4ff11df05d5765e750db54516432f13571d20392f63507496754f22",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -560,7 +560,7 @@
     },
     {
       "path": "src/renderer/operations-ui.js",
-      "sha256": "db36ec29922145b4e3904fe37bfae3b381c8f16351fd027befabc25ff2471552"
+      "sha256": "51a1b9b060e391f4cd8ef9db049a3626e72757b453976389022a2747cd3567c8"
     },
     {
       "path": "src/renderer/operations.css",
@@ -580,7 +580,7 @@
     },
     {
       "path": "src/renderer/session-data-feedback.cjs",
-      "sha256": "3aa3325dd2bc6eafdfaf08a73e58dda755a4b82d51d139a2f27805cbb4e72ae6"
+      "sha256": "597b4847658c810b9f3e7058850cf973c6f6bb46f0859dc283086d81e28ccfd2"
     },
     {
       "path": "src/renderer/session-finder.cjs",
@@ -644,7 +644,7 @@
     },
     {
       "path": "src/renderer/update-error-feedback.cjs",
-      "sha256": "96b9453f03454718647f4fb1f544cc812e4e5760ad5736a1a8c6ad61ad6d7030"
+      "sha256": "8da6024a34d552d848763ea8794708b930329741218f8115ae5cb2b4a5197af3"
     },
     {
       "path": "src/renderer/windterm-shortcuts.cjs",
@@ -691,7 +691,7 @@
     },
     {
       "path": "tests/session-data-feedback.test.cjs",
-      "sha256": "a64c7f9d36881a20b094a6aefb384cbb0dafb3fe7bf1ab352a8e3400e250987d"
+      "sha256": "436432504dde9f36c7e494c8d876c7519852d7045cac1c02b2f663bf628eff6b"
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
@@ -711,7 +711,7 @@
     },
     {
       "path": "tests/update-error-feedback.test.cjs",
-      "sha256": "d6210a6ea3083b1f9bad77e679a59754fe66a6399532b6d1f49fa9ce8890599d"
+      "sha256": "2bce5e354e1ddad7175da11a4519cf4d0d91104faaac6e0fb08b60f3e2b47d54"
     },
     {
       "path": "tests/update-internet.test.cjs",
@@ -723,7 +723,7 @@
     },
     {
       "path": "tests/update_display_helper.py",
-      "sha256": "7dd6048233cdd5f9d2d975c416142a4ad9d889b497b55fbb8b94e05c6bb2bc65"
+      "sha256": "5e5cd8ecef58851effb26e062073c3de77eff98d234713ed4ce1b718bbd6bcdf"
     },
     {
       "path": "tests/updater_helper.py",

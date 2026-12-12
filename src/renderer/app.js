@@ -867,7 +867,7 @@ async function moveSession(event) {
   } catch (error) { $('move-session-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
   finally { submit.disabled = false; }
 }
-function updateSessionProperties(){const s=sessionById(state.selected),properties=$('session-properties');properties.replaceChildren();properties.dataset.empty=String(!s&&!state.selectedFolder&&state.selection.size<=1);const details=state.selection.size>1?[['선택',`${state.selection.size}개 세션`],['연결','Enter'],['이동','폴더에 드래그'],['삭제','Delete']]:!s&&state.selectedFolder?[['폴더',state.selectedFolder],['세션',String(sessionTree.folders.get(state.selectedFolder)?.total||0)],['이름 변경','F2']]:!s?[['','세션을 선택하세요']]:[...(s?[['이름',s.name]]:[]),['프로토콜',s?(s.protocol==='telnet'?'Telnet':'SSH2'):'—'],['호스트',s?`${s.host}:${s.port}`:'세션을 선택하세요'],['사용자',s?.username||'—'],['폴더',s?.folder||'—']];for(const [name,value]of details){const detail=el('dd','',value);detail.title=value;if(name)properties.append(el('dt','',name));properties.append(detail);}}
+function updateSessionProperties(){const s=sessionById(state.selected),properties=$('session-properties');properties.replaceChildren();properties.dataset.empty=String(!s&&!state.selectedFolder&&state.selection.size<=1);const details=state.selection.size>1?[['선택',`${state.selection.size}개 세션`],['연결','Enter'],['이동','폴더에 드래그'],['삭제','Delete']]:!s&&state.selectedFolder?[['폴더',state.selectedFolder],['세션',String(sessionTree.folders.get(state.selectedFolder)?.total||0)],['이름 변경','F2']]:!s?[['','세션을 선택하세요']]:[...(s?[['이름',s.name]]:[]),['연결 방식',s?(s.protocol==='telnet'?'Telnet':'SSH2'):'—'],['장비 주소',s?`${s.host}:${s.port}`:'세션을 선택하세요'],['사용자',s?.username||'—'],['폴더',s?.folder||'—']];for(const [name,value]of details){const detail=el('dd','',value);detail.title=value;if(name)properties.append(el('dt','',name));properties.append(detail);}}
 function formValue(form, name, value) { const field = form.elements.namedItem(name); if (field?.type === 'checkbox') field.checked = !!value; else if (field) field.value = value ?? ''; }
 function showSessionPage(page) {
   document.querySelectorAll('[data-session-page]').forEach(node => { const selected = node.dataset.sessionPage === page; node.classList.toggle('selected', selected); node.setAttribute('aria-current', selected ? 'page' : 'false'); });
@@ -1321,7 +1321,11 @@ function updateStatus() {
   if(c?.disconnectReason&&(!healthy))status+=` · ${c.disconnectReason}`;
   $('status-text').textContent=status;$('status-text').title=status;
   $('status-text').classList.toggle('hidden',healthy);$('status-dot').classList.toggle('hidden',healthy);$('status-detail').classList.toggle('hidden',healthy);$('status-dot').dataset.status=c?.status||'';
-  $('status-terminal').textContent=c?`${(c.profile.encoding||'utf-8').toUpperCase()} · ${c.terminal.cols} × ${c.terminal.rows}${c.logging?' · LOG':''}${c.logIncomplete?' · ⚠ 로그 불완전':''}${c.logJournalFailed?' · ⚠ 손실 기록 오류':''}`:'UTF-8';$('status-terminal').title=logNote;$('status-protocol').textContent=c?(c.protocol==='telnet'?'TELNET · 암호화 없음':'SSH2'):'';$('status-protocol').classList.toggle('telnet',c?.protocol==='telnet');$('status-protocol').classList.toggle('hidden',!c);$('status-protocol-divider').classList.toggle('hidden',!c||healthy);
+  const encoding=(c?.profile.encoding||'utf-8').toUpperCase();
+  $('status-terminal').classList.toggle('hidden',!c);
+  $('status-terminal').textContent=c?`${encoding==='UTF-8'?'':encoding+' · '}${c.terminal.cols} × ${c.terminal.rows}${c.logging?' · LOG':''}${c.logIncomplete?' · ⚠ 로그 불완전':''}${c.logJournalFailed?' · ⚠ 손실 기록 오류':''}`:'';
+  $('status-terminal').title=c?[`문자 표시 방식 · ${encoding}`,logNote].filter(Boolean).join('\n'):'';
+  $('status-protocol').textContent=c?(c.protocol==='telnet'?'TELNET · 암호화 없음':'SSH2'):'';$('status-protocol').classList.toggle('telnet',c?.protocol==='telnet');$('status-protocol').classList.toggle('hidden',!c);$('status-protocol-divider').classList.toggle('hidden',!c||healthy);
   // A narrow pane may shorten or hide the time column; say so instead of silently dropping it.
   const timeMode=c?.gutter?.timeMode,gutterNote={compact:'시간 시:분 표시 · 좁은 창',hidden:'시간 숨김 · 좁은 창'}[timeMode]||'';$('status-gutter').textContent=gutterNote;$('status-gutter').title=gutterNote?'터미널 영역이 넓어지면 시간 열을 원래대로 표시합니다.':'';$('status-gutter').classList.toggle('hidden',!gutterNote);
   const connected=c?.status==='connected';for(const id of ['toggle-log','send-command','command-input'])$(id).disabled=!connected;$('disconnect-active').disabled=!c||(!['connected','connecting'].includes(c.status)&&!c.reconnectTimer&&!c.reconnectOperation);$('reconnect-active').disabled=!c||c.reconnecting||c.reconnectOperation;$('toggle-files').disabled=!connected||c.protocol==='telnet';$('terminal-search').disabled=!c;$('toggle-split').disabled=state.connections.size<2;
@@ -1597,7 +1601,7 @@ function findTerminal(previous = false, incremental = false) {
   const input = $('terminal-search-input'), text = input.value;
   if(!text){ c.search.clearDecorations();c.searchResult=null;$('search-result').textContent='';input.style.borderColor='';return; }
   const options = { regex: $('search-regex').getAttribute('aria-pressed') === 'true', caseSensitive: $('search-case').getAttribute('aria-pressed') === 'true', wholeWord: $('search-word').getAttribute('aria-pressed') === 'true', incremental, decorations: { matchBackground: '#72592a', matchOverviewRuler: '#aa8844', activeMatchBackground: '#3c6b91', activeMatchColorOverviewRuler: '#64a8db' } };
-  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='잘못된 정규식';input.style.borderColor='var(--danger)';return;}
+  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='검색 패턴을 고치거나 .* 버튼을 끄세요.';input.style.borderColor='var(--danger)';return;}
   let term=text;
   // SearchAddon's wholeWord path can stop at a non-word match on the same line.
   // Use zero-width boundaries so next/previous keep examining all candidates.
@@ -2049,7 +2053,7 @@ function showTabMenu(event, c) {
     ['모든 탭 닫기', () => closeTerminals([...state.connections.keys()])]
   ]);
 }
-const menuCommands={exit:()=>api.windowAction('close'),'toggle-sidebar':toggleSidebar,'toggle-command':()=>{state.commandVisible=!state.commandVisible;switchView('sessions');},'copy-terminal':()=>{const selection=state.connections.get(state.active)?.terminal.getSelection();if(selection)return api.writeClipboard(selection);},'paste-terminal':async()=>{const c=state.connections.get(state.active);if(c)await pasteClipboard(c);},shortcuts:openShortcutSettings,about:()=>message('SessionDock',`SessionDock ${$('app-version').textContent}\n독립형 SSH2 / Telnet 터미널\n\nSSH: 비밀번호 · 개인키 · 에이전트 · 점프 서버 · SFTP\nTelnet: 옵션 협상 · 터미널 크기 · 로컬 에코 · 세션 로그`)};
+const menuCommands={exit:()=>api.windowAction('close'),'toggle-sidebar':toggleSidebar,'toggle-command':()=>{state.commandVisible=!state.commandVisible;switchView('sessions');},'copy-terminal':()=>{const selection=state.connections.get(state.active)?.terminal.getSelection();if(selection)return api.writeClipboard(selection);},'paste-terminal':async()=>{const c=state.connections.get(state.active);if(c)await pasteClipboard(c);},shortcuts:openShortcutSettings,about:()=>message('SessionDock',`SessionDock ${$('app-version').textContent}\n독립형 SSH2 / Telnet 터미널\n\nSSH: 비밀번호 · 개인키 · 에이전트 · 점프 서버 · SFTP\nTelnet: 옵션 협상 · 터미널 크기 · 입력한 글자 표시 · 세션 로그`)};
 Object.assign(menuCommands, { 'new-folder': () => openFolder(state.selectedFolder) });
 Object.assign(menuCommands,{'save-workspace':saveWorkspace,'restore-workspace':restoreWorkspace,'clear-command-history':()=>{const c=state.connections.get(state.active);if(c)c.commandHistory=[];commandHistoryIndex=-1;hideCommandSuggestions();toast('현재 탭의 명령 이력을 지웠습니다.');}});
 function syncMenuStates() {

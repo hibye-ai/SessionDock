@@ -6,6 +6,10 @@ from updater_helper import helper
 class UpdateDisplayTests(unittest.TestCase):
     def test_native_error_display_preserves_known_status_without_external_details(self):
         show = helper.native_update_error_text
+        self.assertIn('크기나 내용', show('Release ZIP copy size/SHA256 mismatch.'))
+        self.assertIn('설치 계획이 확인한 내용', show('Release install plan SHA256 mismatch.'))
+        self.assertIn('앱 파일', show('ASAR 헤더가 잘렸습니다.'))
+        self.assertEqual(show(r'재시작 실패, 복구 완료. 백업 및 저널: C:\백업 및 저널'), r'재시작 실패, 복구 완료. 백업 및 복구 기록 위치: C:\백업 및 저널')
         fallback = '업데이트 작업을 완료하지 못했습니다. 파일과 설정을 확인한 뒤 다시 시도해 주세요.'
         self.assertEqual(show('Release install version mismatch.'), '업데이트 설치 버전이 일치하지 않습니다. 다시 확인해 주세요.')
         self.assertEqual(show(r'외부 오류 C:\private\token'), fallback)
@@ -14,7 +18,7 @@ class UpdateDisplayTests(unittest.TestCase):
         self.assertIn('디스크 공간이 부족', show(r'[WinError 112] C:\private\token'))
         self.assertEqual(show(r'복구 실패: 백업 보존 C:\backup\keep'), r'복구 실패: 백업 보존 C:\backup\keep')
         wrapped = show(r'[WinError 5] secret (백업 및 저널: C:\backup\keep)')
-        self.assertIn(r'복구를 완료했습니다. 백업 및 저널: C:\backup\keep', wrapped)
+        self.assertIn(r'복구를 완료했습니다. 백업 및 복구 기록 위치: C:\backup\keep', wrapped)
         self.assertNotIn('secret', wrapped)
         started = show('앱은 시작했지만 결과 기록에 실패했습니다: secret\n백업: C:\\backup\\keep')
         self.assertEqual(started, '앱은 시작했지만 결과 기록에 실패했습니다.\n백업: C:\\backup\\keep')

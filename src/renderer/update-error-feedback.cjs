@@ -10,9 +10,9 @@ const messages = Object.freeze({
   'Release ZIP identity mismatch.': '업데이트 ZIP 파일이 예상한 파일과 다릅니다. 다시 확인해 주세요.',
   'Invalid release version.': '업데이트 버전이 올바르지 않습니다.',
   'Release requires SessionDock.zip.': '업데이트 파일 이름은 SessionDock.zip이어야 합니다.',
-  'Release ZIP copy size/SHA256 mismatch.': '업데이트 ZIP 복사본의 크기 또는 SHA-256이 원본과 다릅니다. 다시 확인해 주세요.',
+  'Release ZIP copy size/SHA256 mismatch.': '복사한 업데이트 ZIP 파일의 크기나 내용이 원본과 다릅니다. 업데이트를 다시 확인하세요.',
   'Release install identity is missing.': '업데이트 설치 확인 정보가 없습니다. 다시 확인해 주세요.',
-  'Release install plan SHA256 mismatch.': '업데이트 설치 계획의 SHA-256이 일치하지 않습니다. 다시 확인해 주세요.',
+  'Release install plan SHA256 mismatch.': '설치 계획이 확인한 내용과 다릅니다. 업데이트를 다시 확인하세요.',
   'Release install version mismatch.': '업데이트 설치 버전이 일치하지 않습니다. 다시 확인해 주세요.',
   'Release install plan identity mismatch.': '업데이트 설치 계획의 확인 정보가 일치하지 않습니다. 다시 확인해 주세요.',
 });
@@ -155,7 +155,10 @@ function safeRelativeUpdateName(name) {
 function updateErrorText(error) {
   const message = String(error?.message ?? error ?? '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   if (Object.hasOwn(messages, message)) return messages[message];
-  if (knownKorean.has(message)) return message;
+  if (knownKorean.has(message)) {
+    if (message.startsWith('ASAR')) return '업데이트에 필요한 앱 파일이 없거나 손상되었습니다. 업데이트를 다시 확인하세요.';
+    return message;
+  }
   if (/^업데이트 서버 응답에 실패했습니다\. \(HTTP [45]\d\d\)$/.test(message)) return message;
   const lock = /^(?:사전 검사|대상 확인|파일 교체): ([^\r\n\x00-\x1f]{1,512}) \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)$/.exec(message);
   if (lock && safeRelativeUpdateName(lock[1])) return message+' 파일 권한을 확인하거나 사용 중인 앱을 닫고 다시 시도하세요.';
@@ -165,9 +168,9 @@ function updateErrorText(error) {
   const pending = new RegExp('^미완료 업데이트가 있습니다\\. 앱을 종료한 뒤 update_helper\\.py recover로 명시 복구해 주세요\\. 기록: '+path+'$').exec(message);
   if (pending) return message;
   const recovery = new RegExp('^(복구 실패: 백업 보존 |재시작 복구 실패: 백업 보존 |재시작 실패, 복구 완료\\. 백업 및 저널: |앱이 다시 시작 직후 종료되었습니다\\. 백업 및 저널: |앱 실행 중 시작 확인 시간이 초과되었습니다\\. 백업 및 저널: )'+path+'$').exec(message);
-  if (recovery) return recovery[1]+recovery[2];
+  if (recovery) return recovery[1].replace('백업 및 저널', '백업 및 복구 기록 위치')+recovery[2];
   const wrapped = new RegExp('^(.{1,2048}) \\(백업 및 저널: '+path+'\\)$').exec(message);
-  if (wrapped) return updateErrorText(wrapped[1])+' 복구를 완료했습니다. 백업 및 저널: '+wrapped[2];
+  if (wrapped) return updateErrorText(wrapped[1])+' 복구를 완료했습니다. 백업 및 복구 기록 위치: '+wrapped[2];
   if (/^(?:EACCES|EPERM):/.test(message) || /^\[(?:WinError 5|Errno 13)\]/.test(message)) return '업데이트 파일에 접근할 수 없습니다. 경로와 권한을 확인해 주세요.';
   if (/^EBUSY:/.test(message) || /^\[(?:WinError (?:32|33)|Errno 16)\]/.test(message)) return '업데이트 파일을 다른 앱에서 사용 중입니다. 해당 앱을 닫고 다시 시도해 주세요.';
   if (/^ENOSPC:/.test(message) || /^\[(?:WinError 112|Errno 28)\]/.test(message)) return '업데이트에 필요한 디스크 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.';

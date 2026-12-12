@@ -15,7 +15,7 @@ function parseWindTermFile(input) {
   else {
     if (!Buffer.isBuffer(input) && !(input instanceof Uint8Array)) invalid('WindTerm 세션 파일을 선택해 주세요.');
     if (input.byteLength > MAX_BYTES) invalid('WindTerm 설정 파일은 8MB 이하만 지원합니다.');
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(input); } catch { invalid('WindTerm 세션 파일은 UTF-8이어야 합니다.'); }
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(input); } catch { invalid('파일의 글자를 읽을 수 없습니다. WindTerm 프로필의 원래 세션 파일을 선택하세요.'); }
   }
   let data; try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { invalid('세션 설정 파일의 JSON 형식이 올바르지 않습니다.'); }
   return data;
@@ -47,7 +47,7 @@ function importWindTermSessions(input) {
       }
       if (own(source, 'session.charset')) {
         try { session.encoding = normalizeTerminalEncoding(source['session.charset']); }
-        catch { warnings.push('지원하지 않는 문자 인코딩은 UTF-8로 가져왔습니다. 세션 속성에서 확인해 주세요.'); }
+        catch { warnings.push('기존 문자 표시 방식을 지원하지 않아 기본값을 사용합니다. 글자가 깨지면 세션 속성에서 변경하세요.'); }
       }
       if (own(source, 'session.term')) session.terminalType = source['session.term'];
       if (own(source, 'session.keepAlive')) session.keepaliveInterval = source['session.keepAlive'];
@@ -57,8 +57,8 @@ function importWindTermSessions(input) {
       }
       if (own(source, 'window.scrollbackLimit')) {
         const limit = source['window.scrollbackLimit'];
-        if (Number.isSafeInteger(limit) && limit >= 1000) { session.scrollback = Math.min(limit, 100000); if (limit > 100000) warnings.push('스크롤백 줄 수를 지원 범위인 100,000줄로 줄였습니다.'); }
-        else warnings.push('스크롤백은 전체 설정의 기본값을 사용합니다.');
+        if (Number.isSafeInteger(limit) && limit >= 1000) { session.scrollback = Math.min(limit, 100000); if (limit > 100000) warnings.push('이전 출력 보관 줄 수를 지원 범위인 100,000줄로 줄였습니다.'); }
+        else warnings.push('이전 출력 보관 줄 수는 전체 설정의 기본값을 사용합니다.');
       }
       if (Object.entries(source).some(([key, value]) => /password|passphrase|autoLogin/i.test(key) && active(value))) warnings.push('저장된 비밀번호·자동 로그인은 가져오지 않았습니다. 연결할 때 다시 입력해 주세요.');
       if (Object.entries(source).some(([key, value]) => /proxy|jump|tunnel|forward/i.test(key) && !/proxyDns|proxyWorkingDirectory/i.test(key) && active(value))) warnings.push('프록시 또는 점프 서버·포트포워딩 설정은 세션 속성에서 접속 전에 확인해 주세요.');

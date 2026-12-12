@@ -1313,7 +1313,7 @@ _NATIVE_KNOWN_ERRORS = frozenset(['ASAR 실행 경로가 올바르지 않습니�
 
 _NATIVE_ENGLISH_ERRORS = {
     'Release install identity is missing.': '업데이트 설치 확인 정보가 없습니다. 다시 확인해 주세요.',
-    'Release install plan SHA256 mismatch.': '업데이트 설치 계획의 SHA-256이 일치하지 않습니다. 다시 확인해 주세요.',
+    'Release install plan SHA256 mismatch.': '설치 계획이 확인한 내용과 다릅니다. 업데이트를 다시 확인하세요.',
     'Release install version mismatch.': '업데이트 설치 버전이 일치하지 않습니다. 다시 확인해 주세요.',
     'Release install plan identity mismatch.': '업데이트 설치 계획의 확인 정보가 일치하지 않습니다. 다시 확인해 주세요.',
     'Release must be a regular file.': '업데이트 파일이 일반 파일이 아닙니다. 파일을 확인해 주세요.',
@@ -1323,13 +1323,15 @@ _NATIVE_ENGLISH_ERRORS = {
     'Release ZIP identity mismatch.': '업데이트 ZIP 파일이 예상한 파일과 다릅니다. 다시 확인해 주세요.',
     'Invalid release version.': '업데이트 버전이 올바르지 않습니다.',
     'Release requires SessionDock.zip.': '업데이트 파일 이름은 SessionDock.zip이어야 합니다.',
-    'Release ZIP copy size/SHA256 mismatch.': '업데이트 ZIP 복사본의 크기 또는 SHA-256이 원본과 다릅니다. 다시 확인해 주세요.',
+    'Release ZIP copy size/SHA256 mismatch.': '복사한 업데이트 ZIP 파일의 크기나 내용이 원본과 다릅니다. 업데이트를 다시 확인하세요.',
 }
 
 def native_update_error_text(value):
     message = str(value or '')
     if message in _NATIVE_ENGLISH_ERRORS: return _NATIVE_ENGLISH_ERRORS[message]
-    if message in _NATIVE_KNOWN_ERRORS: return message
+    if message in _NATIVE_KNOWN_ERRORS:
+        if message.startswith('ASAR'): return '업데이트에 필요한 앱 파일이 없거나 손상되었습니다. 업데이트를 다시 확인하세요.'
+        return message
     def relative_name(name):
         return bool(name) and len(name) <= 512 and not re.search(r'[\\:\x00-\x1f\x7f]', name) and all(part and part not in ('.', '..') for part in name.split('/'))
     lock = re.fullmatch(r'(?:사전 검사|대상 확인|파일 교체): ([^\r\n\x00-\x1f]{1,512}) \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)', message)
@@ -1340,11 +1342,11 @@ def native_update_error_text(value):
     pending = re.fullmatch(r'미완료 업데이트가 있습니다\. 앱을 종료한 뒤 update_helper\.py recover로 명시 복구해 주세요\. 기록: ' + path, message)
     if pending: return message
     recovery = re.fullmatch(r'(복구 실패: 백업 보존 |재시작 복구 실패: 백업 보존 |재시작 실패, 복구 완료\. 백업 및 저널: |앱이 다시 시작 직후 종료되었습니다\. 백업 및 저널: |앱 실행 중 시작 확인 시간이 초과되었습니다\. 백업 및 저널: )' + path, message)
-    if recovery: return recovery.group(1) + recovery.group(2)
+    if recovery: return recovery.group(1).replace('백업 및 저널', '백업 및 복구 기록 위치') + recovery.group(2)
     written = re.fullmatch(r'(앱은 시작했지만 결과 기록에 실패했습니다|정리 오류 기록 실패): [\s\S]{0,2048}\n백업: ' + path, message)
     if written: return written.group(1) + '.\n백업: ' + written.group(2)
     wrapped = re.fullmatch(r'([^\r\n]{1,2048}) \(백업 및 저널: ' + path + r'\)', message)
-    if wrapped: return native_update_error_text(wrapped.group(1)) + ' 복구를 완료했습니다. 백업 및 저널: ' + wrapped.group(2)
+    if wrapped: return native_update_error_text(wrapped.group(1)) + ' 복구를 완료했습니다. 백업 및 복구 기록 위치: ' + wrapped.group(2)
     if re.match(r'^(?:EACCES|EPERM):|^\[(?:WinError 5|Errno 13)\]', message): return '업데이트 파일에 접근할 수 없습니다. 경로와 권한을 확인해 주세요.'
     if re.match(r'^EBUSY:|^\[(?:WinError (?:32|33)|Errno 16)\]', message): return '업데이트 파일을 다른 앱에서 사용 중입니다. 해당 앱을 닫고 다시 시도해 주세요.'
     if re.match(r'^ENOSPC:|^\[(?:WinError 112|Errno 28)\]', message): return '업데이트에 필요한 디스크 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.'

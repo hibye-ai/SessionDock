@@ -128,12 +128,17 @@ async function writeAtomicFileAsync(filename, bytes, protectedFiles = []) {
   return target;
 }
 
+function sizeError(limit) {
+  return Object.assign(failure(`파일이 너무 큽니다. ${limit / 1024 / 1024}MB 이하로 줄인 뒤 다시 선택하세요.`), { fileTooLarge: true });
+}
+
 function readSessionFile(filename, { legacy = false } = {}) {
   const limit = legacy ? LEGACY_FILE_BYTES : MAX_FILE_BYTES;
   const fd = fs.openSync(filename, 'r');
   try {
     const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.size > limit) throw failure(`설정 파일은 ${limit / 1024 / 1024}MiB 이하의 일반 파일이어야 합니다.`);
+    if (!stat.isFile()) throw failure('폴더 대신 가져올 파일을 선택하세요.');
+    if (stat.size > limit) throw sizeError(limit);
     const chunks = []; let length = 0;
     while (length <= limit) {
       const block = Buffer.allocUnsafe(Math.min(64 * 1024, limit + 1 - length));
@@ -141,17 +146,17 @@ function readSessionFile(filename, { legacy = false } = {}) {
       if (!count) break;
       chunks.push(block.subarray(0, count)); length += count;
     }
-    if (length > limit) throw failure('설정 파일이 허용 크기를 초과했습니다.');
+    if (length > limit) throw sizeError(limit);
     return Buffer.concat(chunks, length);
   } finally { fs.closeSync(fd); }
 }
 
 function parseSessionFile(bytes, { windterm = false } = {}) {
   if (windterm) return parseWindTermFile(bytes);
-  if (bytes.length > MAX_FILE_BYTES) throw failure(`SessionDock 설정 파일은 ${MAX_FILE_BYTES / 1024 / 1024}MiB 이하만 지원합니다.`);
+  if (bytes.length > MAX_FILE_BYTES) throw sizeError(MAX_FILE_BYTES);
   let data;
   try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\ufeff/, '')); }
-  catch { throw failure('올바른 UTF-8 JSON 설정 파일을 선택해 주세요.'); }
+  catch { throw failure('설정 파일을 읽을 수 없습니다. SessionDock에서 내보낸 .json 파일을 선택하세요.'); }
   // WindTerm's array format keeps its own smaller parser limit.
   return Array.isArray(data) ? parseWindTermFile(bytes) : data;
 }
@@ -161,9 +166,9 @@ function serializeSessionExport(data) {
   // File size and the fully normalized fresh-store size must both fit. Compact
   // export JSON alone cannot account for defaults, new IDs and import metadata.
   if (Buffer.byteLength(text) > MAX_FILE_BYTES) text = JSON.stringify(data);
-  if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw failure(`내보내기 파일이 ${MAX_FILE_BYTES / 1024 / 1024}MiB를 초과합니다.`);
+  if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw failure(`내보낼 파일이 너무 큽니다. 세션 메모나 목록 크기를 줄여 주세요.`);
   if (freshImportSize(data) > MAX_FILE_BYTES) {
-    throw failure(`내보내기 내용을 새 저장소로 가져오면 기본 설정과 세션 정보를 포함하여 ${MAX_FILE_BYTES / 1024 / 1024}MiB를 초과합니다. 세션 메모나 목록 크기를 줄인 뒤 다시 내보내 주세요.`, 'ERR_SESSION_EXPORT_SIZE');
+    throw failure(`기본 설정과 함께 저장하기에는 내보낼 내용이 너무 큽니다. 세션 메모나 목록 크기를 줄인 뒤 다시 내보내 주세요.`, 'ERR_SESSION_EXPORT_SIZE');
   }
   return text;
 }

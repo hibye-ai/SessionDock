@@ -96,10 +96,10 @@ function normalizePlan(input,resolveCredential,options={}){
     if(source.useEnable!==undefined&&typeof source.useEnable!=='boolean')throw new Error('관리자 모드 전환 설정이 올바르지 않습니다.');
     const legacyEnable=source.useEnable===undefined;
     const enableCommand=legacyEnable?text(source.enableCommand??'','권한 전환 명령',256):source.useEnable?text(source.enableCommand||'enable','권한 전환 명령',256):'';
-    const group={index,name,profile,passphrase:deferred?'':passphrase,credentialId,commands,pagingMode,prompt:text(source.prompt??'','완료 프롬프트',200),
+    const group={index,name,profile,passphrase:deferred?'':passphrase,credentialId,commands,pagingMode,prompt:text(source.prompt??'','완료 문구',200),
       enableCommand,
       timeoutMs:integer(source.timeoutMs??30000,1000,300000,'명령 대기 시간'),quietMs:integer(source.quietMs??1000,100,10000,'응답 안정화 시간'),
-      connectTimeoutMs:integer(source.connectTimeoutMs??30000,1000,300000,'접속 제한 시간'),loginTimeoutMs:integer(source.loginTimeoutMs??30000,1000,300000,'로그인·초기 프롬프트 대기'),
+      connectTimeoutMs:integer(source.connectTimeoutMs??30000,1000,300000,'접속 제한 시간'),loginTimeoutMs:integer(source.loginTimeoutMs??30000,1000,300000,'로그인·입력 준비 대기'),
       responseTimeoutMs:integer(source.responseTimeoutMs??Math.min(10000,source.timeoutMs??30000),1000,300000,'첫 응답 대기'),commandDelayMs:integer(source.commandDelayMs??100,0,10000,'명령 간 간격'),
       terminalType:profile.terminalType,autoEncoding:source.encoding===undefined,sshCompatibility:source.sshCompatibility===undefined||source.sshCompatibility==='auto'?'auto':sshCompatibility(source.sshCompatibility),enterKey:source.enterKey??'cr',stopOnError:source.stopOnError===true,
       completion:source.completion??(typeof source.prompt==='string'&&source.prompt.trim()?'prompt':'quiet'),pager:source.pager!==false};
@@ -108,10 +108,10 @@ function normalizePlan(input,resolveCredential,options={}){
     // A quiet command tests completion before its idle deadline, so equal
     // values are usable. Prompt mode and login still have fixed deadlines and
     // need time to receive a prompt *before* their quiet interval begins.
-    if(batchTimingError(group))throw new Error('첫 응답 대기는 응답 제한 시간 이하여야 합니다. 출력 완료 대기는 로그인·초기 프롬프트 대기보다 짧고 응답 제한 시간 이하여야 합니다. 완료 문구를 쓰면 응답 제한 시간보다도 짧아야 합니다.');
+    if(batchTimingError(group))throw new Error('첫 응답 대기는 응답 제한 시간 이하여야 합니다. 출력 완료 대기는 로그인·입력 준비 대기보다 짧고 응답 제한 시간 이하여야 합니다. 완료 문구를 쓰면 응답 제한 시간보다도 짧아야 합니다.');
     if(/[\r\n]/.test(group.enableCommand))throw new Error('권한 전환 명령에 줄바꿈을 넣을 수 없습니다.');
     if(!['prompt','quiet'].includes(group.completion))throw new Error('명령 완료 조건이 올바르지 않습니다.');
-    if(/[\r\n]/.test(group.prompt))throw new Error('완료 프롬프트는 한 줄로 입력해 주세요.');
+    if(/[\r\n]/.test(group.prompt))throw new Error('완료 문구는 한 줄로 입력해 주세요.');
     for(const target of parsed.targets){const key=`${protocol}:${target.host}:${target.port}`;if(seen.has(key))throw new Error('같은 장비가 여러 그룹에 포함되어 있습니다. 그룹 간 중복을 제거해 주세요.');seen.add(key);devices.push({...target,groupIndex:index});}
     groups.push(group);if(devices.length>MAX_DEVICES)throw new Error(`장비는 최대 ${MAX_DEVICES}개까지 처리할 수 있습니다.`);
   }

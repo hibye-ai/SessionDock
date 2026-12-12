@@ -34,7 +34,7 @@ function decode(input, maximum) {
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) { encoding = 'utf-16be'; offset = 2; }
   else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) offset = 3;
   try { return new TextDecoder(encoding, { fatal: true }).decode(bytes.subarray(offset)); }
-  catch { invalid('파일 인코딩을 읽을 수 없습니다. UTF-8 또는 BOM이 있는 UTF-16으로 저장해 주세요.'); }
+  catch { invalid('파일의 글자를 읽을 수 없습니다. SecureCRT에서 다시 내보낸 파일을 선택하세요.'); }
 }
 
 // Only presence is retained for a saved credential. No password decoding or
@@ -136,7 +136,7 @@ function toSession(options, name, folder, configPath) {
   const utf8 = lookup(options, ['Use UTF-8', 'UTF-8', 'UTF8', 'Use UTF8', 'UTF-8 Encoding'], null);
   const encoding = lookup(options, ['Character Encoding', 'Encoding', 'Code Page', 'Character Set'], null);
   if ((utf8 !== null && !enabled(utf8)) ||
-      (encoding !== null && !/^(?:utf-?8|65001)$/i.test(String(encoding)))) warnings.push('UTF-8이 아닌 터미널 인코딩은 가져오지 않았습니다. 이 세션은 UTF-8을 사용합니다.');
+      (encoding !== null && !/^(?:utf-?8|65001)$/i.test(String(encoding)))) warnings.push('기존 문자 표시 방식 대신 기본값을 사용합니다. 글자가 깨지면 세션 속성에서 변경하세요.');
   const useTerminalType = lookup(options, ['Use Terminal Type'], null);
   const terminal = useTerminalType !== null && !enabled(useTerminalType) ? 'xterm-256color' : lookup(options, ['Terminal Type'], 'xterm-256color');
   const terminalType = typeof terminal === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/.test(terminal) ? terminal : 'xterm-256color';

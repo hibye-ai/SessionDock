@@ -359,11 +359,11 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .terminal-pane.visual-bell::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--accent); pointer-events: none; z-index: 4; }
 .connection-overlay { position: absolute; bottom: 9px; right: 12px; display: flex; gap: 10px; align-items: center; color: var(--muted); background: var(--panel); border: 1px solid var(--control-line); border-radius: var(--control-radius); padding: 4px 8px; font-size: 11px; z-index: 2; box-shadow: var(--shadow); }
 .connection-overlay .text-button { color: var(--accent); }
-.terminal-search-box { position: absolute; top: 6px; right: 18px; display: flex; align-items: center; gap: 1px; max-width: calc(100% - 24px); padding: 3px; border: 1px solid var(--control-line); border-radius: 5px; background: var(--panel); box-shadow: var(--shadow); z-index: 5; }
+.terminal-search-box { position: absolute; top: 6px; right: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 1px; max-width: calc(100% - 24px); padding: 3px; border: 1px solid var(--control-line); border-radius: 5px; background: var(--panel); box-shadow: var(--shadow); z-index: 5; }
 .terminal-search-box input { min-width: 80px; width: 190px; flex: 1; height: 26px; font-size: 11px; margin-right: 3px; }
 .terminal-search-box .icon-button { flex-shrink: 0; }
 .search-option[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); outline: 1px solid var(--selection-line); }
-#search-result { font-size: 11px; white-space: nowrap; padding: 0 5px; min-width: 44px; text-align: center; color: var(--muted); }
+#search-result { order: 1; flex: none; margin-left: auto; font-size: 11px; white-space: nowrap; padding: 0 5px; min-width: 44px; text-align: center; color: var(--muted); }
 .context-marker { margin-left: auto; padding-left: 12px; color: var(--accent); }
 
 /* ---------- SFTP panel ---------- */
@@ -528,6 +528,10 @@ body.light dialog::backdrop, body.light .modal::backdrop { background: rgba(29, 
 :is([data-session-panel], [data-settings-panel]) > :is(label, .form-row, .transparency-control, .check-label, .input-with-button) + .field-hint { margin-top: -3px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .form-row > * { min-width: 0; }
+#telnet-fields .form-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+#telnet-fields input[type=checkbox] { flex-shrink: 0; }
+#session-form label:not(:has(select[name=encoding]:focus-visible)) + #encoding-help .encoding-detail,
+#bulk-encoding:not(:focus-visible) + .encoding-detail { display: none; }
 .host-row { grid-template-columns: 1fr 90px; }
 label { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
 label input, label textarea, label select { width: 100%; font-size: 12px; color: var(--text); }
@@ -755,7 +759,7 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
 @media (max-width: 800px) {
   .sidebar { width: clamp(190px, 30vw, 220px); }
   .file-panel { width: clamp(110px, 22vw, 180px); }
-  .status-brand { display: none; }
+  .status-brand, #status-terminal + .status-divider { display: none; }
 }
 @media (max-width: 680px) {
   .window-controls button { width: 40px; }

@@ -499,10 +499,10 @@ class BatchService{
       row.limitScope=rowRoom===totalRoom?'both':rowRoom<totalRoom?'row':'job';
       row.failureCode='OUTPUT_LIMIT';
       row.outputError=row.limitScope==='row'
-        ? '장비별 결과 크기 제한(2MiB)에 도달하여 수신을 중단했습니다. 명령의 출력 범위를 줄여 다시 실행해 주세요.'
+        ? '장비별 결과 크기 제한(약 2MB)에 도달하여 수신을 중단했습니다. 명령의 출력 범위를 줄여 다시 실행해 주세요.'
         : row.limitScope==='job'
-          ? '작업별 결과 크기 제한(32MiB)에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.'
-          : '장비별(2MiB) 및 작업별(32MiB) 결과 크기 제한에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.';
+          ? '작업별 결과 크기 제한(약 34MB)에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.'
+          : '장비별(약 2MB) 및 작업별(약 34MB) 결과 크기 제한에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.';
     }
     // Reaching the total exactly prevents queued rows from connecting.
     if(job&&job.bytes>=LIMIT_TOTAL)job.budgetExhausted=true;
@@ -751,7 +751,7 @@ class BatchService{
       // never into a username/password prompt, which a blank CR would submit.
       if(initial&&!entered&&!candidate(tail)&&!credentialPrompt(tail)&&performance.now()-row.lastData>=group.quietMs&&performance.now()-started>=Math.max(1500,group.quietMs)){this.sendLine(row,group);entered=true;nudgeAt=performance.now();}
       if(!initial&&fresh&&firstResponse===null&&(quietCommand?evidence.found||returned&&promptFresh:returned||hasResponse(response,command,lastPrompt)))firstResponse=this.clock(row)-startedClock;
-      if(!initial&&firstResponse===null&&this.clock(row)-startedClock>=group.responseTimeoutMs){row.failureCode='FIRST_RESPONSE_TIMEOUT';throw new BatchFailure('명령 에코 이후 첫 응답이 없습니다. 첫 응답 대기 시간이 초과되어 후속 명령을 중단했습니다.');}
+      if(!initial&&firstResponse===null&&this.clock(row)-startedClock>=group.responseTimeoutMs){row.failureCode='FIRST_RESPONSE_TIMEOUT';throw new BatchFailure('입력한 명령만 표시되고 장비의 응답이 없습니다. 첫 응답 대기 시간이 초과되어 후속 명령을 중단했습니다.');}
       if(!fresh)return false;
       if(initial)return this.initialReady(row,group,tail,nudgeAt);
       // A device rejection must be reported even when a prompt came with it and
@@ -769,7 +769,7 @@ class BatchService{
         // command list must never be typed into a different box.
         if(candidate(tail)&&row.matcher.learned&&!row.matcher.sameDevice(tail)){
           row.failureCode='ENABLE_DENIED';
-          throw new BatchFailure('권한 전환 후 같은 장비의 관리자(#) 프롬프트를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
+          throw new BatchFailure('권한 전환 후 같은 장비의 관리자 모드 표시(#)를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
         }
         // Only a *repeated* credential challenge keeps the wait open: the device
         // is asking for the password again (a re-prompt or a rejected one), so
@@ -779,7 +779,7 @@ class BatchService{
         // settling is not evidence of privilege, so fail closed instead of
         // reporting success and streaming commands into user mode.
         row.failureCode='ENABLE_DENIED';
-        throw new BatchFailure('권한 전환 후 관리자(#) 프롬프트를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
+        throw new BatchFailure('권한 전환 후 관리자 모드 표시(#)를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
       }
       if(quietCommand){
         // Check the entire retained command output once before advancing, so an
@@ -810,7 +810,7 @@ class BatchService{
       if(row.promptContract==='explicit')return group.completion==='quiet'&&this.settledComplete(row,group,firstResponse);
       if(row.tail.freshSince(markStamp)&&this.promptLike(row,row.tail.activeLine||tail))return true;
       return this.settledComplete(row,group,firstResponse);
-    },initial?group.loginTimeoutMs:quietCommand?group.timeoutMs:Math.max(0,group.timeoutMs-(this.clock(row)-startedClock)),initial?'로그인 후 초기 터미널 프롬프트 대기 시간이 초과되었습니다.':'명령 응답 대기 시간이 초과되었습니다. 후속 명령을 중단했습니다.',{idle:quietCommand,settleMs:group.quietMs});
+    },initial?group.loginTimeoutMs:quietCommand?group.timeoutMs:Math.max(0,group.timeoutMs-(this.clock(row)-startedClock)),initial?'로그인 후 명령을 입력할 수 있는지 제시간에 확인하지 못했습니다.':'명령 응답 대기 시간이 초과되었습니다. 후속 명령을 중단했습니다.',{idle:quietCommand,settleMs:group.quietMs});
       if(quietCommand){
         // Inspect the complete command once, immediately before advancing, so
         // errors that have passed out of the bounded tail remain authoritative.
@@ -853,7 +853,7 @@ class BatchService{
         this.sendLine(row,group);entered=true;nudgeAt=performance.now();return false;
       }
       return this.initialReady(row,group,tail,dialogueDone||nudgeAt);
-    },group.loginTimeoutMs,'Telnet 로그인 또는 초기 프롬프트 대기 시간이 초과되었습니다.');
+    },group.loginTimeoutMs,'Telnet 로그인 또는 명령 입력 준비 시간이 초과되었습니다.');
   }
   async connectRow(job,row,group,profileId){
     const started=this.clock(row),modes=row.protocol==='ssh'&&group.sshCompatibility==='auto'?['smartnetwork','legacy']:[group.sshCompatibility==='legacy'?'legacy':'standard'];
@@ -1055,7 +1055,7 @@ class BatchService{
       // command list must never be typed into a different box.
       if(candidate(promptText)&&row.matcher.learned&&!row.matcher.sameDevice(promptText)){
         row.failureCode='ENABLE_DENIED';
-        throw new BatchFailure('권한 전환 후 같은 장비의 관리자(#) 프롬프트를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
+        throw new BatchFailure('권한 전환 후 같은 장비의 관리자 모드 표시(#)를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
       }
       // After the challenge was answered, a repeated credential challenge means
       // the device is asking again; settling there would type the command list
@@ -1066,8 +1066,8 @@ class BatchService{
       // may be reported as a successful transition (H-06).
       row.failureCode='ENABLE_DENIED';
       throw new BatchFailure(candidate(promptText)&&promptText===before
-        ? '권한 전환 후 프롬프트가 바뀌지 않았습니다. 관리자(#) 프롬프트를 확인하지 못해 명령 목록을 전송하지 않았습니다.'
-        : '권한 전환 후 관리자(#) 프롬프트를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
+        ? '권한 전환 후 입력 대기 표시가 바뀌지 않았습니다. 관리자 모드 표시(#)를 확인하지 못해 명령 목록을 전송하지 않았습니다.'
+        : '권한 전환 후 관리자 모드 표시(#)를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
     },timeoutMs,message);
     // The transition succeeded; the operator's completion phrase now either
     // matches the learned prompt (spelled) or is dropped in favour of it.
@@ -1113,13 +1113,13 @@ class BatchService{
       // An explicit privileged prompt applies after enable, not to Router> or
       // the paging setup commands that intentionally precede inline enable.
       const loginGroup=group.enableCommand||inlineEnableIndex>=0?{...group,prompt:''}:group;
-      row.phase='초기 프롬프트';this.setStatus(job,row,'login');this.notify();const loginStart=performance.now();
+      row.phase='입력 준비';this.setStatus(job,row,'login');this.notify();const loginStart=performance.now();
       if(row.protocol==='telnet')await this.telnetLogin(job,row,loginGroup);else await this.ready(job,row,loginGroup,0,true);row.timings.loginMs=Math.round(performance.now()-loginStart);
       if(group.enableCommand){
         row.phase='권한 전환';this.notify();
         const mark=row.sequence,offset=row.received.length;
         this.sendLine(row,group,group.enableCommand);
-        await this.privilegeState(job,row,group,mark,offset,group.loginTimeoutMs,'권한 전환 후 프롬프트 대기 시간이 초과되었습니다.');
+        await this.privilegeState(job,row,group,mark,offset,group.loginTimeoutMs,'권한 전환 후 명령 입력 준비 시간이 초과되었습니다.');
       }
       this.setStatus(job,row,'running');this.notify();
       for(let index=0;index<group.commands.length;index++){
@@ -1177,7 +1177,7 @@ class BatchService{
       // a command, so the message must not claim every completion prompt was
       // verified when some finished on output stabilization.
       const settled=row.outputs.some(output=>output.timing?.completion==='quiet');
-      this.setStatus(job,row,'success');row.message=(row.compatibilityFallback?'구형 호환으로 연결했습니다. ':'')+(group.completion==='quiet'||settled?'출력 안정화 조건으로 완료했습니다.':'모든 명령의 완료 프롬프트를 확인했습니다.');
+      this.setStatus(job,row,'success');row.message=(row.compatibilityFallback?'구형 호환으로 연결했습니다. ':'')+(group.completion==='quiet'||settled?'지정한 시간 동안 새 출력이 없어 완료로 처리했습니다.':'모든 명령의 완료 문구를 확인했습니다.');
     }catch(error){this.setStatus(job,row,job.cancelled?'cancelled':'error');row.message=job.cancelled?'작업을 취소했습니다.':row.outputError||row.connectionError||(error instanceof BatchFailure?error.message:'접속·로그인 또는 명령 실행을 완료하지 못했습니다. 뒤의 명령은 전송하지 않았습니다.');}
     finally{
       this.invalidateLiveResult(row);

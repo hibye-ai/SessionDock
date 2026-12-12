@@ -57,7 +57,7 @@ const WARNING = Object.freeze({
   REMOTE_COMMAND: 'PuTTY 원격 명령 설정은 가져오지 않았습니다.',
   ENVIRONMENT: 'PuTTY 환경 변수 설정은 가져오지 않았습니다.',
   UNSUPPORTED: 'PuTTY의 일부 고급 설정은 가져오지 않았습니다.',
-  ENCODING: 'PuTTY 문자 인코딩 설정을 확인할 수 없어 UTF-8로 가져왔습니다. 연결 후 인코딩을 확인해 주세요.'
+  ENCODING: 'PuTTY 문자 표시 방식을 확인할 수 없어 기본값을 사용합니다. 글자가 깨지면 세션 속성에서 변경하세요.'
 });
 
 function invalid(message, code = 'ERR_PUTTY_IMPORT') {
@@ -79,7 +79,7 @@ function decodeText(bytes, encoding, label, maximum = MAX_INPUT_BYTES) {
   try {
     decoded = new TextDecoder(encoding, { fatal: true }).decode(bytes);
   } catch {
-    invalid(`PuTTY ${label} 인코딩이 올바르지 않습니다.`, 'ERR_PUTTY_IMPORT_ENCODING');
+    invalid(label === '세션 이름' ? 'PuTTY 세션 이름을 읽을 수 없습니다.' : 'PuTTY 파일의 글자를 읽을 수 없습니다. 레지스트리 편집기에서 다시 내보낸 .reg 파일을 선택하세요.', 'ERR_PUTTY_IMPORT_ENCODING');
   }
   return decoded.replace(/^\uFEFF/, '');
 }
@@ -87,7 +87,7 @@ function decodeText(bytes, encoding, label, maximum = MAX_INPUT_BYTES) {
 function decodeRegBytes(input) {
   if (typeof input === 'string') {
     if (Buffer.byteLength(input, 'utf8') > MAX_INPUT_BYTES) {
-      invalid('PuTTY .reg 파일이 20 MiB 제한을 초과했습니다.', 'ERR_PUTTY_IMPORT_LIMIT');
+      invalid('PuTTY .reg 파일이 너무 큽니다. 20MB 이하로 줄인 뒤 다시 선택하세요.', 'ERR_PUTTY_IMPORT_LIMIT');
     }
     return input.replace(/^\uFEFF/, '');
   }
@@ -96,21 +96,21 @@ function decodeRegBytes(input) {
   }
   const bytes = Buffer.from(input);
   if (bytes.length > MAX_INPUT_BYTES) {
-    invalid('PuTTY .reg 파일이 20 MiB 제한을 초과했습니다.', 'ERR_PUTTY_IMPORT_LIMIT');
+    invalid('PuTTY .reg 파일이 너무 큽니다. 20MB 이하로 줄인 뒤 다시 선택하세요.', 'ERR_PUTTY_IMPORT_LIMIT');
   }
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return decodeText(bytes.subarray(2), 'utf-16le', 'UTF-16LE .reg');
+    return decodeText(bytes.subarray(2), 'utf-16le', '.reg 파일');
   }
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    invalid('PuTTY .reg UTF-16BE 인코딩은 지원하지 않습니다. UTF-16LE 또는 UTF-8로 저장해 주세요.', 'ERR_PUTTY_IMPORT_ENCODING');
+    invalid('PuTTY 파일의 글자를 읽을 수 없습니다. 레지스트리 편집기에서 다시 내보낸 .reg 파일을 선택하세요.', 'ERR_PUTTY_IMPORT_ENCODING');
   }
   if (bytes.length >= 4 &&
       ((bytes[0] === 0xff && bytes[1] === 0xfe && bytes[2] === 0x00 && bytes[3] === 0x00) ||
        (bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0xfe && bytes[3] === 0xff))) {
-    invalid('PuTTY .reg UTF-32 인코딩은 지원하지 않습니다. UTF-16LE 또는 UTF-8로 저장해 주세요.', 'ERR_PUTTY_IMPORT_ENCODING');
+    invalid('PuTTY 파일의 글자를 읽을 수 없습니다. 레지스트리 편집기에서 다시 내보낸 .reg 파일을 선택하세요.', 'ERR_PUTTY_IMPORT_ENCODING');
   }
   const offset = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
-  return decodeText(bytes.subarray(offset), 'utf-8', 'UTF-8 .reg');
+  return decodeText(bytes.subarray(offset), 'utf-8', '.reg 파일');
 }
 
 function countLines(text) {
@@ -635,7 +635,7 @@ function parseRegSections(text) {
     if (!line) continue;
     if (!headerSeen && isHeader(line)) { headerSeen = true; continue; }
     if (!headerSeen) {
-      if (/^Windows Registry Editor/i.test(line)) invalid('PuTTY .reg 헤더가 올바르지 않습니다.');
+      if (/^Windows Registry Editor/i.test(line)) invalid('PuTTY .reg 파일의 첫 줄을 확인하세요.');
       continue;
     }
     const keyBody = registryKeyLine(line);
@@ -685,7 +685,7 @@ function parseRegSections(text) {
     current.valueCount++;
     setOwn(current.values, parsedValue.name, parsedValue.type === 'unsupported' ? Object.freeze({ invalid: true }) : parsedValue.value);
   }
-  if (!headerSeen) invalid('PuTTY .reg 파일이 아닙니다. Windows Registry Editor 헤더를 확인해 주세요.');
+  if (!headerSeen) invalid('레지스트리 편집기에서 내보낸 PuTTY .reg 파일을 선택하세요.');
   if (deleted) invalid('PuTTY .reg 파일에 삭제 항목이 있어 가져오지 않았습니다. 삭제 항목을 빼고 다시 내보내 주세요.', 'ERR_PUTTY_REG_DELETE');
   return sectionOrder;
 }
@@ -703,7 +703,7 @@ function importPuttyReg(bytes) {
   // a promise-only API and is never started by .reg parsing.
   const source = normalizeRegSource(bytes);
   const text = typeof source === 'string' ? source.replace(/^\uFEFF/, '') : decodeRegBytes(source);
-  if (Buffer.byteLength(text, 'utf8') > MAX_INPUT_BYTES) invalid('PuTTY .reg 파일이 20 MiB 제한을 초과했습니다.', 'ERR_PUTTY_IMPORT_LIMIT');
+  if (Buffer.byteLength(text, 'utf8') > MAX_INPUT_BYTES) invalid('PuTTY .reg 파일이 너무 큽니다. 20MB 이하로 줄인 뒤 다시 선택하세요.', 'ERR_PUTTY_IMPORT_LIMIT');
   const sections = parseRegSections(text);
   return importPuttySessions(sections.map(section => ({ name: section.name, values: section.values })));
 }

@@ -2,7 +2,7 @@ import { createLayoutPersistence } from './layout-persistence.cjs';
 import { applyPasswordVisibility, passwordToggleLabel } from './password-visibility.js';
 // These managers only edit saved metadata. Connection/tab operations belong to ctx.
 const AUTH_TYPES = [['password', '비밀번호'], ['key', '개인키 파일'], ['agent', 'SSH 에이전트']];
-const ENCODINGS = [['utf-8', 'UTF-8'], ['cp949', '한국어 CP949'], ['euc-kr', '한국어 EUC-KR'], ['shift_jis', '일본어 Shift_JIS'], ['gb18030', '중국어 GB18030'], ['big5', '중국어 Big5']];
+const ENCODINGS = [['utf-8', '기본'], ['cp949', '한국어 CP949'], ['euc-kr', '한국어 EUC-KR'], ['shift_jis', '일본어 Shift_JIS'], ['gb18030', '중국어 GB18030'], ['big5', '중국어 Big5']];
 const MAX_WORKSPACES = 50;
 const MIXED = '__operations_mixed__';
 const clone = value => structuredClone(value);
@@ -434,8 +434,8 @@ export function installOperationsUI(ctx) {
     { key: 'authType', title: '인증 방식', choices: AUTH_TYPES, fallback: 'password' },
     { key: 'credentialId', title: '공통 계정', choices: [['', '지정 안 함 · 세션 자체 계정']], empty: true, fallback: '' },
     { key: 'terminalType', title: '터미널 유형', max: 64, fallback: 'xterm-256color' },
-    { key: 'encoding', title: '문자 인코딩', choices: ENCODINGS, fallback: 'utf-8' },
-    { key: 'keepaliveInterval', title: 'Keepalive 간격 (초)', number: [0, 86400], fallback: 30, help: '0: 사용 안 함' },
+    { key: 'encoding', title: '문자 표시 방식', choices: ENCODINGS, fallback: 'utf-8' },
+    { key: 'keepaliveInterval', title: '연결 유지 간격 (초)', number: [0, 86400], fallback: 30, help: '0: 사용 안 함' },
     { key: 'handshakeTimeout', title: 'SSH 연결 제한 시간 (초)', number: [5, 300], fallback: 30 },
     { key: 'autoReconnect', title: '자동 재접속', boolean: true, fallback: false },
     { key: 'reconnectDelay', title: '재접속 대기 (초)', number: [1, 300], fallback: 5 },
@@ -455,6 +455,14 @@ export function installOperationsUI(ctx) {
     const row = node('div', 'operations-bulk-row');
     const applyLabel = check(`${definition.title} 적용`, apply);
     const value = node('div', 'operations-bulk-value'); value.append(control);
+    if (definition.key === 'encoding') {
+      control.title = '기본 문자 표시 방식은 UTF-8입니다.';
+      const detail = hint(control.title);
+      detail.id = 'bulk-encoding-help';
+      detail.classList.add('encoding-detail');
+      control.setAttribute('aria-describedby', detail.id);
+      value.append(detail);
+    }
     if (definition.help) value.append(hint(definition.help));
     row.append(applyLabel, value); bulkFields.append(row);
     bulkControls.set(definition.key, { apply, control });
