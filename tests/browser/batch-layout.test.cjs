@@ -54,7 +54,7 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
     const rows=[row(10,false),row(11,true)];
     const noop=async()=>null;
     const record=(name,...args)=>history.push([name,...args]);
-    window.qa={history,emit:e=>emit(e),setFinished:()=>{job=finished;emit({type:'batch',summary:job});},rejectStart:false};
+    window.qa={history,emit:e=>emit(e),setFinished:()=>{job=finished;emit({type:'batch',summary:job});},newJob:()=>{job={...finished,id:'new-job-'+(++serial)};emit({type:'batch',summary:job});},rejectStart:false};
     window.sessionDock={
       bootstrap:async()=>({...await fixtureRead(),version:'0.1.9',credentials:[],sharedSources:[],snippets:[],defaultLogDirectory:'/tmp/local-log-fixture',encryptionAvailable:true,platform:'win32'}),
       onEvent:fn=>{emit=fn;return ()=>{};},rendererReady:noop,windowState:async()=>({maximized:false,focused:true}),
@@ -78,7 +78,7 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
         const target=rows.find(r=>r.id===rowId),output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(50):'';
         return {...target,...(rowId===11?{message:'출력 안정화 조건으로 완료했습니다.',transport:{authType:'password',enterKey:'cr'}}:{}),output:output.slice(offset,offset+65536),offset,requestedOffset:offset,totalChars:output.length,commands:rowId===11?[{index:1,command:'show version',outputOffset:8},{index:2,command:'show interfaces',outputOffset:30}]:[]};
       },
-      exportBatch:async opts=>{record('exportBatch',opts);if(qa.exportMode==='reject')throw Error('RAW_PATH');if(qa.exportMode==='cancel')return null;return {devices:2,opened:qa.exportMode==='success',openError:'RAW_PATH',path:'/tmp/검증용결과.xlsx'};},
+      exportBatch:async opts=>{record('exportBatch',opts);if(qa.exportMode==='deferred')return new Promise((resolve,reject)=>{qa.resolveExport=resolve;qa.rejectExport=reject});if(qa.exportMode==='reject')throw Error('RAW_PATH');if(qa.exportMode==='cancel')return null;return {devices:2,opened:qa.exportMode==='success',openError:'RAW_PATH',path:'/tmp/검증용결과.xlsx'};},
       writeClipboard:async value=>record('writeClipboard',value.length),
       previewFolderSharedExport:async input=>{record('publishPreview',input);return localPublish('preview',input);},
       saveFolderSharedExport:async input=>{record('publishSave',input.mode);return localPublish('save',input);},
@@ -139,6 +139,15 @@ test('batch results stay reachable and display failure details in small windows'
       await p.evaluate(mode=>{qa.exportMode=mode},mode);await p.locator('#batch-export-'+format).click();await p.waitForFunction(text=>document.querySelector('#batch-export-feedback').textContent.includes(text),expected);
       assert.equal(await p.getByText('RAW_PATH').count(),0);
     }
+    await p.locator('#batch-config-tab').click();await p.locator('#batch-results-tab').click();
+    assert.match(await p.locator('#batch-export-feedback').innerText(),/저장하고 열었습니다/);
+    await p.locator('#batch-status').selectOption('success');assert.match(await p.locator('#batch-export-feedback').innerText(),/저장하고 열었습니다/);
+    await p.evaluate(()=>qa.newJob());await p.waitForFunction(()=>document.querySelector('#batch-export-feedback').textContent==='');
+    await p.evaluate(()=>{qa.exportMode='deferred'});await p.locator('#batch-export-xlsx').click();await p.waitForFunction(()=>typeof qa.resolveExport==='function');
+    await p.evaluate(()=>qa.newJob());await p.waitForFunction(()=>document.querySelector('#batch-export-feedback').textContent==='');
+    await p.evaluate(()=>qa.resolveExport({devices:2,opened:true}));await p.waitForTimeout(100);assert.equal(await p.locator('#batch-export-feedback').innerText(),'');
+    await p.evaluate(()=>{qa.resolveExport=null});await p.locator('#batch-export-txt').click();await p.waitForFunction(()=>typeof qa.rejectExport==='function');
+    await p.evaluate(()=>qa.newJob());await p.evaluate(()=>qa.rejectExport(Error('RAW_PATH')));await p.waitForTimeout(100);assert.equal(await p.locator('#batch-export-feedback').innerText(),'');
     await p.locator('#batch-dialog').evaluate(e=>e.close());
     await p.setViewportSize({width:1024,height:576});await openPublish(p);await p.keyboard.press('Escape');
     await p.setViewportSize({width:426,height:240});await openPublish(p);
