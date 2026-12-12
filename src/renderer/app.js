@@ -1598,10 +1598,10 @@ function commandTargets(scope){return [...state.connections.values()].filter(c=>
 function snippetScope(snippet){return snippet.target||'active';}
 function snippetScopeLabel(scope){return {active:'현재 세션',selected:'선택한 탭 그룹',all:'연결된 모든 세션'}[scope]||'사용할 수 없는 대상';}
 function snippetUnavailableReason(snippet){
-  if(state.emptyWorkspace||state.connections.get(state.active)?.status!=='connected')return '명령을 보내려면 연결된 탭을 선택하세요.';
   const scope=snippetScope(snippet);
   if(!['active','selected','all'].includes(scope))return '저장된 전송 대상을 확인해 주세요.';
-  if(!commandTargets(scope).length)return scope==='selected'?'연결된 탭을 Ctrl+클릭해 그룹을 선택하세요.':'전송할 연결된 세션이 없습니다.';
+  if(state.emptyWorkspace)return '명령을 보내려면 연결된 탭을 선택하세요.';
+  if(!commandTargets(scope).length)return scope==='active'?'현재 탭이 연결되어 있지 않습니다.':scope==='selected'?'연결된 탭을 Ctrl+클릭해 그룹을 선택하세요.':'전송할 연결된 세션이 없습니다.';
   return '';
 }
 function updateSnippetAvailability(){
