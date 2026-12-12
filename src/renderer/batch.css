@@ -89,3 +89,7 @@ body.light .batch-options,body.light .batch-modal :is(input,select,textarea){bor
   #batch-output{flex:none;min-height:120px;max-height:240px}
 }
 #batch-export-feedback:not(:empty){flex:1 0 100%;white-space:normal;overflow-wrap:anywhere;color:var(--text)}
+/* A full-width result message must wrap, rather than squeezing the export
+   filter to zero width when the window is wider than the compact breakpoint. */
+.batch-result-pages:has(#batch-export-feedback:not(:empty)){flex-wrap:wrap}
+.batch-result-pages>.check-label{flex:0 0 auto}

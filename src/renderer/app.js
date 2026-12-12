@@ -1295,7 +1295,7 @@ async function closeTerminal(id, { confirm = true } = {}) {
 }
 async function closeTerminals(ids) {
   const records = ids.map(id => state.connections.get(id)).filter(Boolean); if (!records.length) return;
-  if (state.settings.confirmTabClose && records.some(c => ['connected', 'connecting'].includes(c.status)) && !(await message('탭 닫기', `${records.length}개 탭을 닫습니다. 연결 중이거나 연결을 시도 중인 탭은 연결도 종료합니다.\n${records.map(c => c.name).join('\n')}`, { confirm: true,action:'탭 닫기' }))) return;
+  if (state.settings.confirmTabClose && records.some(c => ['connected', 'connecting'].includes(c.status)) && !(await message('탭 닫기', `${records.length}개 탭을 닫습니다. 연결된 탭은 연결을 끊고, 연결 시도는 취소합니다.\n${records.map(c => c.name).join('\n')}`, { confirm: true,action:'탭 닫기' }))) return;
   for (const c of records) await closeTerminal(c.id, { confirm: false });
 }
 function applyLogLoss(c, loss) {

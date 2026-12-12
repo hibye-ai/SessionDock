@@ -154,3 +154,28 @@ test('saved commands show and send only their confirmed targets', async()=>{
     await p.close();
   } finally { await browser.close(); fs.rmSync(root,{recursive:true,force:true}); }
 });
+
+test('saved command confirmation is cancelled when a target begins authentication', async()=>{
+  fs.mkdirSync(root,{recursive:true});
+  browser=await chromium.launch({headless:true});
+  try {
+    const p=await launch(); await connect(p,0); await connect(p,1); await view(p,'nav-snippets');
+    const card=id=>p.locator('.snippet-card[data-snippet-id="'+id+'"]');
+    await p.locator('.terminal-tab[data-connection-id="connection-1"]').click({modifiers:['Control']});
+    for (const [scope,id] of [['active','connection-2'],['selected','connection-1'],['all','connection-1']]) {
+      assert.equal(await card(scope).getAttribute('aria-disabled'),'false');
+      await card(scope).click(); await p.locator('#message-dialog[open]').waitFor();
+      await p.evaluate(id=>qa.emit({type:'data',id,data:btoa('Password:')}),id);
+      await p.waitForFunction(()=>!document.querySelector('#message-dialog').open);
+      assert.equal((await calls(p,'input')).length,0);
+      assert.equal(await card('all').getAttribute('aria-disabled'),'true');
+      assert.match(await card('all').getAttribute('aria-label'),/민감 입력 또는 인증 중/);
+      assert.equal(await card('selected').getAttribute('aria-disabled'),'true');
+      assert.equal(await card('active').getAttribute('aria-disabled'),'false');
+      await p.evaluate(id=>qa.emit({type:'data',id,data:btoa('\r\nrouter#')}),id);
+      await p.waitForFunction(()=>document.querySelector('.snippet-card[data-snippet-id="all"]').getAttribute('aria-disabled')==='false');
+      assert.equal(await card('selected').getAttribute('aria-disabled'),'false');
+    }
+    await p.close();
+  } finally { await browser.close(); fs.rmSync(root,{recursive:true,force:true}); }
+});

@@ -501,11 +501,11 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "c8841998151fe6d24477344ed152a942044dceebcf53bf31485ad3a1397fe4a3"
+      "sha256": "ad343986d806cd9a27f0106e6077decc55e1d1587839b6ec5cba650e48c07013"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
-      "sha256": "3d83a40dcf746ab5ffaddab850e23d79c971a9b1c0d42031a016a9185484edba"
+      "sha256": "854074e560c67710fad1514b7b55a3d649a5586ac2650f11f3daaecaa37a06ce"
     },
     {
       "path": "src/renderer/batch-ui.js",
@@ -513,7 +513,7 @@
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "2624e2df07dc1fc620c7cedd381e1b1432696c112dfcf6ffeef1999d276632f0"
+      "sha256": "9f785a90249ee5079c93e749bc08afab84f57979fe277f240e2c1883ff8f2b9d"
     },
     {
       "path": "src/renderer/command-privacy.cjs",
@@ -652,7 +652,7 @@
     },
     {
       "path": "tests/batch-export-feedback.test.cjs",
-      "sha256": "baff3ac8f0ae7b20a7f767c59925fdf61e6d0745fc62c3e08ed0b9d17eac813f"
+      "sha256": "50c29559d4d87aa683cf6198a12cadaf12d5567a50de335da3b45fa19a315b64"
     },
     {
       "path": "tests/batch-timing.test.cjs",

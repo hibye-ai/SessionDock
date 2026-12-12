@@ -73,7 +73,7 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
       },
       batchSummary:async()=>job,
       cancelBatch:async()=>{record('cancelBatch');job={...job,active:false,cancelled:true,counts:{cancelled:2}};emit({type:'batch',summary:job});return job;},
-      batchRows:async filter=>{record('batchRows',filter);if(qa.delayRows)return new Promise(resolve=>qa.pendingRows.push(resolve));let items=filter.status?rows.filter(r=>r.status===filter.status):rows;if(filter.query&&!/192|검증|확인|show/.test(filter.query))items=[];return {rows:items,total:items.length};},
+      batchRows:async filter=>{record('batchRows',filter);if(qa.delayRows)return new Promise(resolve=>qa.pendingRows.push(resolve));let items=filter.status?rows.filter(r=>r.status===filter.status):rows;if(filter.query==='192.0.2.11')items=items.filter(r=>r.host===filter.query);else if(filter.query&&!/192|검증|확인|show/.test(filter.query))items=[];return {rows:items,total:items.length};},
       batchDetail:async({rowId,offset})=>{
         if(qa.failDetail)throw Error('현재 상세 요청 실패');if(qa.delayDetail)return new Promise((resolve,reject)=>{qa.rejectDetail=reject});
         const target=rows.find(r=>r.id===rowId)||{id:rowId,host:'192.0.2.50',port:2200,group:'새 그룹',statusText:'완료'},output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(3000):'';
@@ -136,10 +136,32 @@ test('batch results stay reachable and display failure details in small windows'
       await p.locator('#batch-search').fill('');await p.locator('#batch-result-table-wrap').focus();await p.keyboard.press('ArrowUp');
       await p.locator('#batch-device-error').getByText(failureMessage).waitFor();
     }
-    for(const [mode,format,expected] of [['openfail','xlsx','파일은 저장했지만 열지 못했습니다'],['reject','txt','결과를 저장하지 못했습니다'],['excel-limit','xlsx','장비를 나눠 저장하거나 TXT로 저장'],['cancel','xlsx','결과 저장을 취소했습니다'],['success','txt','저장하고 열었습니다']]){
+    for(const [mode,format,expected] of [['openfail','xlsx','파일은 저장했지만 열지 못했습니다'],['reject','txt','결과를 저장하지 못했습니다'],['excel-limit','xlsx','Excel의 행 제한을 초과했습니다. TXT로 저장해 주세요.'],['cancel','xlsx','결과 저장을 취소했습니다'],['success','txt','저장하고 열었습니다']]){
       await p.evaluate(mode=>{qa.exportMode=mode},mode);await p.locator('#batch-export-'+format).click();await p.waitForFunction(text=>document.querySelector('#batch-export-feedback').textContent.includes(text),expected);
       assert.equal(await p.getByText('RAW_PATH').count(),0);
     }
+    for(const [width,height] of [[1280,720],[512,360]]) {
+      await p.setViewportSize({width,height});
+      await p.locator('#batch-search').fill('192.0.2.11');
+      await p.locator('#batch-status').selectOption('success');
+      await p.waitForFunction(()=>document.querySelectorAll('#batch-rows tr').length===1&&document.querySelector('#batch-rows').textContent.includes('192.0.2.11'));
+      const filter=p.locator('#batch-export-filter');
+      await filter.scrollIntoViewIfNeeded();
+      const checkbox=await filter.boundingBox(),label=await filter.locator('..').boundingBox();
+      assert.ok(checkbox.width>=10&&label.width>checkbox.width,'export filter is visible');
+      await filter.check();assert.equal(await filter.isChecked(),true);
+      await filter.focus();await p.keyboard.press('Space');assert.equal(await filter.isChecked(),false);
+      await p.keyboard.press('Space');assert.equal(await filter.isChecked(),true);
+      assert.equal(await filter.evaluate(e=>e===document.activeElement),true);
+      await p.locator('#batch-export-txt').click();
+      await p.waitForFunction(()=>window.qa.history.filter(x=>x[0]==='exportBatch').at(-1)?.[1]?.query==='192.0.2.11');
+      const filteredExport=await p.evaluate(()=>window.qa.history.filter(x=>x[0]==='exportBatch').at(-1)[1]);
+      assert.equal(filteredExport.format,'txt');assert.equal(filteredExport.status,'success');
+      assert.match(await p.locator('#batch-rows').innerText(),/192\.0\.2\.11/);
+      assert.doesNotMatch(await p.locator('#batch-rows').innerText(),/192\.0\.2\.10/);
+      await p.locator('#batch-search').fill('');await p.locator('#batch-status').selectOption('');await filter.uncheck();
+    }
+    await p.setViewportSize({width:1280,height:720});
     await p.locator('#batch-config-tab').click();await p.locator('#batch-results-tab').click();
     assert.match(await p.locator('#batch-export-feedback').innerText(),/저장하고 열었습니다/);
     await p.locator('#batch-status').selectOption('success');assert.match(await p.locator('#batch-export-feedback').innerText(),/저장하고 열었습니다/);
