@@ -121,3 +121,34 @@ test('compact sidebar keeps the focused session and its details reachable',async
     await p.close();
   }finally{await browser.close();fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test('CSV preview respects mode controls and invalidates changed or cancelled options',async()=>{
+  browser=await chromium.launch({headless:true});
+  try{
+    const p=await launch({width:512,height:360});
+    await p.locator('#open-settings').click();await p.locator('[data-settings-page=sessions]').click();
+    const count=p.locator('#csv-folder-count'),header=p.locator('#csv-header'),id=p.locator('#csv-has-id');
+    assert.equal(await header.isDisabled(),true);assert.equal(await id.isDisabled(),true);
+    await count.selectOption('1');assert.equal(await header.isEnabled(),true);assert.equal(await id.isEnabled(),true);
+    await header.uncheck();await id.check();await count.selectOption('auto');
+    assert.equal(await header.isDisabled(),true);assert.equal(await id.isDisabled(),true);
+    await count.selectOption('1');assert.equal(await header.isChecked(),false);assert.equal(await id.isChecked(),true);
+    await header.check();await id.uncheck();
+    await p.evaluate(()=>{window.qa.csvCalls=[];window.sessionDock.previewCsv=async options=>{window.qa.csvCalls.push(['preview',options]);return {token:'preview-token',mapping:'수동: 폴더 1열',sessions:[{folder:'rack',name:'Alpha',host:'192.0.2.10',protocol:'ssh',port:22}]};};window.sessionDock.applyCsv=async options=>{window.qa.csvCalls.push(['apply',options]);return {added:1};};});
+    const start=p.locator('#import-csv');await start.click();await p.locator('#csv-preview:not(.hidden)').waitFor();
+    assert.match(await p.locator('#csv-preview-rows').innerText(),/Alpha/);
+    await count.selectOption('0');assert.equal(await p.locator('#csv-preview').isHidden(),true);
+    assert.match(await p.locator('#csv-result').innerText(),/설정이 변경/);
+    assert.deepEqual(await p.evaluate(()=>qa.csvCalls.filter(c=>c[0]==='apply')),[]);
+    await count.selectOption('1');await start.click();await p.locator('#csv-cancel').click();
+    assert.equal(await p.locator('#csv-preview').isHidden(),true);
+    assert.deepEqual(await p.evaluate(()=>qa.csvCalls.filter(c=>c[0]==='apply').map(c=>c[1].confirm)),[false]);
+    await p.evaluate(()=>{window.sessionDock.previewCsv=options=>new Promise(resolve=>{qa.resolveCsv=()=>resolve({token:'late-token',mapping:'수동',sessions:[{folder:'rack',name:'Alpha',host:'192.0.2.10',protocol:'ssh',port:22}]});});});
+    await start.click();await p.waitForFunction(()=>typeof qa.resolveCsv==='function');await count.selectOption('0');await p.evaluate(()=>qa.resolveCsv());
+    await p.waitForFunction(()=>document.querySelector('#csv-result').textContent.includes('설정이 변경'));
+    assert.equal(await p.locator('#csv-preview').isHidden(),true);
+    assert.deepEqual(await p.evaluate(()=>qa.csvCalls.filter(c=>c[0]==='apply').map(c=>c[1])),[{token:'preview-token',confirm:false},{token:'late-token',confirm:false}]);
+    await start.scrollIntoViewIfNeeded();await start.focus();assert.equal(await p.evaluate(()=>document.activeElement.id),'import-csv');
+    await p.locator('#settings-cancel').click();await p.close();
+  }finally{await browser.close();fs.rmSync(root,{recursive:true,force:true});}
+});

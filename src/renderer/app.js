@@ -1772,9 +1772,13 @@ async function exportSessions() {
   finally { setSessionDataBusy(false); }
 }
 function csvFeedback(text,state='info'){setFeedback($('csv-result'),text,state);}
-function csvError(error){const result=errorFeedback(error);console.error(result.diagnostic);csvFeedback(result.message,'error');}
+function csvError(error,options){const result=errorFeedback(error,options);console.error(result.diagnostic);csvFeedback(result.message,'error');}
 let csvPlan = null;
 function clearCsvPreview(){csvPlan=null;$('csv-preview').classList.add('hidden');$('csv-preview-rows').replaceChildren();}
+function csvOptions(){const value=$('csv-folder-count').value;return {folderCount:value==='auto'?'auto':Number(value),header:$('csv-header').checked,hasId:$('csv-has-id').checked};}
+function syncCsvManualOptions(){const automatic=$('csv-folder-count').value==='auto';$('csv-header').disabled=automatic;$('csv-has-id').disabled=automatic;}
+$('csv-folder-count').addEventListener('change',syncCsvManualOptions);syncCsvManualOptions();
+for(const id of ['csv-folder-count','csv-header','csv-has-id'])$(id).addEventListener('change',()=>{if(csvPlan){clearCsvPreview();csvFeedback('설정이 변경되었습니다. CSV를 다시 선택해 미리보세요.');}});
 listen('save-sample-csv',async()=>{
   if(sessionDataBusy)return;setSessionDataBusy(true);
   try{if(await api.saveSampleCsv())csvFeedback('예시 CSV를 저장했습니다.','success');else csvFeedback('저장을 취소했습니다.');}
@@ -1783,14 +1787,15 @@ listen('save-sample-csv',async()=>{
 });
 listen('import-csv',async()=>{
   if(sessionDataBusy)return;setSessionDataBusy(true);clearCsvPreview();
+  const options=csvOptions();
   try{
-    const value=$('csv-folder-count').value;
-    const plan=await api.previewCsv({folderCount:value==='auto'?'auto':Number(value),header:$('csv-header').checked,hasId:$('csv-has-id').checked});
+    const plan=await api.previewCsv(options);
     if(!plan){csvFeedback('가져오기를 취소했습니다.');return;}csvPlan=plan;
+    if(JSON.stringify(options)!==JSON.stringify(csvOptions())){clearCsvPreview();await api.applyCsv({token:plan.token,confirm:false});csvFeedback('설정이 변경되었습니다. CSV를 다시 선택해 미리보세요.');return;}
     $('csv-preview-summary').textContent=`${plan.mapping} · ${plan.sessions.length}개 추가 예정(최대 100개 표시, 기존 세션 유지·새로 추가)`;
     for(const s of plan.sessions.slice(0,100)){const tr=document.createElement('tr');for(const key of ['folder','name','host','protocol','port']){const td=document.createElement('td');td.textContent=String(s[key]);tr.append(td);}$('csv-preview-rows').append(tr);}
     $('csv-preview').classList.remove('hidden');csvFeedback('미리보기를 확인한 뒤 추가하세요.');
-  }catch(e){csvError(e);}
+  }catch(e){csvError(e,options);if(JSON.stringify(options)!==JSON.stringify(csvOptions()))csvFeedback('설정이 변경되었습니다. CSV를 다시 선택해 미리보세요.');}
   finally{setSessionDataBusy(false);}
 });
 listen('csv-cancel',async()=>{if(!csvPlan||sessionDataBusy)return;setSessionDataBusy(true);const token=csvPlan.token;clearCsvPreview();try{await api.applyCsv({token,confirm:false});csvFeedback('가져오기를 취소했습니다.');}catch(e){csvError(e);}finally{setSessionDataBusy(false);}});
