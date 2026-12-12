@@ -17,4 +17,8 @@ test('known updater errors are translated only after the IPC prefix is removed',
   assert.equal(updateErrorText('EACCES: secret (백업 및 저널: C:\\backup\\keep)'), '업데이트 파일에 접근할 수 없습니다. 경로와 권한을 확인해 주세요. 복구를 완료했습니다. 백업 및 저널: C:\\backup\\keep');
   assert.equal(updateErrorText('업데이트 서버 응답에 실패했습니다. (HTTP 503)'), '업데이트 서버 응답에 실패했습니다. (HTTP 503)');
   assert.equal(updateErrorText('업데이트에 필요한 디스크 공간이 부족합니다.'), '업데이트에 필요한 디스크 공간이 부족합니다.');
+  const pending='미완료 업데이트가 있습니다. 앱을 종료한 뒤 update_helper.py recover로 명시 복구해 주세요. 기록: C:\\backup\\pending.json';
+  assert.equal(updateErrorText(pending),pending);
+  assert.equal(updateErrorText('준비된 파일이 변경되었습니다: resources/app.asar'), '준비된 파일이 변경되었습니다: resources/app.asar');
+  assert.equal(updateErrorText('준비된 파일이 변경되었습니다: secret\nother'),fallback);
 });

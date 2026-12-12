@@ -18,6 +18,10 @@ class UpdateDisplayTests(unittest.TestCase):
         self.assertNotIn('secret', wrapped)
         started = show('앱은 시작했지만 결과 기록에 실패했습니다: secret\n백업: C:\\backup\\keep')
         self.assertEqual(started, '앱은 시작했지만 결과 기록에 실패했습니다.\n백업: C:\\backup\\keep')
+        pending = r'미완료 업데이트가 있습니다. 앱을 종료한 뒤 update_helper.py recover로 명시 복구해 주세요. 기록: C:\backup\pending.json'
+        self.assertEqual(show(pending), pending)
+        self.assertEqual(show('준비된 파일이 변경되었습니다: resources/app.asar'), '준비된 파일이 변경되었습니다: resources/app.asar')
+        self.assertEqual(show('준비된 파일이 변경되었습니다: secret\nother'), fallback)
 
     def test_native_progress_entry_masks_external_error(self):
         display = helper.NativeProgress.__new__(helper.NativeProgress)

@@ -29,7 +29,7 @@
     },
     {
       "path": "assets/automation/update_helper.py",
-      "sha256": "6ee5020318199047b254d79699cab64be76cd95786903ff39e7523d6db88af80"
+      "sha256": "805b3cd88015f7ad1c0d3df329d2923e1ec6a6369182dbf6bb8f9953df1f6b63"
     },
     {
       "path": "assets/icon.ico",
@@ -330,7 +330,7 @@
     },
     {
       "path": "src/lib/native-error-feedback.cjs",
-      "sha256": "12ac6cbe5e5261f895d69c2aa96d5a0011c9f9e66c0a8e91ec4a2441deb9b467"
+      "sha256": "fcb925c74d9e907bb58f8914bcb8e96fc69d492b87d7a17846a293c7f1ba4ae8"
     },
     {
       "path": "src/lib/port-probe.cjs",
@@ -644,7 +644,7 @@
     },
     {
       "path": "src/renderer/update-error-feedback.cjs",
-      "sha256": "f78098d7ad7a385d792fdeee5d0835b4d4af5ca4ed6488b66f1e1cb2ef726f44"
+      "sha256": "6d531f5e35b18cc3af395085cde989407a328ffaaee8aa3e986b48c4b4505a5c"
     },
     {
       "path": "src/renderer/windterm-shortcuts.cjs",
@@ -683,7 +683,7 @@
     },
     {
       "path": "tests/native-error-feedback.test.cjs",
-      "sha256": "82c9cd12b9927b62743f2f4a97fe669769eff6b4e3e725ce52d2240e50136a92"
+      "sha256": "9d7437da2f096b8df97d3a7323da5032aded45edc26bc27f799385745b7b02a3"
     },
     {
       "path": "tests/release-config.test.cjs",
@@ -711,7 +711,7 @@
     },
     {
       "path": "tests/update-error-feedback.test.cjs",
-      "sha256": "b28f29c66e9850848cde1d55286ff08b46d7bf975dde9f856ede121ee3cf8be7"
+      "sha256": "129bb6419a61a23e42a4c5b44a9954a9ce9c516c646d0e5f962faac239fe4d35"
     },
     {
       "path": "tests/update-internet.test.cjs",
@@ -723,7 +723,7 @@
     },
     {
       "path": "tests/update_display_helper.py",
-      "sha256": "b814e8646c3b6acf6cfe9992acbecce496d554097e619833942a97678e25076a"
+      "sha256": "4681afeb607f7069b345db6ffa235103866ef57f8e0a0d8dbc6a6c53777860ee"
     },
     {
       "path": "tests/updater_helper.py",

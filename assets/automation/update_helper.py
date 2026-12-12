@@ -1331,7 +1331,10 @@ def native_update_error_text(value):
     if message in _NATIVE_ENGLISH_ERRORS: return _NATIVE_ENGLISH_ERRORS[message]
     if message in _NATIVE_KNOWN_ERRORS: return message
     if re.fullmatch(r'(?:사전 검사|대상 확인|파일 교체): [^\r\n\x00-\x1f]{1,512} \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)', message): return message + ' 파일 권한을 확인하거나 사용 중인 앱을 닫고 다시 시도하세요.'
+    if re.fullmatch(r'(?:업데이트 대상 파일|준비된 파일|설치 복사본|업데이트 백업)이 변경되었습니다: [^\r\n\x00-\x1f]{1,512}', message): return message
     path = r'((?:[A-Za-z]:[\\/]|\\\\)[^\r\n\x00-\x1f]{1,2048})'
+    pending = re.fullmatch(r'미완료 업데이트가 있습니다\. 앱을 종료한 뒤 update_helper\.py recover로 명시 복구해 주세요\. 기록: ' + path, message)
+    if pending: return message
     recovery = re.fullmatch(r'(복구 실패: 백업 보존 |재시작 복구 실패: 백업 보존 |재시작 실패, 복구 완료\. 백업 및 저널: |앱이 다시 시작 직후 종료되었습니다\. 백업 및 저널: |앱 실행 중 시작 확인 시간이 초과되었습니다\. 백업 및 저널: )' + path, message)
     if recovery: return recovery.group(1) + recovery.group(2)
     written = re.fullmatch(r'(앱은 시작했지만 결과 기록에 실패했습니다|정리 오류 기록 실패): [\s\S]{0,2048}\n백업: ' + path, message)
