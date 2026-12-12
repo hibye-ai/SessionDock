@@ -75,7 +75,8 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
       cancelBatch:async()=>{record('cancelBatch');job={...job,active:false,cancelled:true,counts:{cancelled:2}};emit({type:'batch',summary:job});return job;},
       batchRows:async filter=>{record('batchRows',filter);if(qa.delayRows)return new Promise(resolve=>qa.pendingRows.push(resolve));let items=filter.status?rows.filter(r=>r.status===filter.status):rows;if(filter.query&&!/192|검증|확인|show/.test(filter.query))items=[];return {rows:items,total:items.length};},
       batchDetail:async({rowId,offset})=>{
-        const target=rows.find(r=>r.id===rowId)||{id:rowId,host:'192.0.2.50',port:2200,group:'새 그룹',statusText:'완료'},output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(50):'';
+        if(qa.failDetail)throw Error('현재 상세 요청 실패');if(qa.delayDetail)return new Promise((resolve,reject)=>{qa.rejectDetail=reject});
+        const target=rows.find(r=>r.id===rowId)||{id:rowId,host:'192.0.2.50',port:2200,group:'새 그룹',statusText:'완료'},output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(3000):'';
         return {...target,...(rowId===11?{message:'출력 안정화 조건으로 완료했습니다.',transport:{authType:'password',enterKey:'cr'}}:{}),output:output.slice(offset,offset+65536),offset,requestedOffset:offset,totalChars:output.length,commands:rowId===11?[{index:1,command:'show version',outputOffset:8},{index:2,command:'show interfaces',outputOffset:30}]:[]};
       },
       exportBatch:async opts=>{record('exportBatch',opts);if(qa.exportMode==='deferred')return new Promise((resolve,reject)=>{qa.resolveExport=resolve;qa.rejectExport=reject});if(qa.exportMode==='reject')throw Error('RAW_PATH');if(qa.exportMode==='cancel')return null;return {devices:2,opened:qa.exportMode==='success',openError:'RAW_PATH',path:'/tmp/검증용결과.xlsx'};},
@@ -156,6 +157,16 @@ test('batch results stay reachable and display failure details in small windows'
     await p.waitForFunction(()=>qa.pendingRows.length===1);assert.equal(await p.locator('#batch-rows tr').count(),0);
     await p.evaluate(()=>{qa.delayRows=false;qa.pendingRows.shift()({rows:[{id:50,host:'192.0.2.50',port:2200,group:'new',status:'success',statusText:'완료',commandIndex:1,commandCount:1}],total:1})});
     await p.getByText('192.0.2.50:2200',{exact:true}).waitFor();assert.equal(await p.locator('#batch-rows').getByText('192.0.2.10:22').count(),0);
+    await p.locator('#batch-dialog').evaluate(e=>e.close());
+    await p.setViewportSize({width:853,height:480});await p.evaluate(()=>qa.setFinished());await openBatch(p);
+    await p.locator('#batch-rows tr').first().waitFor();await p.waitForFunction(()=>document.querySelector('#batch-device-error').textContent.includes('초과'));
+    await p.locator('#batch-result-table-wrap').focus();await p.keyboard.press('ArrowDown');await p.waitForFunction(()=>document.querySelector('#batch-output-last').disabled===false);
+    await p.evaluate(()=>{qa.delayDetail=true});await p.locator('#batch-output-last').click();await p.waitForFunction(()=>typeof qa.rejectDetail==='function');
+    await p.evaluate(()=>{qa.delayDetail=false;qa.newJob()});await p.waitForFunction(()=>document.querySelector('#batch-output').textContent.includes('장비 확인 결과')||document.querySelector('#batch-device-error').textContent.includes('초과'));
+    const beforeReject=await p.evaluate(()=>({title:document.querySelector('#batch-device-title').textContent,copy:document.querySelector('#batch-copy').disabled,export:document.querySelector('#batch-export-xlsx').disabled}));
+    await p.evaluate(()=>qa.rejectDetail(Error('오래된 상세 요청 실패')));await p.waitForTimeout(100);
+    assert.equal(await p.locator('#batch-error').innerText(),'');assert.deepEqual(await p.evaluate(()=>({title:document.querySelector('#batch-device-title').textContent,copy:document.querySelector('#batch-copy').disabled,export:document.querySelector('#batch-export-xlsx').disabled})),beforeReject);
+    await p.evaluate(()=>{qa.failDetail=true});await p.locator('#batch-result-table-wrap').focus();await p.keyboard.press('ArrowDown');await p.waitForFunction(()=>document.querySelector('#batch-error').textContent.includes('현재 상세 요청 실패'));
     await p.locator('#batch-dialog').evaluate(e=>e.close());
     await p.setViewportSize({width:1024,height:576});await openPublish(p);await p.keyboard.press('Escape');
     await p.setViewportSize({width:426,height:240});await openPublish(p);

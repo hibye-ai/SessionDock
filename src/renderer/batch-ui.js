@@ -174,6 +174,7 @@ export function installBatchUI({api,toast,showError}){
     const ceiling=detail&&detail.id===id?Number(detail.totalChars)||0:0;
     if(ceiling>0&&detailOffset>=ceiling)detailOffset=Math.max(0,(Math.ceil(ceiling/DETAIL_PAGE)-1)*DETAIL_PAGE);
     const current=()=>id===rowId&&version===revision&&jobId===summary?.id&&request===detailRequest&&resultsVisible();
+    try {
     const oldPages=detail&&detail.id===id?detailPages:[],query=$('batch-search').value,caseSensitive=$('batch-case').checked;
     const get=offset=>api.batchDetail({jobId,rowId:id,offset,find:false,query,caseSensitive});let pages,result;
     if(mode==='refresh'&&oldPages.length&&oldPages.some(p=>p.requestedOffset===detailOffset)){
@@ -204,6 +205,7 @@ export function installBatchUI({api,toast,showError}){
     const total=reportedTotal,size=combined.length,from=total?Math.min(detail.offset,total-1)+1:0,to=Math.min(detail.offset+size,total),count=Math.ceil(total/DETAIL_PAGE),first=total?Math.floor(pages[0].requestedOffset/DETAIL_PAGE)+1:0,last=total?Math.floor(pages.at(-1).requestedOffset/DETAIL_PAGE)+1:0;$('batch-output-page').textContent=count?`${first===last?first:`${first}–${last}`} / ${count}쪽`:'출력 없음';$('batch-output-range').textContent=total?`${from}–${to} / ${total}자`:'';for(const id of ['first','prev'])$(`batch-output-${id}`).disabled=first<=1;for(const id of ['next','last'])$(`batch-output-${id}`).disabled=last>=count;
     const t=result.transport,a=t?.negotiated,times=result.timings||{},parts=[];if(t){if(t.compatibilityFallback)parts.push('구형 호환 자동 적용');parts.push(t.terminalType,t.encoding==='auto'?null:t.encoding,t.enterKey.toUpperCase());if(result.protocol==='ssh'){parts.push(`인증 ${{password:'비밀번호',key:'개인키',publickey:'개인키',agent:'SSH 에이전트'}[t.authType]||t.authType}${t.authenticationKey?' ('+t.authenticationKey+')':''}`);if(a)parts.push(`서버 키 ${a.srvHostKey}`,a.kex,a.cs?.cipher);}}if(times.connectMs!==undefined)parts.push(`접속 ${times.connectMs}ms`);if(times.loginMs!==undefined)parts.push(`초기 프롬프트 ${times.loginMs}ms`);if(summary?.active)parts.push(result.phase||'');$('batch-device-meta').textContent=parts.filter(Boolean).join(' · ');
     const jump=$('batch-command-jump'),value=jump.value,commands=Array.isArray(result.commands)?result.commands:[];jump.replaceChildren(new Option('명령별 이동',''));jump.disabled=!commands.length;for(const item of commands)jump.append(new Option(`${item.index}. ${item.command}`,String(item.index)));jump.value=commands.some(item=>String(item.index)===value)?value:'';return true;
+    } catch(error) { if(!current())return; throw error; }
   }
   // The whole row is the hit target; the host button stays for semantics only.
   // Row ids are derived, not stored: a DOM id must be stable across refreshes so
