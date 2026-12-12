@@ -191,9 +191,12 @@ test('SFTP targeting and responsive controls, workspace, split and log regressio
     await splitPage.evaluate(()=>{qa.logMode='failure'});await tools(splitPage,'open-logs');
     await splitPage.getByText('로그 폴더를 열지 못했습니다. 폴더와 연결 상태를 확인해 주세요.').waitFor();
     assert.equal(await splitPage.getByText('RAW_SECRET_PATH').count(),0);
-    await splitPage.evaluate(()=>{qa.logMode='reject'});await splitPage.locator('#open-settings').click();
+    await splitPage.evaluate(()=>{qa.logMode='reject'});await splitPage.setViewportSize({width:640,height:360});await splitPage.locator('#open-settings').click();
     await splitPage.locator('#settings-form [name=quickUsername]').fill('unsaved-fixture');await splitPage.locator('[data-settings-page="logging"]').click();await splitPage.locator('#settings-open-logs').click();
     await splitPage.locator('#settings-open-logs-error').getByText('로그 폴더를 열지 못했습니다. 폴더와 연결 상태를 확인해 주세요.').waitFor();
+    assert.equal(await splitPage.locator('#settings-open-logs').evaluate(e=>e===document.activeElement),true);
+    assert.equal(await splitPage.locator('#settings-open-logs-error').evaluate(e=>{const a=e.getBoundingClientRect(),b=e.closest('.session-options-body').getBoundingClientRect();return a.top>=b.top&&a.bottom<=b.bottom}),true);
+    assert.equal(await splitPage.evaluate(()=>[document.documentElement.scrollTop,document.body.scrollTop,document.querySelector('#settings-dialog').scrollTop].every(n=>n===0)),true);
     assert.equal(await splitPage.getByText('RAW_SECRET_PATH').count(),0);
     await splitPage.evaluate(()=>{qa.logMode='success'});await splitPage.locator('#settings-open-logs').click();
     assert.equal((await calls(splitPage,'showLogs')).length,3);
