@@ -76,7 +76,7 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
       batchRows:async filter=>{record('batchRows',filter);let items=filter.status?rows.filter(r=>r.status===filter.status):rows;if(filter.query&&!/192|검증|확인|show/.test(filter.query))items=[];return {rows:items,total:items.length};},
       batchDetail:async({rowId,offset})=>{
         const target=rows.find(r=>r.id===rowId),output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(50):'';
-        return {...target,output:output.slice(offset,offset+65536),offset,requestedOffset:offset,totalChars:output.length,commands:rowId===11?[{index:1,command:'show version',outputOffset:8},{index:2,command:'show interfaces',outputOffset:30}]:[]};
+        return {...target,...(rowId===11?{message:'출력 안정화 조건으로 완료했습니다.',transport:{authType:'password',enterKey:'cr'}}:{}),output:output.slice(offset,offset+65536),offset,requestedOffset:offset,totalChars:output.length,commands:rowId===11?[{index:1,command:'show version',outputOffset:8},{index:2,command:'show interfaces',outputOffset:30}]:[]};
       },
       exportBatch:async opts=>{record('exportBatch',opts);if(qa.exportMode==='reject')throw Error('RAW_PATH');if(qa.exportMode==='cancel')return null;return {devices:2,opened:qa.exportMode==='success',openError:'RAW_PATH',path:'/tmp/검증용결과.xlsx'};},
       writeClipboard:async value=>record('writeClipboard',value.length),
@@ -126,6 +126,7 @@ test('batch results stay reachable and display failure details in small windows'
       await p.locator('#batch-result-table-wrap').focus();await p.keyboard.press('ArrowDown');
       await p.waitForFunction(()=>document.querySelector('#batch-output').textContent.includes('장비 확인 결과'));
       assert.equal(await p.locator('#batch-device-error').evaluate(e=>e.classList.contains('error')),false);
+      assert.match(await p.locator('#batch-device-error').innerText(),/일정 시간 새 출력이 없어/);assert.match(await p.locator('#batch-device-meta').innerText(),/인증 비밀번호/);
       await p.locator('#batch-output').scrollIntoViewIfNeeded();
       const output=await p.locator('#batch-output').boundingBox();assert.ok(output.height>=100);
       await p.locator('#batch-output').focus();assert.equal(await p.locator('#batch-output').evaluate(e=>e===document.activeElement),true);

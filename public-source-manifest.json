@@ -497,7 +497,7 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "f750f3c167ce766226c9ebb80fc37b6e9dea706380e743b2cde3dd3bed8f5651"
+      "sha256": "3e55edee696786caa7c13b980986eab3011e0e451d728911e4c1b2ea58e5f8a2"
     },
     {
       "path": "src/renderer/batch.css",
