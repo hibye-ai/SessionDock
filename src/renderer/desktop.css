@@ -729,6 +729,7 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
 /* ---------- Responsive ---------- */
 /* Very short windows need a scrollable workspace and file controls. */
 @media (max-height: 400px) {
+  .session-properties { max-height: 70px; overflow-y: auto; }
   .command-shortcuts { display: none; }
   .command-sender { flex-wrap: nowrap; overflow-x: auto; gap: 2px; padding: 0 4px; }
   .command-sender .command-private-toggle { gap: 2px; padding: 0; }
@@ -820,4 +821,11 @@ body :is(.session-list :is(.folder-heading, .session-row), .session-categories b
 .folder-publish-modal .folder-publish-scroll { flex: 0 0 auto; min-height: 60px; }
 @media (max-height: 300px) {
   .folder-publish-modal .folder-publish-summary, .folder-publish-modal #folder-publish-error:not(:empty) { padding: 2px 12px; max-height: 2.8em; }
+}
+@media (max-height: 300px) {
+  .sidebar-header { height: 26px; min-height: 26px; }
+  .search-box { height: 24px; margin-bottom: 2px; }
+  .filter-tabs { height: 24px; }
+  .session-properties { max-height: 30px; }
+  .session-properties .dock-heading { height: 0; min-height: 0; overflow: hidden; }
 }

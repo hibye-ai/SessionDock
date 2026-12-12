@@ -395,10 +395,12 @@ function transparencyRestartPending(transparency, runtimeTransparent) {
   return (Number(transparency) > 0) !== runtimeTransparent;
 }
 function focusConnectionBar() { $('connection-address').focus(); $('connection-address').select(); }
+const compactAddressMedia=window.matchMedia('(max-width: 480px)');
+compactAddressMedia.addEventListener('change',()=>updateConnectionBar());
 function updateConnectionBar() {
   const choice=$('connection-protocol').value,telnet=choice==='telnet';
   $('connection-protocol').title=choice==='auto'?'자동: 포트/스킴 감지 · SSH 포트 닫힘 시 Telnet 자동 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
-  $('connection-address').placeholder=telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 검색 또는 주소 입력':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
+  $('connection-address').placeholder=compactAddressMedia.matches?'이름·주소 입력':telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 검색 또는 주소 입력':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
 }
 let addressMatches={items:[],total:0,exactIds:[]},addressMatchIndex=-1,addressConnecting=false;
 function hideAddressSuggestions(){ $('address-suggestions').classList.add('hidden');$('connection-address').setAttribute('aria-expanded','false');$('connection-address').removeAttribute('aria-activedescendant');addressMatchIndex=-1; }
@@ -2108,7 +2110,7 @@ new ResizeObserver(() => {
 new MutationObserver(persistLayout).observe(document.documentElement,{attributes:true,attributeFilter:['style']});
 $('session-list').addEventListener('scroll',scheduleTreeViewport,{passive:true});
 $('session-list').addEventListener('focusin',event=>{const key=event.target.closest('[data-tree-key]')?.dataset.treeKey;if(key&&key!==state.treeFocusKey){state.treeFocusKey=key;syncTreeTabStops();}});
-new ResizeObserver(scheduleTreeViewport).observe($('session-list'));
+let treeResizeFrame=0;new ResizeObserver(()=>{scheduleTreeViewport();if(treeResizeFrame)return;treeResizeFrame=requestAnimationFrame(()=>{treeResizeFrame=0;const list=$('session-list'),focused=document.activeElement?.closest('[data-tree-key]');if(focused&&list.contains(focused))focusTreeItem(focused.dataset.treeKey);});}).observe($('session-list'));
 $('tabs').addEventListener('wheel', event => { if (!event.ctrlKey && $('tabs').scrollWidth > $('tabs').clientWidth) { event.preventDefault(); $('tabs').scrollLeft += event.deltaY || event.deltaX; } }, { passive: false });
 listen('tab-scroll-left', () => $('tabs').scrollBy({ left: -240, behavior: 'smooth' })); listen('tab-scroll-right', () => $('tabs').scrollBy({ left: 240, behavior: 'smooth' }));
 listen('tab-list', event => showContextMenu(event, [...state.connections.values()].map(c => [`${c.status === 'connected' ? '●' : '○'} ${c.name}`, () => activateTerminal(c.id)])));
