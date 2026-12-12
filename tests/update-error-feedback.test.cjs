@@ -21,4 +21,7 @@ test('known updater errors are translated only after the IPC prefix is removed',
   assert.equal(updateErrorText(pending),pending);
   assert.equal(updateErrorText('준비된 파일이 변경되었습니다: resources/app.asar'), '준비된 파일이 변경되었습니다: resources/app.asar');
   assert.equal(updateErrorText('준비된 파일이 변경되었습니다: secret\nother'),fallback);
+  assert.equal(updateErrorText('준비된 파일이 변경되었습니다: C:\\private\\token'),fallback);
+  assert.equal(updateErrorText('사전 검사: C:\\private\\token (읽기 전용, WinError 5)'),fallback);
+  assert.match(updateErrorText('사전 검사: resources/app.asar (읽기 전용, WinError 5)'),/파일 권한/);
 });

@@ -1330,8 +1330,12 @@ def native_update_error_text(value):
     message = str(value or '')
     if message in _NATIVE_ENGLISH_ERRORS: return _NATIVE_ENGLISH_ERRORS[message]
     if message in _NATIVE_KNOWN_ERRORS: return message
-    if re.fullmatch(r'(?:사전 검사|대상 확인|파일 교체): [^\r\n\x00-\x1f]{1,512} \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)', message): return message + ' 파일 권한을 확인하거나 사용 중인 앱을 닫고 다시 시도하세요.'
-    if re.fullmatch(r'(?:업데이트 대상 파일|준비된 파일|설치 복사본|업데이트 백업)이 변경되었습니다: [^\r\n\x00-\x1f]{1,512}', message): return message
+    def relative_name(name):
+        return bool(name) and len(name) <= 512 and not re.search(r'[\\:\x00-\x1f\x7f]', name) and all(part and part not in ('.', '..') for part in name.split('/'))
+    lock = re.fullmatch(r'(?:사전 검사|대상 확인|파일 교체): ([^\r\n\x00-\x1f]{1,512}) \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)', message)
+    if lock and relative_name(lock.group(1)): return message + ' 파일 권한을 확인하거나 사용 중인 앱을 닫고 다시 시도하세요.'
+    changed = re.fullmatch(r'(?:업데이트 대상 파일|준비된 파일|설치 복사본|업데이트 백업)이 변경되었습니다: ([^\r\n\x00-\x1f]{1,512})', message)
+    if changed and relative_name(changed.group(1)): return message
     path = r'((?:[A-Za-z]:[\\/]|\\\\)[^\r\n\x00-\x1f]{1,2048})'
     pending = re.fullmatch(r'미완료 업데이트가 있습니다\. 앱을 종료한 뒤 update_helper\.py recover로 명시 복구해 주세요\. 기록: ' + path, message)
     if pending: return message

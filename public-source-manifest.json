@@ -29,7 +29,7 @@
     },
     {
       "path": "assets/automation/update_helper.py",
-      "sha256": "805b3cd88015f7ad1c0d3df329d2923e1ec6a6369182dbf6bb8f9953df1f6b63"
+      "sha256": "2f642e266634409368122f116587df2d0e4b180cc7b45624e8f7cb0972bdcbdf"
     },
     {
       "path": "assets/icon.ico",
@@ -644,7 +644,7 @@
     },
     {
       "path": "src/renderer/update-error-feedback.cjs",
-      "sha256": "6d531f5e35b18cc3af395085cde989407a328ffaaee8aa3e986b48c4b4505a5c"
+      "sha256": "96b9453f03454718647f4fb1f544cc812e4e5760ad5736a1a8c6ad61ad6d7030"
     },
     {
       "path": "src/renderer/windterm-shortcuts.cjs",
@@ -711,7 +711,7 @@
     },
     {
       "path": "tests/update-error-feedback.test.cjs",
-      "sha256": "129bb6419a61a23e42a4c5b44a9954a9ce9c516c646d0e5f962faac239fe4d35"
+      "sha256": "d6210a6ea3083b1f9bad77e679a59754fe66a6399532b6d1f49fa9ce8890599d"
     },
     {
       "path": "tests/update-internet.test.cjs",
@@ -723,7 +723,7 @@
     },
     {
       "path": "tests/update_display_helper.py",
-      "sha256": "4681afeb607f7069b345db6ffa235103866ef57f8e0a0d8dbc6a6c53777860ee"
+      "sha256": "7dd6048233cdd5f9d2d975c416142a4ad9d889b497b55fbb8b94e05c6bb2bc65"
     },
     {
       "path": "tests/updater_helper.py",

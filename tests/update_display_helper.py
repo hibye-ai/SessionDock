@@ -22,6 +22,9 @@ class UpdateDisplayTests(unittest.TestCase):
         self.assertEqual(show(pending), pending)
         self.assertEqual(show('준비된 파일이 변경되었습니다: resources/app.asar'), '준비된 파일이 변경되었습니다: resources/app.asar')
         self.assertEqual(show('준비된 파일이 변경되었습니다: secret\nother'), fallback)
+        self.assertEqual(show(r'준비된 파일이 변경되었습니다: C:\private\token'), fallback)
+        self.assertEqual(show(r'사전 검사: C:\private\token (읽기 전용, WinError 5)'), fallback)
+        self.assertIn('파일 권한', show('사전 검사: resources/app.asar (읽기 전용, WinError 5)'))
 
     def test_native_progress_entry_masks_external_error(self):
         display = helper.NativeProgress.__new__(helper.NativeProgress)

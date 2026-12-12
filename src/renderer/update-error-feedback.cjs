@@ -148,13 +148,19 @@ const knownKorean = new Set([
   "프로그램 폴더 안의 사용자 데이터는 자동 업데이트할 수 없습니다.",
   "프로필 인자가 올바르지 않습니다."
 ]);
+function safeRelativeUpdateName(name) {
+  return !!name && name.length <= 512 && !/[\\:\x00-\x1f\x7f]/.test(name) &&
+    name.split('/').every(part => part && part !== '.' && part !== '..');
+}
 function updateErrorText(error) {
   const message = String(error?.message ?? error ?? '').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   if (Object.hasOwn(messages, message)) return messages[message];
   if (knownKorean.has(message)) return message;
   if (/^업데이트 서버 응답에 실패했습니다\. \(HTTP [45]\d\d\)$/.test(message)) return message;
-  if (/^(?:사전 검사|대상 확인|파일 교체): [^\r\n\x00-\x1f]{1,512} \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)$/.test(message)) return message+' 파일 권한을 확인하거나 사용 중인 앱을 닫고 다시 시도하세요.';
-  if (/^(?:업데이트 대상 파일|준비된 파일|설치 복사본|업데이트 백업)이 변경되었습니다: [^\r\n\x00-\x1f]{1,512}$/.test(message)) return message;
+  const lock = /^(?:사전 검사|대상 확인|파일 교체): ([^\r\n\x00-\x1f]{1,512}) \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)$/.exec(message);
+  if (lock && safeRelativeUpdateName(lock[1])) return message+' 파일 권한을 확인하거나 사용 중인 앱을 닫고 다시 시도하세요.';
+  const changed = /^(?:업데이트 대상 파일|준비된 파일|설치 복사본|업데이트 백업)이 변경되었습니다: ([^\r\n\x00-\x1f]{1,512})$/.exec(message);
+  if (changed && safeRelativeUpdateName(changed[1])) return message;
   const path='((?:[A-Za-z]:[\\\\/]|\\\\\\\\)[^\\r\\n\\x00-\\x1f]{1,2048})';
   const pending = new RegExp('^미완료 업데이트가 있습니다\\. 앱을 종료한 뒤 update_helper\\.py recover로 명시 복구해 주세요\\. 기록: '+path+'$').exec(message);
   if (pending) return message;
