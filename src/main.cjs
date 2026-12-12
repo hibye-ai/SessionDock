@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { APP_SCHEME, APP_URL, createAppProtocol } = require('./lib/app-protocol.cjs');
 const { createClipboardWriter, validateClipboardOptions } = require('./lib/clipboard-write.cjs');
+const { startupErrorText } = require('./lib/native-error-feedback.cjs');
 const { SessionStore } = require('./lib/session-store.cjs');
 const { LogLossJournal } = require('./lib/log-loss-journal.cjs');
 const { ConnectionService } = require('./lib/connection-service.cjs');
@@ -826,7 +827,7 @@ app.whenReady().then(() => {
     if (folder !== '') updater.check(folder).then(result=>{if(startupGeneration===startupUpdateGeneration)updateNotice.publish(result.candidate,folder,result.generation);}).catch(()=>{});
   }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-}).catch(error => { dialog.showErrorBox('SessionDock 시작 실패', error.message); app.quit(); });
+}).catch(error => { dialog.showErrorBox('SessionDock 시작 실패', startupErrorText(error)); app.quit(); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', event => {
   if (quitting) { if (!quitReady) event.preventDefault(); return; }

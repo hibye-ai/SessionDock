@@ -29,7 +29,7 @@
     },
     {
       "path": "assets/automation/update_helper.py",
-      "sha256": "1e4e35acec1d3ebf7deb4003020fd8c29e9442db4ce83cbf7b9833c716769d90"
+      "sha256": "6ee5020318199047b254d79699cab64be76cd95786903ff39e7523d6db88af80"
     },
     {
       "path": "assets/icon.ico",
@@ -329,6 +329,10 @@
       "sha256": "2fd7bb0838062c6d6a7cb93ed8efdeaad5320159b3290bfa5c3f28f93168303c"
     },
     {
+      "path": "src/lib/native-error-feedback.cjs",
+      "sha256": "12ac6cbe5e5261f895d69c2aa96d5a0011c9f9e66c0a8e91ec4a2441deb9b467"
+    },
+    {
       "path": "src/lib/port-probe.cjs",
       "sha256": "95d105b5e40241c5ae8a38ad35c52b86d3807e9eb43ff91450fdab8c427bb53f"
     },
@@ -481,7 +485,7 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "add3205bf39012ace741b19e02e140215927251b38f635df3dd32df11a250e4a"
+      "sha256": "ea66ec0d55ca493fff7ea189a10fb4e31fd2c50efe3095961948e022c7427e2f"
     },
     {
       "path": "src/preload.cjs",
@@ -636,7 +640,7 @@
     },
     {
       "path": "src/renderer/update-error-feedback.cjs",
-      "sha256": "797856e8d43ea9813bf5fec41765644bc72f891754aeabf28c5066875df000c5"
+      "sha256": "f78098d7ad7a385d792fdeee5d0835b4d4af5ca4ed6488b66f1e1cb2ef726f44"
     },
     {
       "path": "src/renderer/windterm-shortcuts.cjs",
@@ -670,6 +674,10 @@
       "sha256": "d4df366b9c4e254e0d8af62444dd6efb58c936ff9e4e03fda5bcf32f39950376"
     },
     {
+      "path": "tests/native-error-feedback.test.cjs",
+      "sha256": "82c9cd12b9927b62743f2f4a97fe669769eff6b4e3e725ce52d2240e50136a92"
+    },
+    {
       "path": "tests/release-config.test.cjs",
       "sha256": "17f6cebf40dc65da168b05380b698c092dbd38cc3a38a9e67e94abf4ac6b59a3"
     },
@@ -695,7 +703,7 @@
     },
     {
       "path": "tests/update-error-feedback.test.cjs",
-      "sha256": "6cf8600ab5c966f7e4e0f469412b44cbbec18aff2990f06a7ef9d60a200587dc"
+      "sha256": "b28f29c66e9850848cde1d55286ff08b46d7bf975dde9f856ede121ee3cf8be7"
     },
     {
       "path": "tests/update-internet.test.cjs",
@@ -704,6 +712,10 @@
     {
       "path": "tests/update-service.test.cjs",
       "sha256": "744bbf821611ee02ad49654a568e3611b5c0c8db2ee6adc41738f76647ee5462"
+    },
+    {
+      "path": "tests/update_display_helper.py",
+      "sha256": "b814e8646c3b6acf6cfe9992acbecce496d554097e619833942a97678e25076a"
     },
     {
       "path": "tests/updater_helper.py",
