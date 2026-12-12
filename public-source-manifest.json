@@ -493,7 +493,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "9c8b71d3be9f503346fc02b9d1b70f988c5717070fb9273aabbe86f03bee24a4"
+      "sha256": "5077379f3b405efe22dbf3fc8475a20ee01c36bd417285e3a339d8564b17753b"
     },
     {
       "path": "src/renderer/batch-ui.js",
@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "e07de30dcd093c8b2c3e32aaadaaaceaf637ee348fc982f5c5879b1204be526c",
+      "sha256": "ea4e2146861701c425d2787468050f4d95a19fe993cffc7b26b78556e4a469a2",
       "reviewedFindings": [
         {
           "category": "privateIPv4",

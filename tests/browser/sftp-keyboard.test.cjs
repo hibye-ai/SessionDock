@@ -56,6 +56,7 @@ async function launch({width=1100,height=700,deviceScaleFactor=1,settings={}}={}
         ]};
       },
       download:async(id,name)=>{rec('download',id,name);return false;},
+      remoteProperties:async(id,name)=>{rec('properties',id,name);return {type:'file',size:112,mode:0o644,mtime:0};},
       removeRemote:async(id,name)=>{rec('removeRemote',id,name);return false;},
       cancelTransfer:async(id,job)=>rec('cancelTransfer',id,job),
       writeClipboard:async value=>rec('clipboard',value),
@@ -123,6 +124,10 @@ test('SFTP targeting and responsive controls, workspace, split and log regressio
     assert.equal(await alpha.getAttribute('aria-selected'),'true');
     await page.keyboard.press('Enter');
     assert.deepEqual((await calls(page,'download')).at(-1),['download','connection-1','/home/demo/alpha.txt']);
+    assert.match(await page.locator('#transfer-status').innerText(),/두 번 클릭하거나 Enter/);
+    await page.locator('#remote-properties').click();
+    assert.match(await page.locator('#message-body').innerText(),/유형: 파일/);
+    await page.locator('#message-ok').click();
     await page.locator('#remote-filter').fill('');
     await row('subfolder').dblclick();
     assert.deepEqual((await calls(page,'ls')).at(-1),['ls','connection-1','/home/demo/subfolder']);
@@ -130,6 +135,7 @@ test('SFTP targeting and responsive controls, workspace, split and log regressio
       await page.setViewportSize({width,height});
       await page.evaluate(()=>qa.emit({type:'transfer',id:'connection-1',status:'progress',transferId:'fixture',direction:'download',remotePath:'/home/demo/test.txt',transferred:1,total:2}));
       const cancel=page.locator('#transfer-jobs button');
+      assert.equal(await cancel.getAttribute('aria-label'),'test.txt 전송 취소');
       await cancel.click();
       assert.deepEqual((await calls(page,'cancelTransfer')).at(-1),['cancelTransfer','connection-1','fixture']);
       await page.locator('#command-input').click();
