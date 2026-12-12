@@ -27,7 +27,7 @@ const { createSharedStartup } = require('./lib/shared-startup.cjs');
 const { installWindowCaption } = require('./lib/window-caption.cjs');
 const { displayAtCursor, geometryForDisplay, installWindowGeometry } = require('./lib/window-geometry.cjs');
 const { createServiceShutdown } = require('./lib/service-shutdown.cjs');
-const { UpdateService, updateLocation, runWorker, createUpdateNotice } = require('./lib/update-service.cjs');
+const { UpdateService, updateLocation, runWorker, normalizeUpdateFolder, createUpdateNotice } = require('./lib/update-service.cjs');
 const { createRestartReceipt, retryCleanup } = require('./lib/update-restart.cjs');
 const { createUpdateResults } = require('./lib/update-result.cjs');
 const { APP_ID, resolveLaunchSpec, writeDesktopShortcut } = require('./lib/windows-shortcut.cjs');
@@ -445,7 +445,7 @@ function installHandlers() {
     if (updater?.installPending && changesSource) throw new Error('업데이트 설치 준비를 먼저 취소해 주세요.');
     const useLocalFolder = (input.updateFromLocalFolder ?? previous.updateFromLocalFolder) === true;
     if (useLocalFolder && input.updateDirectory && input.updateDirectory !== previous.updateDirectory) {
-      const normalized = await runWorker(updater.pythonExecutable, updater.helperPath, 'normalize', {folder:input.updateDirectory}, 10000);
+      const normalized = await normalizeUpdateFolder(runWorker, updater.pythonExecutable, updater.helperPath, input.updateDirectory);
       input = {...input, updateDirectory:normalized.folder};
     }
     if (!ownerIsCurrent(epoch) || updateShutdown || quitting || saveGeneration !== settingsSaveGeneration) throw staleOwnerError();

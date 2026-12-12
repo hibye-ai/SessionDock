@@ -457,7 +457,7 @@
     },
     {
       "path": "src/lib/update-service.cjs",
-      "sha256": "ac40bb3ad31f15eeaac4cf926ae8f893e4d7c1c100bd66913765166c0111b67e"
+      "sha256": "9cad825fc628001769b6d59c6f9a37d934c34bddc7e19335b0c6a8f371ae64ba"
     },
     {
       "path": "src/lib/window-caption.cjs",
@@ -485,7 +485,7 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "ea66ec0d55ca493fff7ea189a10fb4e31fd2c50efe3095961948e022c7427e2f"
+      "sha256": "b0e1a9abb9331bc305022db64d550dc5f4e90cc7436c5fdecd3b29d4bdca4131"
     },
     {
       "path": "src/preload.cjs",
@@ -719,7 +719,7 @@
     },
     {
       "path": "tests/update-service.test.cjs",
-      "sha256": "744bbf821611ee02ad49654a568e3611b5c0c8db2ee6adc41738f76647ee5462"
+      "sha256": "e5e16e713cceb646d62ec8c82abafb0e8ae61bce972c2309b398228b3235c74d"
     },
     {
       "path": "tests/update_display_helper.py",
