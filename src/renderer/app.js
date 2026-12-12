@@ -163,7 +163,21 @@ function syncPasswordToggles(root = document) {
 function el(tag, className = '', text) { const node = document.createElement(tag); node.className = className; if (text !== undefined) node.textContent = text; return node; }
 function button(label, iconName, className, callback) { const node = el('button', className); node.type = 'button'; node.title = label; node.setAttribute('aria-label', label); if (iconName) node.innerHTML = icon(iconName); else node.textContent = label; node.addEventListener('click', event => { event.stopPropagation(); Promise.resolve(callback(event)).catch(showError); }); return node; }
 function showError(error) { toast(error?.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || String(error), true); }
-function toast(text, error = false) { placeToasts(); const node = el('div', `toast${error ? ' error' : ''}`); const symbol = el('span'); symbol.innerHTML = icon(error ? 'warning' : 'check'); node.append(symbol, el('span', '', text)); $('toasts').append(node); setTimeout(() => node.remove(), error ? 9000 : 4500); }
+let lastToast = null;
+function toast(text, error = false) {
+  placeToasts();const message=String(text),holder=$('toasts'),kind=!!error;
+  let item=lastToast;
+  if(item && item.node.parentElement===holder && holder.lastElementChild===item.node && item.message===message && item.error===kind){
+    item.count++;clearTimeout(item.timer);
+  } else {
+    const node=el('div',`toast${kind?' error':''}`),symbol=el('span'),label=el('span');
+    symbol.innerHTML=icon(kind?'warning':'check');node.append(symbol,label);holder.append(node);
+    item={node,label,message,error:kind,count:1,timer:null};lastToast=item;
+  }
+  item.label.textContent=message+(item.count>1?` ×${item.count}`:'');
+  if(item.count>1)item.node.setAttribute('aria-label',`${message} ${item.count}회`);
+  const current=item;item.timer=setTimeout(()=>{current.node.remove();if(lastToast===current)lastToast=null;},kind?9000:4500);
+}
 async function showSharedStartupNotice() {
   if (document.body.dataset.ready !== 'true') return;
   const notice = await api.takeSharedStartupNotice(); if (!notice) return;
