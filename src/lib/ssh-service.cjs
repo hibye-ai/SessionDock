@@ -773,7 +773,7 @@ class SshService {
       };
       const keepalive = Number(session.keepaliveSeconds ?? session.keepaliveInterval ?? 30);
       if (!Number.isFinite(keepalive) || keepalive < 0 || keepalive > 86400) {
-        throw new ServiceError('연결 유지 간격은 0부터 86400초 사이여야 합니다.', 'INVALID_KEEPALIVE');
+        throw new ServiceError('Keepalive 간격은 0부터 86400초 사이여야 합니다.', 'INVALID_KEEPALIVE');
       }
       handshake.start();
       client.connect({

@@ -435,7 +435,7 @@ export function installOperationsUI(ctx) {
     { key: 'credentialId', title: '공통 계정', choices: [['', '지정 안 함 · 세션 자체 계정']], empty: true, fallback: '' },
     { key: 'terminalType', title: '터미널 유형', max: 64, fallback: 'xterm-256color' },
     { key: 'encoding', title: '문자 표시 방식', choices: ENCODINGS, fallback: 'utf-8' },
-    { key: 'keepaliveInterval', title: '연결 유지 간격 (초)', number: [0, 86400], fallback: 30, help: '0: 사용 안 함' },
+    { key: 'keepaliveInterval', title: 'Keepalive 간격 (초)', number: [0, 86400], fallback: 30, help: '0: 사용 안 함' },
     { key: 'handshakeTimeout', title: 'SSH 연결 제한 시간 (초)', number: [5, 300], fallback: 30 },
     { key: 'autoReconnect', title: '자동 재접속', boolean: true, fallback: false },
     { key: 'reconnectDelay', title: '재접속 대기 (초)', number: [1, 300], fallback: 5 },

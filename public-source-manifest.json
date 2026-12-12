@@ -417,7 +417,7 @@
     },
     {
       "path": "src/lib/ssh-service.cjs",
-      "sha256": "c18434afc7f88a2c33007d11fa0716ae706348d6b3dfa9442433c09d012f51c8"
+      "sha256": "5aa3041cd25f5649baa9ac6ebc35e1e3f41abff00f972db042b52d8a0281d0cf"
     },
     {
       "path": "src/lib/system-fonts.cjs",
@@ -501,7 +501,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "bc88b062f1a36070467acbe623fa00babc99539ecef78d3bfdc5a6caa301b372"
+      "sha256": "1da67a6f276f311025b9726e7fc737f33171d945e35ace7784cabe8cafa33b1b"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -509,7 +509,7 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "f4d31bc0e5dca1dbdb190d9eec3bd0acb263d0267be10b75cb27c2f6dec5847b"
+      "sha256": "8badddb32d914be4fc56860c5ca4055588a07d4d7d1fb91957fd3c4ebb9f6d19"
     },
     {
       "path": "src/renderer/batch.css",
@@ -545,7 +545,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "16a22d6fd4ff11df05d5765e750db54516432f13571d20392f63507496754f22",
+      "sha256": "cac07bd894792c2447b145c4514256aee5fcd2235c2987cf427766094c5386a0",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -560,7 +560,7 @@
     },
     {
       "path": "src/renderer/operations-ui.js",
-      "sha256": "51a1b9b060e391f4cd8ef9db049a3626e72757b453976389022a2747cd3567c8"
+      "sha256": "311eea423138fa5ff4d2317eb031053e94cfb28ebbe32b583467088f34f87f63"
     },
     {
       "path": "src/renderer/operations.css",
