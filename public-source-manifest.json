@@ -537,7 +537,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "ea4e2146861701c425d2787468050f4d95a19fe993cffc7b26b78556e4a469a2",
+      "sha256": "36c610635604d3028fdaf9de0c6fb535a4c221658a679329192e07917419b601",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
