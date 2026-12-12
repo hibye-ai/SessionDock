@@ -90,6 +90,7 @@
 .operations-bulk-fields { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
 .operations-bulk-row { display: grid; grid-template-columns: 175px minmax(0, 1fr); gap: 10px; align-items: start; }
 .operations-bulk-row > .check-label { min-height: 26px; }
+#bulk-edit-dialog input[name="apply-keepaliveInterval"] + span { word-break: keep-all; }
 .operations-bulk-value { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .operations-bulk-value > :is(input, select) { width: 100%; }
 .operations-bulk-value > :disabled { opacity: .55; }
