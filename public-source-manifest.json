@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "9c8718c9fc63df9ba1b5722d05dd5e9fb281b127dfb7080872a68837f68889e7",
+      "sha256": "b0e56f524bb29b2d5c88e35006188389ebbfc31df6f37f94c806239b66aa2887",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -663,7 +663,7 @@
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
-      "sha256": "9b0d48110ea62461d5146b28d0aeabe82e170888cffb93c44e809d604d90b9bd"
+      "sha256": "8bbb77b9bed3cbc90e411222d9195c2fbff94038ee125af6e9fe7be04c247fb0"
     },
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",

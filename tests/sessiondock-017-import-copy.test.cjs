@@ -26,7 +26,7 @@ const EXPECTED_BUTTONS = [
     id: 'import-putty',
     icon: 'server',
     strong: 'PuTTY 레지스트리 가져오기 (이 PC)',
-    p: '이 PC 레지스트리에 저장된 PuTTY 세션을 바로 불러옵니다.',
+    p: '이 PC에 저장된 PuTTY 세션을 불러옵니다.',
     route: 'putty',
   },
   {
