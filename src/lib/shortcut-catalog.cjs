@@ -39,15 +39,15 @@ const ACTIONS = [
   { id: 'terminal-search', label: '터미널 찾기', group: '편집', contexts: APP_EDITOR_TERMINAL, repeat: false,
     defaults: [def('Ctrl+Shift+KeyF', APP_EDITOR_TERMINAL), def('Ctrl+KeyF', APP)] },
   { id: 'select-all-terminal', label: '터미널 전체 선택', group: '편집', contexts: APP_TERMINAL, repeat: false, defaults: [] },
-  { id: 'clear-terminal', label: '터미널 지우기', group: '편집', contexts: APP_TERMINAL, repeat: false, defaults: [] },
+  { id: 'clear-terminal', label: '터미널 화면·스크롤 기록 지우기', group: '편집', contexts: APP_TERMINAL, repeat: false, defaults: [] },
 
   // View
   { id: 'toggle-sidebar', label: '세션 관리자 표시 / 숨기기', group: '보기', contexts: APP_TERMINAL, repeat: false, defaults: [] },
   { id: 'nav-snippets', label: '버튼 바 표시 / 숨기기', group: '보기', contexts: APP_TERMINAL, repeat: false, defaults: [] },
   { id: 'toggle-command', label: '명령 창 표시 / 숨기기', group: '보기', contexts: APP_TERMINAL, repeat: false, defaults: [] },
-  { id: 'split-columns', label: '세로 분할', group: '보기', contexts: APP_TERMINAL, repeat: false,
+  { id: 'split-columns', label: '탭 좌우 분할', group: '보기', contexts: APP_TERMINAL, repeat: false,
     defaults: [def('Alt+KeyW then Alt+KeyV', APP_TERMINAL)] },
-  { id: 'split-rows', label: '가로 분할', group: '보기', contexts: APP_TERMINAL, repeat: false,
+  { id: 'split-rows', label: '탭 상하 분할', group: '보기', contexts: APP_TERMINAL, repeat: false,
     defaults: [def('Alt+KeyW then Alt+KeyH', APP_TERMINAL)] },
   { id: 'split-off', label: '일반 탭 보기', group: '보기', contexts: APP_TERMINAL, repeat: false, defaults: [] },
   { id: 'toggle-files', label: 'SFTP 파일 탐색기', group: '보기', contexts: APP_TERMINAL, repeat: false, defaults: [] },

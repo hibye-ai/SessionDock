@@ -9,7 +9,7 @@ function errorFeedback(error){
  const message=raw.replace(/^Error invoking remote method 'sessions:(?:csv-preview|csv-apply|sample-csv)': (?:Error: )?/,'');
  const core=message.endsWith(parserSuffix)?message.slice(0,-parserSuffix.length):'';
  const safe=ipcMessages.has(message)||parserMessages.has(core)||/^\d{1,5}행: (?:주소|이름|프로토콜 또는 포트|폴더|ID)(?:가|이) 올바르지 않습니다\.$/.test(core)||/^\d{1,5}행: 설정 밖 열에 데이터가 있습니다\.$/.test(core);
- return {state:'error',message:safe?message:'CSV 작업을 완료하지 못했습니다. 파일 형식과 접근 권한을 확인한 뒤 다시 시도하세요.',diagnostic:safe?raw:'CSV 작업 오류: 세부 내용은 민감한 정보 보호를 위해 생략했습니다.'};
+ return {state:'error',message:safe?message.replaceAll('폴더 열 수','폴더 열 개수'):'CSV 작업을 완료하지 못했습니다. 파일 형식과 접근 권한을 확인한 뒤 다시 시도하세요.',diagnostic:safe?raw:'CSV 작업 오류: 세부 내용은 민감한 정보 보호를 위해 생략했습니다.'};
 }
 function setFeedback(node,message,state='info'){
  node.dataset.state=state;node.setAttribute('role',state==='error'?'alert':'status');node.textContent=message;

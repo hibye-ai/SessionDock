@@ -381,7 +381,7 @@
     },
     {
       "path": "src/lib/shortcut-catalog.cjs",
-      "sha256": "e05a7d6a9363969e7161ab04a27f75016e8a5fd0f406102975eb9bd9b7cb3d72"
+      "sha256": "4f5a54fb2f3d6b9ad42fa6c515775b30c0bf392f349bb8e906e3bb91cfe5f772"
     },
     {
       "path": "src/lib/shortcut-config.cjs",
@@ -493,11 +493,11 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "eb2f82814239f66975a48c5d2e94dd30cf4ae31f1bb67b96c685d57de41f119d"
+      "sha256": "673e2db22f4e8ee263e6e34daa4684be90c1e7f0c528f35d5927823ef931336b"
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "370c6b3653ec4bbb055e8e2154549669cb3369e7a98793fff93d457e402f73b7"
+      "sha256": "32ecf552e24cf2608bfc7e6adedeb524598447caba7d1e25365c1356f8f9e72e"
     },
     {
       "path": "src/renderer/batch.css",
@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "da09e9d19ca65498e1394cc301b1fdc2e546215d978494b8215500fc045e64c9",
+      "sha256": "2dc7286047cabe119aeec20762bad68337db969098e052494af6803e8338dd61",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -568,7 +568,7 @@
     },
     {
       "path": "src/renderer/session-data-feedback.cjs",
-      "sha256": "ee67a7fa58e74e765e6e0a6b665b2431a2adbe32a98b15473b59cc5f3611d325"
+      "sha256": "d66bf71487dcc3f4003b808683f75f8f0f8c137a0d03d2e0b7771555d1a56510"
     },
     {
       "path": "src/renderer/session-finder.cjs",
@@ -660,6 +660,10 @@
     {
       "path": "tests/release-config.test.cjs",
       "sha256": "17f6cebf40dc65da168b05380b698c092dbd38cc3a38a9e67e94abf4ac6b59a3"
+    },
+    {
+      "path": "tests/session-data-feedback.test.cjs",
+      "sha256": "1615bdcae2e77a32180101a3785bb753930b826d03e212151cb429f451ee95d8"
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",

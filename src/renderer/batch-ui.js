@@ -139,7 +139,7 @@ export function installBatchUI({api,toast,showError}){
     $('batch-rows').replaceChildren();syncActiveDescendant();paint();
     $('batch-device-title').textContent='장비별 실행 결과';
     $('batch-device-error').textContent='';$('batch-device-meta').textContent='';
-    $('batch-no-results').hidden=false;$('batch-no-results').textContent='새 작업 결과를 불러오는 중입니다.';
+    $('batch-no-results').hidden=false;$('batch-no-results').textContent='새 작업 결과를 불러오는 중…';
     $('batch-result-count').textContent='0개';$('batch-page-prev').disabled=true;$('batch-page-next').disabled=true;
     $('batch-export-feedback').textContent='';
   }

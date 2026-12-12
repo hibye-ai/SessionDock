@@ -1531,11 +1531,11 @@ async function loadFiles(remotePath) {
   const generation=(c.filesGeneration||0)+1;c.filesGeneration=generation;c.filesLoading=true;c.filesReady=false;fileActions(false);remotePath=remotePath??c.remotePath??'.';
   $('remote-path').value = remotePath; $('transfer-status').textContent = c.transferStatus || '파일을 두 번 클릭해 다운로드하세요.';
   $('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 불러오는 중…'));
-  let result;try{result=await api.listDirectory(id,remotePath);}catch(error){if(state.active!==id||c.filesGeneration!==generation)return;c.filesLoading=false;$('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 읽을 수 없습니다. 연결과 경로를 확인해 주세요.'));$('remote-refresh').disabled=false;$('remote-path-form').querySelector('input').disabled=false;$('remote-path-form').querySelector('button').disabled=false;throw error;}
+  let result;try{result=await api.listDirectory(id,remotePath);}catch(error){if(state.active!==id||c.filesGeneration!==generation)return;c.filesLoading=false;$('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 불러오지 못했습니다. 연결과 경로를 확인해 주세요.'));$('remote-refresh').disabled=false;$('remote-path-form').querySelector('input').disabled=false;$('remote-path-form').querySelector('button').disabled=false;throw error;}
   if(state.active!==id||c.filesGeneration!==generation)return;c.remotePath=result.path;c.filesLoading=false;c.filesReady=true;c.remoteEntries=result.entries.filter(e=>!['.','..'].includes(e.name));c.fileSelected=null;fileActions(true);$('remote-path').value=result.path;renderRemoteFiles(c);
 }
 function remoteEntryPath(c,entry){return `${c.remotePath.replace(/\/$/,'')}/${entry.name}`;}
-function readyFiles(c=state.connections.get(state.active)){if(!c||state.active!==c.id||state.connections.get(c.id)!==c||c.status!=='connected'||c.protocol==='telnet'||!c.filesReady||c.filesLoading)throw new Error('현재 세션의 파일 목록을 먼저 읽어 주세요.');return c;}
+function readyFiles(c=state.connections.get(state.active)){if(!c||state.active!==c.id||state.connections.get(c.id)!==c||c.status!=='connected'||c.protocol==='telnet'||!c.filesReady||c.filesLoading)throw new Error('현재 세션의 파일 목록을 불러온 뒤 다시 시도하세요.');return c;}
 function captureFileView(c=state.connections.get(state.active)){return {c,id:c.id,directory:c.remotePath,generation:c.filesGeneration};}
 function currentFileView(view){const c=view.c;return !!(state.files&&state.active===view.id&&state.connections.get(view.id)===c&&c.id===view.id&&c.status==='connected'&&c.filesReady&&!c.filesLoading&&c.remotePath===view.directory&&c.filesGeneration===view.generation);}
 function updateFileSelection(){const c=state.connections.get(state.active),ready=c?.status==='connected'&&c.filesReady&&!c.filesLoading;for(const id of ['remote-rename','remote-remove','remote-properties'])if($(id))$(id).disabled=!ready||!c.fileSelected;}
@@ -1779,7 +1779,7 @@ function renderSharedSources(){
   }
   if(!state.sharedSources.length)list.append(el('p','field-hint','등록된 공유 목록이 없습니다.'));
 }
-async function refreshSharedSource(id){return sharedOperation(async()=>{await api.refreshSharedSource(id);await refreshData();$('shared-result').textContent='공유 목록을 새로 읽었습니다.';});}
+async function refreshSharedSource(id){return sharedOperation(async()=>{await api.refreshSharedSource(id);await refreshData();$('shared-result').textContent='공유 목록을 새로고침했습니다.';});}
 function sharedSourceActions(id){return [['공유 목록 새로고침',()=>refreshSharedSource(id),sharedBusy,{icon:'refresh'}],['공유 세션 관리…',openSharedSettings,false,{icon:'settings'}]];}
 function showSharedProfile(s){return message('공유 세션 정보',`${s.name}\n${sessionAddress(s)}\n목록: ${s.sharedSourceName||'공유 세션'}\n폴더: ${s.folder||'—'}\n\n읽기 전용입니다. 목록 변경은 관리자가 게시합니다.`);}
 
@@ -1917,7 +1917,7 @@ function setSplit(direction) {
   else layoutTerminals();
 }
 function splitActions(c) {
-  return [['세로 탭 분할 (좌우)', 'columns'], ['가로 탭 분할 (위아래)', 'rows'], ['일반 탭 보기', 'off']].map(([label, direction]) => [
+  return [['탭 좌우 분할', 'columns'], ['탭 상하 분할', 'rows'], ['일반 탭 보기', 'off']].map(([label, direction]) => [
     label, () => { if (c) { checkTerminal(c); activateTerminal(c.id, false); } setSplit(direction); },
     direction !== 'off' && state.connections.size < 2,
     { icon: direction === 'off' ? 'terminal' : direction === 'rows' ? 'splitRows' : 'split', checked: direction === 'off' ? !state.split : state.split && !state.dockLayout && state.splitDirection === direction }
@@ -1964,7 +1964,7 @@ function showTerminalMenu(event,c){
     ['터미널 찾기…',()=>{checkTerminal(c);activateTerminal(c.id,false);openTerminalSearch();},false,{icon:'search',shortcut:shortcutHint('terminal-search')}],null,
     ['맨 위로',()=>{t.scrollToTop();t.focus();},false],['최신 출력으로',()=>{t.scrollToBottom();t.focus();},false],
     ['화면 지우기',()=>{c.semantic.clear();c.gutter.clear();t.write('\x1b[2J\x1b[H');c.semantic.schedule();t.focus();},false],
-    ['모두 지우기',()=>{c.semantic.clear();c.gutter.clear();t.write('\x1b[2J\x1b[3J\x1b[H');t.clear();c.semantic.schedule();t.focus();},false],null,
+    ['화면·스크롤 기록 지우기',()=>{c.semantic.clear();c.gutter.clear();t.write('\x1b[2J\x1b[3J\x1b[H');t.clear();c.semantic.schedule();t.focus();},false],null,
     ['시간 표시',()=>toggleTerminalDisplay(c,'terminalTimestamps'),false,{checked:c.gutter.timestamps}],
     ['줄 번호 표시',()=>toggleTerminalDisplay(c,'terminalLineNumbers'),false,{checked:c.gutter.lineNumbers}],null,
     [c.logging?'로그 저장 중지':'로그 저장 시작',()=>toggleConnectionLog(c),!connected,{icon:'file'}],
