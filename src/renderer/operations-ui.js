@@ -260,7 +260,7 @@ export function installOperationsUI(ctx) {
     });
     return field;
   }
-  const passwordPolicyHint = hint('공통 계정에는 비밀번호를 저장하지 않습니다. 연결할 때 비밀번호를 입력해 주세요.');
+  const passwordPolicyHint = hint('공통 계정에는 비밀번호를 저장하지 않습니다. 연결할 때 입력해 주세요.');
   const keyField = credentialActionField('개인키 파일 경로', credentialFields.privateKeyPath, browseCredentialKey);
   const passphraseField = credentialSecretField('새 개인키 암호', credentialFields.passphrase);
   const passphraseHint = hint('저장된 개인키 암호는 표시하지 않으며 비워 두면 기존 값을 유지합니다.');
@@ -340,7 +340,7 @@ export function installOperationsUI(ctx) {
       option.value = row.id; option.title = option.textContent; credentialList.append(option);
     }
     credentialList.disabled = credentialRows.length === 0;
-    credentials.status.textContent = credentialRows.length ? `공통 계정 ${credentialRows.length}개` : '등록된 공통 계정이 없습니다. 새 계정을 추가하세요.';
+    credentials.status.textContent = credentialRows.length ? `공통 계정 ${credentialRows.length}개` : '공통 계정이 없습니다. 새 계정을 추가하세요.';
     editCredential(credentialRows.some(row => row.id === preferred) ? preferred : credentialRows[0]?.id || '');
   }
   async function loadCredentials(preferred = credentialId) {
@@ -425,7 +425,7 @@ export function installOperationsUI(ctx) {
   const bulk = dialog('bulk-edit-dialog', '선택 세션 일괄 설정', 'operations-bulk');
   const bulkSelection = node('div', 'operations-selection');
   const bulkNames = node('div'); bulkSelection.append(node('strong', '', '선택한 로컬 세션'), bulkNames);
-  const bulkRules = hint('로컬 세션만 대상이며 ‘적용’을 체크한 항목만 저장합니다.');
+  const bulkRules = hint('로컬 세션에서 ‘적용’을 선택한 항목만 저장합니다.');
   const bulkConnections = hint('변경한 연결 설정은 다음 연결부터 적용됩니다.');
   const bulkFields = node('div', 'operations-bulk-fields');
   const definitions = [
@@ -433,7 +433,7 @@ export function installOperationsUI(ctx) {
     { key: 'username', title: '사용자 이름', max: 256, empty: true, fallback: '', help: '빈 값: 사용자 이름 지움' },
     { key: 'authType', title: '인증 방식', choices: AUTH_TYPES, fallback: 'password' },
     { key: 'credentialId', title: '공통 계정', choices: [['', '지정 안 함 · 세션 자체 계정']], empty: true, fallback: '' },
-    { key: 'terminalType', title: '터미널 타입', max: 64, fallback: 'xterm-256color' },
+    { key: 'terminalType', title: '터미널 유형', max: 64, fallback: 'xterm-256color' },
     { key: 'encoding', title: '문자 인코딩', choices: ENCODINGS, fallback: 'utf-8' },
     { key: 'keepaliveInterval', title: 'Keepalive 간격 (초)', number: [0, 86400], fallback: 30, help: '0: 사용 안 함' },
     { key: 'handshakeTimeout', title: 'SSH 연결 제한 시간 (초)', number: [5, 300], fallback: 30 },
@@ -531,7 +531,7 @@ export function installOperationsUI(ctx) {
         if (!value && !definition.empty) invalid('빈 값으로 지울 수 없습니다.');
         if (definition.max && value.length > definition.max) invalid(`최대 ${definition.max}자입니다.`);
         if (/[\x00-\x1f\x7f]/.test(value)) invalid('제어 문자를 사용할 수 없습니다.');
-        if (definition.key === 'terminalType' && !/^[A-Za-z0-9][A-Za-z0-9_.+-]*$/.test(value)) invalid('올바른 터미널 타입을 입력하세요.');
+        if (definition.key === 'terminalType' && !/^[A-Za-z0-9][A-Za-z0-9_.+-]*$/.test(value)) invalid('올바른 터미널 유형을 입력하세요.');
         if (definition.choices && definition.key !== 'credentialId' && !definition.choices.some(choice => choice[0] === value)) invalid('지원하는 값을 선택하세요.');
         if (definition.key === 'credentialId' && value && !bulkCredentialRows.some(item => item.id === value)) invalid('사용할 수 있는 공통 계정을 선택하세요.');
         patch[definition.key] = value;
@@ -624,7 +624,7 @@ export function installOperationsUI(ctx) {
   const deleteWorkspace = button('삭제…', 'workspace-delete', 'secondary-button small operations-danger');
   workspaceTools.append(addWorkspace, updateWorkspace, renameWorkspace, duplicateWorkspace, deleteWorkspace);
   workspaceEditor.append(label('작업공간 이름', workspaceName), workspaceTools,
-    hint('현재 탭 순서·선택 탭·분할 배치를 저장합니다. 이름은 중복 없이 입력하세요(최대 50개).'),
+    hint('현재 탭 순서·선택 탭·분할 배치를 저장합니다. 이름은 중복할 수 없으며 최대 50개까지 저장할 수 있습니다.'),
     hint('[열기]를 누르면 저장된 세션에 연결하고 배치를 복원합니다.'), workspaceDetails);
   const workspaceColumns = node('div', 'operations-columns'); workspaceColumns.append(workspaceSidebar, workspaceEditor);
   workspaces.content(workspaceColumns);

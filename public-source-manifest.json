@@ -381,7 +381,7 @@
     },
     {
       "path": "src/lib/shortcut-catalog.cjs",
-      "sha256": "fc0461ca9c249e8514657ce978e4b739222c5432d8794205a2cd386a6e1403a3"
+      "sha256": "e05a7d6a9363969e7161ab04a27f75016e8a5fd0f406102975eb9bd9b7cb3d72"
     },
     {
       "path": "src/lib/shortcut-config.cjs",
@@ -485,7 +485,7 @@
     },
     {
       "path": "src/renderer/advanced-terminal-ui.js",
-      "sha256": "b7550aae6347f08f5d272ea85647bbebfb3cab6f38daf0225cbc4473b152e437"
+      "sha256": "9181e9fab4fee4d45dad09aa4e7dabf98b76d9db4c362e2c334df03c2e6e64ca"
     },
     {
       "path": "src/renderer/advanced-terminal.css",
@@ -493,11 +493,11 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "ccd3c66855691f3694a1015d35e6806f77340d7b62a8fb9c87e0d5e1f7b71480"
+      "sha256": "48c4b5b77fa3a1a29ff8d1afb4a649ec2b24dd89470d7279991eef47dadba2ef"
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "08add881a629480b48c9c77fd8ef5cdd68ef0bf3853a8992526136047a789c2c"
+      "sha256": "370c6b3653ec4bbb055e8e2154549669cb3369e7a98793fff93d457e402f73b7"
     },
     {
       "path": "src/renderer/batch.css",
@@ -533,7 +533,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "b0e56f524bb29b2d5c88e35006188389ebbfc31df6f37f94c806239b66aa2887",
+      "sha256": "020e75ec77ff585005367350de008dd712a7590b44c74ee919530613cde5efae",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -548,7 +548,7 @@
     },
     {
       "path": "src/renderer/operations-ui.js",
-      "sha256": "24b8907b1c34022343d08e0b343ec371234d624d134ce287647db254137681b0"
+      "sha256": "a329299b7aba22ef104ccf2457ee6c561d478459e772514acedfcbe15ae2a21f"
     },
     {
       "path": "src/renderer/operations.css",
@@ -584,7 +584,7 @@
     },
     {
       "path": "src/renderer/shortcut-settings.cjs",
-      "sha256": "fe7c566abb7446a4139a248b057756d333e2243e4d797266cb1b49dfe6c28257"
+      "sha256": "6b7af8bc512df6be5d759e9822bef5020c6afc3d05cf5b8752715212e312066a"
     },
     {
       "path": "src/renderer/terminal-color-presets.cjs",

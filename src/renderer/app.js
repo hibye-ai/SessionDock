@@ -399,7 +399,7 @@ const compactAddressMedia=window.matchMedia('(max-width: 480px)');
 compactAddressMedia.addEventListener('change',()=>updateConnectionBar());
 function updateConnectionBar() {
   const choice=$('connection-protocol').value,telnet=choice==='telnet';
-  $('connection-protocol').title=choice==='auto'?'자동: 포트/스킴 감지 · SSH 포트 닫힘 시 Telnet 자동 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
+  $('connection-protocol').title=choice==='auto'?'자동: 주소와 포트로 연결 방식 선택 · SSH 포트가 닫히면 Telnet 자동 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
   const input=$('connection-address'),hint=telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 검색 또는 주소 입력':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
   const style=getComputedStyle(input),canvas=document.createElement('canvas'),context=canvas.getContext('2d');
   const available=input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
@@ -487,7 +487,7 @@ function updateSettingsFooter() {
   if (!settingsBaseline) return;
   const dirty = settingsSnapshot() !== settingsBaseline || !!shortcutSettings?.isDirty(), page = document.querySelector('[data-settings-page].selected')?.dataset.settingsPage, immediate = page === 'sessions' || page === 'shared', note = $('settings-footer-note');
   note.classList.toggle('dirty', dirty);
-  note.textContent = dirty ? (immediate ? '다른 페이지에 적용하지 않은 변경이 있습니다' : '적용하지 않은 변경이 있습니다') : page === 'sessions' ? 'CSV는 확인 후 추가 · 설정 적용은 다른 설정을 저장합니다' : immediate ? '이 페이지의 항목은 누르면 바로 실행됩니다' : '';
+  note.textContent = dirty ? (immediate ? '다른 페이지에 적용하지 않은 변경이 있습니다' : '적용하지 않은 변경이 있습니다') : page === 'sessions' ? 'CSV는 확인 후 추가 · 설정 적용은 다른 설정을 저장합니다' : immediate ? '항목을 클릭하면 바로 실행됩니다' : '';
   note.title = note.textContent;
   $('settings-apply').textContent = page === 'sessions' ? '설정 적용' : '적용';
   $('settings-apply').classList.toggle('primary-button',page !== 'sessions');
@@ -535,7 +535,7 @@ function updateColorPreview() {
   $('terminal-transparency-value').textContent=`${settings.terminalTransparency}%`;
   preview.style.background=surface.background;preview.style.color=theme.foreground;
   previewTypography(preview,form);
-  $('terminal-color-mode-hint').textContent=colorMode(settings)==='wind'?'명령, 경로, IP, 숫자, 상태 단어를 색상으로 구분합니다.':'표준 ANSI 색상을 쓰며 네트워크 상태와 IP만 강조합니다.';
+  $('terminal-color-mode-hint').textContent=colorMode(settings)==='wind'?'명령어, 경로, IP, 숫자, 상태 단어를 색상으로 구분합니다.':'표준 ANSI 색상을 쓰며 네트워크 상태와 IP만 강조합니다.';
   preview.querySelectorAll('[data-color]').forEach(node=>{node.style.color=form.elements.semanticColoring.checked?palette[node.dataset.color]:theme.foreground;});
 }
 function renderSessions() {
@@ -928,7 +928,7 @@ async function saveSession(event) {
       $('session-dialog').close(); form.elements.passphrase.value = ''; attachConnection(result, result.session);
     } else {
       if (!input.rememberPassphrase) delete input.passphrase;
-      const saved = await api.saveSession(input); $('session-dialog').close(); form.elements.passphrase.value = ''; state.selected = saved.id; state.selection = new Set([saved.id]); state.selectionAnchor = saved.id; revealFolder(saved.folder); await refreshData(); toast('세션이 저장되었습니다.'); if(connectAfter) await connectSession(saved.id);
+      const saved = await api.saveSession(input); $('session-dialog').close(); form.elements.passphrase.value = ''; state.selected = saved.id; state.selection = new Set([saved.id]); state.selectionAnchor = saved.id; revealFolder(saved.folder); await refreshData(); toast('세션을 저장했습니다.'); if(connectAfter) await connectSession(saved.id);
     }
   }
   catch(error) { $('session-form-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
@@ -1529,8 +1529,8 @@ function fileActions(enabled){for(const id of ['remote-upload','remote-parent','
 async function loadFiles(remotePath) {
   const id=state.active,c=state.connections.get(id);if(!c||c.status!=='connected'||c.protocol==='telnet'){ fileActions(false);$('remote-files').replaceChildren(el('div','busy-indicator','SFTP는 SSH 세션에서 사용할 수 있습니다.'));return; }
   const generation=(c.filesGeneration||0)+1;c.filesGeneration=generation;c.filesLoading=true;c.filesReady=false;fileActions(false);remotePath=remotePath??c.remotePath??'.';
-  $('remote-path').value = remotePath; $('transfer-status').textContent = c.transferStatus || '파일을 두 번 클릭하면 다운로드합니다.';
-  $('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 읽고 있습니다…'));
+  $('remote-path').value = remotePath; $('transfer-status').textContent = c.transferStatus || '파일을 두 번 클릭해 다운로드하세요.';
+  $('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 불러오는 중…'));
   let result;try{result=await api.listDirectory(id,remotePath);}catch(error){if(state.active!==id||c.filesGeneration!==generation)return;c.filesLoading=false;$('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 읽을 수 없습니다. 연결과 경로를 확인해 주세요.'));$('remote-refresh').disabled=false;$('remote-path-form').querySelector('input').disabled=false;$('remote-path-form').querySelector('button').disabled=false;throw error;}
   if(state.active!==id||c.filesGeneration!==generation)return;c.remotePath=result.path;c.filesLoading=false;c.filesReady=true;c.remoteEntries=result.entries.filter(e=>!['.','..'].includes(e.name));c.fileSelected=null;fileActions(true);$('remote-path').value=result.path;renderRemoteFiles(c);
 }
@@ -1548,10 +1548,10 @@ function renderRemoteFiles(c){
     row.addEventListener('focus',select);row.addEventListener('click',select);row.addEventListener('dblclick',()=>openRemoteEntry(c,entry).catch(showError));
     row.addEventListener('contextmenu',event=>{event.preventDefault();select();showContextMenu(event,[['열기 / 다운로드',()=>openRemoteEntry(c,entry)],['이름 변경…',()=>openRemoteName('rename',c,entry)],['속성…',()=>showRemoteProperties(c,entry)],null,['파일 이름 복사',()=>api.writeClipboard(entry.name),false,{icon:'copy'}],['경로 복사',()=>api.writeClipboard(remoteEntryPath(c,entry)),false,{icon:'copy'}],['현재 폴더 경로 복사',()=>api.writeClipboard(c.remotePath),false,{icon:'copy'}],null,['삭제…',()=>removeRemoteEntry(c,entry),false,{icon:'close',danger:true}],null,['새 폴더…',()=>openRemoteName('mkdir',c)],['새로고침',()=>loadFiles(c.remotePath)]]);});files.append(row);
   }
-  if(!entries.length)files.append(el('div','busy-indicator',c.remoteEntries?.length?'조건에 맞는 파일이 없습니다.':'비어 있는 폴더입니다.'));
+  if(!entries.length)files.append(el('div','busy-indicator',c.remoteEntries?.length?'조건에 맞는 파일이 없습니다.':'폴더가 비어 있습니다.'));
   updateFileSelection();
 }
-async function openRemoteEntry(c,entry){readyFiles(c);const id=c.id,remote=remoteEntryPath(c,entry);if(entry.type==='directory'){await loadFiles(remote);return;}const result=await api.download(id,remote);if(result)toast('다운로드가 완료되었습니다.');}
+async function openRemoteEntry(c,entry){readyFiles(c);const id=c.id,remote=remoteEntryPath(c,entry);if(entry.type==='directory'){await loadFiles(remote);return;}const result=await api.download(id,remote);if(result)toast('다운로드를 완료했습니다.');}
 let remoteEdit;
 function openRemoteName(kind,c=state.connections.get(state.active),entry=c?.fileSelected){readyFiles(c);if(kind==='rename'&&!entry)return;remoteEdit={kind,c,id:c.id,directory:c.remotePath,generation:c.filesGeneration,entry,pending:false};$('remote-name-title').textContent=kind==='mkdir'?'새 원격 폴더':'원격 이름 변경';$('remote-name-input').value=kind==='rename'?entry.name:'';$('remote-name-error').textContent='';$('remote-name-form').querySelector('button[type=submit]').disabled=false;$('remote-name-dialog').showModal();$('remote-name-input').focus();$('remote-name-input').select();}
 function checkRemoteEdit(edit){readyFiles(edit.c);if(edit.c.id!==edit.id||edit.c.remotePath!==edit.directory||edit.c.filesGeneration!==edit.generation)throw new Error('확인 중 연결 또는 폴더가 변경되었습니다. 다시 선택해 주세요.');}
@@ -1582,7 +1582,7 @@ function findTerminal(previous = false, incremental = false) {
   const input = $('terminal-search-input'), text = input.value;
   if(!text){ c.search.clearDecorations();c.searchResult=null;$('search-result').textContent='';input.style.borderColor='';return; }
   const options = { regex: $('search-regex').getAttribute('aria-pressed') === 'true', caseSensitive: $('search-case').getAttribute('aria-pressed') === 'true', wholeWord: $('search-word').getAttribute('aria-pressed') === 'true', incremental, decorations: { matchBackground: '#72592a', matchOverviewRuler: '#aa8844', activeMatchBackground: '#3c6b91', activeMatchColorOverviewRuler: '#64a8db' } };
-  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='잘못된 정규식';input.style.borderColor='var(--danger)';return;}
+  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='올바르지 않은 정규식';input.style.borderColor='var(--danger)';return;}
   let term=text;
   // SearchAddon's wholeWord path can stop at a non-word match on the same line.
   // Use zero-width boundaries so next/previous keep examining all candidates.
@@ -1710,7 +1710,7 @@ function renderSnippets() {
 }
 async function sendSnippet(snippet) { await sendCommand(snippet.command,false,snippet.target||'active','명령어 실행',true); }
 function showSnippetMenu(event, snippet) {
-  showContextMenu(event, [['현재 세션에 전송', () => sendSnippet(snippet), state.emptyWorkspace || state.connections.get(state.active)?.status !== 'connected'], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어가 복사되었습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
+  showContextMenu(event, [['현재 세션에 전송', () => sendSnippet(snippet), state.emptyWorkspace || state.connections.get(state.active)?.status !== 'connected'], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
 }
 function openSnippet(snippet=null){state.snippetsVisible=true;switchView('sessions');state.snippetId=snippet?.id||null;$('snippet-form').reset();formValue($('snippet-form'),'name',snippet?.name||'');formValue($('snippet-form'),'command',snippet?.command||'');formValue($('snippet-form'),'folder',snippet?.folder||'');formValue($('snippet-form'),'target',snippet?.target||'active');$('snippet-dialog').showModal();}
 let sessionDataBusy = false;
@@ -1721,7 +1721,7 @@ async function importSessions(kind) {
     const result = await api.importSessions(kind); if (!result) return; await refreshData();
     const count = result.added ?? result.sessions?.length ?? 0, skipped = result.skipped || [], warnings = result.warnings || [];
     setFeedback($('session-data-result'),`${count}개 세션을 가져왔습니다${skipped.length ? ` · ${skipped.length}개 건너뜀` : ''}`,'success');
-    await message('세션 가져오기 결과', `${count}개의 세션을 가져왔습니다.${skipped.length ? `\n${skipped.length}개 항목을 건너뛰었습니다.\n${skipped.slice(0,12).map((item, index) => `${item.name?.trim() || `항목 ${index + 1}`}: ${item.reason || item.protocol || '가져올 수 없습니다.'}`).join('\n')}` : ''}${warnings.length ? `\n\n${warnings.join('\n')}` : ''}`);
+    await message('세션 가져오기 결과', `${count}개 세션을 가져왔습니다.${skipped.length ? `\n${skipped.length}개 항목을 건너뛰었습니다.\n${skipped.slice(0,12).map((item, index) => `${item.name?.trim() || `항목 ${index + 1}`}: ${item.reason || item.protocol || '가져올 수 없습니다.'}`).join('\n')}` : ''}${warnings.length ? `\n\n${warnings.join('\n')}` : ''}`);
   } finally { setSessionDataBusy(false); }
 }
 async function exportSessions() {
@@ -1777,7 +1777,7 @@ function renderSharedSources(){
     const credential=button('이 PC의 공통 계정','lock','icon-button shared-operation',()=>advanced.openSharedCredential(source));
     refresh.disabled=remove.disabled=credential.disabled=sharedBusy;row.append(details,credential,refresh,remove);list.append(row);
   }
-  if(!state.sharedSources.length)list.append(el('p','field-hint','등록한 공유 목록이 없습니다.'));
+  if(!state.sharedSources.length)list.append(el('p','field-hint','등록된 공유 목록이 없습니다.'));
 }
 async function refreshSharedSource(id){return sharedOperation(async()=>{await api.refreshSharedSource(id);await refreshData();$('shared-result').textContent='공유 목록을 새로 읽었습니다.';});}
 function sharedSourceActions(id){return [['공유 목록 새로고침',()=>refreshSharedSource(id),sharedBusy,{icon:'refresh'}],['공유 세션 관리…',openSharedSettings,false,{icon:'settings'}]];}
@@ -2240,7 +2240,7 @@ $('empty-workspace').addEventListener('contextmenu',event=>{event.preventDefault
 // from the terminal or toolbar return to the active terminal as before.
 function leaveContextMenu(){hideContextMenu();const opener=contextMenuOpener;contextMenuOpener=null;if(opener?.isConnected)opener.focus({preventScroll:true});else state.connections.get(state.active)?.terminal.focus();}
 document.addEventListener('keydown',event=>{const menu=$('context-menu');if(menu.classList.contains('hidden'))return;if(event.key==='Escape'||event.key==='Tab'){event.preventDefault();leaveContextMenu();}else if(['ArrowUp','ArrowDown','Home','End'].includes(event.key)){event.preventDefault();const items=[...menu.querySelectorAll('button:not(:disabled)')],index=items.indexOf(document.activeElement);items[event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}});
-$('settings-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.target,submit=form.querySelector('button[type=submit]');submit.disabled=true;$('settings-form-error').textContent='';try{const values=Object.fromEntries(new FormData(form));for(const key of ['fontSize','lineHeight','letterSpacing','scrollback','terminalTransparency'])values[key]=Number(values[key]);for(const key of ['scrollOnOutput','scrollOnKeypress','visualBell','logEnabled','logTimestamps','logRotateDaily','updateCheckOnStartup','updateFromLocalFolder','semanticColoring','terminalLineNumbers','terminalTimestamps',...BOOLEAN_INTERACTION_KEYS])values[key]=form.elements[key].checked;values.shortcuts=getShortcutSettings().getValue();state.settings=await layoutPersistence.saveSettings(values);applySettings();updateConnectionBar();$('settings-dialog').close();toast(transparencyRestartPending(state.settings.terminalTransparency,state.runtimeTransparent)?'창 투명도 모드는 다음 실행에 적용됩니다.':'설정이 적용되었습니다.');}catch(error){const notice=$('settings-form-error');notice.textContent=error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');if(error.code==='ERR_SHORTCUTS'||/단축키|키 조합|키 매핑|예약키|접두사/.test(error.message)){showSettingsPage('shortcuts');getShortcutSettings().showError({message:notice.textContent,actionIds:error.actionIds});getShortcutSettings().focusError();}else{notice.scrollIntoView({block:'nearest'});notice.focus({preventScroll:true});}}finally{submit.disabled=false;}});
+$('settings-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.target,submit=form.querySelector('button[type=submit]');submit.disabled=true;$('settings-form-error').textContent='';try{const values=Object.fromEntries(new FormData(form));for(const key of ['fontSize','lineHeight','letterSpacing','scrollback','terminalTransparency'])values[key]=Number(values[key]);for(const key of ['scrollOnOutput','scrollOnKeypress','visualBell','logEnabled','logTimestamps','logRotateDaily','updateCheckOnStartup','updateFromLocalFolder','semanticColoring','terminalLineNumbers','terminalTimestamps',...BOOLEAN_INTERACTION_KEYS])values[key]=form.elements[key].checked;values.shortcuts=getShortcutSettings().getValue();state.settings=await layoutPersistence.saveSettings(values);applySettings();updateConnectionBar();$('settings-dialog').close();toast(transparencyRestartPending(state.settings.terminalTransparency,state.runtimeTransparent)?'창 투명도 모드는 다음 실행에 적용됩니다.':'설정을 적용했습니다.');}catch(error){const notice=$('settings-form-error');notice.textContent=error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');if(error.code==='ERR_SHORTCUTS'||/단축키|키 조합|키 매핑|예약키|접두사/.test(error.message)){showSettingsPage('shortcuts');getShortcutSettings().showError({message:notice.textContent,actionIds:error.actionIds});getShortcutSettings().focusError();}else{notice.scrollIntoView({block:'nearest'});notice.focus({preventScroll:true});}}finally{submit.disabled=false;}});
 listen('toggle-split',showSplitMenu);listen('toggle-files',toggleFiles);listen('close-files',()=>{state.files=false;layoutTerminals();});listen('remote-refresh',()=>loadFiles());listen('remote-parent',()=>loadFiles((state.connections.get(state.active)?.remotePath||'/').replace(/\/?[^/]+\/?$/,'')||'/'));listen('remote-upload',async()=>{const c=state.connections.get(state.active);if(!c||c.filesLoading||!c.filesReady)throw new Error('현재 세션의 파일 목록을 읽은 뒤 업로드해 주세요.');const view=captureFileView(c);let result;try{result=await api.upload(view.id,view.directory);}catch(error){if(!currentFileView(view))return;throw error;}if(result){toast(result.cancelled?`전송 취소 · ${result.count}개 파일 완료`:`${result.count}개 파일 업로드 완료`);if(currentFileView(view)&&!$('remote-name-dialog').open){$('transfer-status').textContent=result.cancelled?'전송을 취소했습니다.':'업로드 완료';await loadFiles(view.directory);}}});$('remote-path-form').addEventListener('submit',event=>{event.preventDefault();loadFiles($('remote-path').value).catch(showError);});
 listen('terminal-search',()=>openTerminalSearch());listen('close-terminal-search',()=>{$('terminal-search-box').classList.add('hidden');for(const c of state.connections.values()){c.search.clearDecorations();if(c.searchResult)c.terminal.clearSelection();c.searchResult=null;}$('search-result').textContent='';if(!state.emptyWorkspace)state.connections.get(state.active)?.terminal.focus();});listen('find-previous',()=>findTerminal(true));listen('find-next',()=>findTerminal());$('terminal-search-input').addEventListener('input',()=>findTerminal(false,true));$('terminal-search-input').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();findTerminal(event.shiftKey);}});$('terminal-search-box').addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();$('close-terminal-search').click();}});
 for(const id of ['search-case','search-word','search-regex'])listen(id,()=>{const node=$(id);node.setAttribute('aria-pressed',String(node.getAttribute('aria-pressed')!=='true'));state.connections.get(state.active)?.search.clearDecorations();findTerminal(false,true);});
@@ -2251,7 +2251,7 @@ initializeCommandHistory();listen('send-command',()=>sendCommand());$('command-i
   // operator is only committing hangul. Block the default action so the key
   // cannot fall through to the send button either.
   if(commandCompositionGuard(event)){event.preventDefault();return;}
-  if(event.defaultPrevented)return;event.preventDefault();sendCommand().catch(showError);});listen('new-snippet',()=>openSnippet());$('snippet-form').addEventListener('submit',async event=>{event.preventDefault();try{const values=Object.fromEntries(new FormData(event.target));if(state.snippetId)values.id=state.snippetId;await api.saveSnippet(values);$('snippet-dialog').close();await refreshData();toast('명령어가 저장되었습니다.');}catch(error){showError(error);}});
+  if(event.defaultPrevented)return;event.preventDefault();sendCommand().catch(showError);});listen('new-snippet',()=>openSnippet());$('snippet-form').addEventListener('submit',async event=>{event.preventDefault();try{const values=Object.fromEntries(new FormData(event.target));if(state.snippetId)values.id=state.snippetId;await api.saveSnippet(values);$('snippet-dialog').close();await refreshData();toast('명령어를 저장했습니다.');}catch(error){showError(error);}});
 listen('message-ok',()=>resolveMessage(true));listen('message-cancel',()=>resolveMessage(false));$('message-dialog').addEventListener('cancel',()=>{messageResolve?.(false);messageResolve=null;});$('prompt-form').addEventListener('submit',event=>{event.preventDefault();answerPrompt().catch(showError);});listen('prompt-cancel',()=>answerPrompt(true));$('prompt-dialog').addEventListener('cancel',event=>{event.preventDefault();answerPrompt(true).catch(showError);});
 function installPromptStateUpdates(){
   const refresh=()=>renderTabs();

@@ -16,7 +16,7 @@ const svgNode = (tag, attributes) => { const value = document.createElementNS(SV
 const keyboardIcon = () => { const icon = svgNode('svg', { viewBox: '0 0 16 16', width: '16', height: '16', 'aria-hidden': 'true', focusable: 'false' }); icon.append(svgNode('rect', { x: '1.4', y: '3.4', width: '13.2', height: '9.2', rx: '1.7', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4' }), svgNode('path', { d: 'M4.1 6.5h1.2M7.4 6.5h1.2M10.7 6.5h1.2M4.9 9.5h6.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.3', 'stroke-linecap': 'round' })); return icon; };
 // Catalog order within each menu group; groups follow their first appearance.
 const GROUPS = [...new Set(ACTIONS.map(action => action.group))].map(group => [group, ACTIONS.filter(action => action.group === group)]);
-const HINT = '키를 눌러 수정하거나 새 조합을 추가합니다(동작당 최대 4개, 적용 시 저장).';
+const HINT = '키를 눌러 수정하거나 새 조합을 추가하세요. 동작당 최대 4개이며 적용하면 저장됩니다.';
 const HINT_DETAIL = '새 단축키는 일반 입력칸을 제외한 앱과 터미널에서 동작합니다.';
 function createShortcutSettings({ root, onDirty = () => {} }) {
   const container = node('div', 'scut-root'), header = node('div', 'scut-head'), search = node('input', 'scut-search');

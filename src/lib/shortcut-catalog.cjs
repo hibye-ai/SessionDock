@@ -74,7 +74,7 @@ const ACTIONS = [
   { id: 'save-workspace', label: '현재 작업공간 저장', group: '도구', contexts: APP_TERMINAL, repeat: false, defaults: [] },
   { id: 'restore-workspace', label: '저장한 작업공간 열기', group: '도구', contexts: APP_TERMINAL, repeat: false, defaults: [] },
   { id: 'named-workspaces', label: '작업공간 관리', group: '도구', contexts: APP_TERMINAL, repeat: false, defaults: [] },
-  { id: 'clear-command-history', label: '현재 탭 명령 이력 지우기', group: '도구', contexts: APP_TERMINAL, repeat: false, defaults: [] },
+  { id: 'clear-command-history', label: '현재 탭의 명령 이력 지우기', group: '도구', contexts: APP_TERMINAL, repeat: false, defaults: [] },
 
   // Help
   { id: 'shortcuts', label: '키보드 단축키', group: '도움말', contexts: APP_TERMINAL, repeat: false, defaults: [] },
