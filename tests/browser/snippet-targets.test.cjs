@@ -133,6 +133,12 @@ test('saved commands show and send only their confirmed targets', async()=>{
     await p.waitForFunction(()=>qa.calls.filter(x=>x[0]==='input').length===6);
     assert.deepEqual((await calls(p,'input')).at(-1).slice(1),['connection-1','test-group\r']);
     await p.evaluate(()=>qa.emit({type:'status',id:'connection-2',status:'connected'}));
+    await p.locator('#command-sensitive').check();
+    assert.equal(await card('all').getAttribute('aria-disabled'),'true');
+    assert.match(await card('all').getAttribute('aria-label'),/민감 입력 또는 인증 중/);
+    assert.equal(await card('active').getAttribute('aria-disabled'),'false');
+    await p.locator('#command-sensitive').uncheck();
+    assert.equal(await card('all').getAttribute('aria-disabled'),'false');
     await card('selected').click();
     await p.locator('.terminal-tab[data-connection-id="connection-2"]').evaluate(e=>e.dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true})));
     await p.locator('#message-ok').click(); await p.waitForTimeout(50);

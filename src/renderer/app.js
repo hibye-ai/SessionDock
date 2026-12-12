@@ -1615,7 +1615,9 @@ function snippetUnavailableReason(snippet){
   const scope=snippetScope(snippet);
   if(!['active','selected','all'].includes(scope))return '저장된 전송 대상을 확인해 주세요.';
   if(state.emptyWorkspace)return '명령을 보내려면 연결된 탭을 선택하세요.';
-  if(!commandTargets(scope).length)return scope==='active'?'현재 탭이 연결되어 있지 않습니다.':scope==='selected'?'연결된 탭을 Ctrl+클릭해 그룹을 선택하세요.':'전송할 연결된 세션이 없습니다.';
+  const targets=commandTargets(scope);
+  if(!targets.length)return scope==='active'?'현재 탭이 연결되어 있지 않습니다.':scope==='selected'?'연결된 탭을 Ctrl+클릭해 그룹을 선택하세요.':'전송할 연결된 세션이 없습니다.';
+  if(scope!=='active'&&(isSensitiveConnection(state.connections.get(state.active))||commandInputSensitive||targets.some(isSensitiveConnection)))return '민감 입력 또는 인증 중에는 여러 세션에 전송할 수 없습니다.';
   return '';
 }
 function updateSnippetAvailability(){
