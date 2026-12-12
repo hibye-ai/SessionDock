@@ -75,7 +75,8 @@ body.light .batch-options,body.light .batch-modal :is(input,select,textarea){bor
 /* Keep the selected device and its failure reason readable at every width. */
 .batch-preview-heading strong{white-space:normal;overflow-wrap:anywhere;max-height:5em;overflow:auto}
 .batch-result-table th{white-space:nowrap}
-.batch-device-error{padding:5px 12px;color:var(--danger);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:80px;overflow:auto;flex-shrink:0}
+.batch-device-error{padding:5px 12px;color:var(--muted);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:80px;overflow:auto;flex-shrink:0}
+.batch-device-error.error{color:var(--danger)}
 .batch-device-error:empty{display:none}
 @media(max-height:500px), (max-width:700px){
   .batch-shell{overflow:auto}

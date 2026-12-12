@@ -497,11 +497,11 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "757126880bf4327d7e955204a9b98da8ce2581ea94fbdec9dc4c7dff10d26c5e"
+      "sha256": "f750f3c167ce766226c9ebb80fc37b6e9dea706380e743b2cde3dd3bed8f5651"
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "031d92bafa6c3306ea1edc7adcc379a568df6ca62420e01d88558f874bd0ad6d"
+      "sha256": "2624e2df07dc1fc620c7cedd381e1b1432696c112dfcf6ffeef1999d276632f0"
     },
     {
       "path": "src/renderer/command-privacy.cjs",

@@ -116,6 +116,7 @@ test('batch results stay reachable and display failure details in small windows'
     await p.evaluate(()=>qa.setFinished());await openBatch(p);
     await p.locator('#batch-rows tr').first().waitFor();
     await p.locator('#batch-device-error').getByText(failureMessage).waitFor();
+    assert.equal(await p.locator('#batch-device-error').evaluate(e=>e.classList.contains('error')),true);
     assert.equal(await p.locator('#batch-output-page').textContent(),'출력 없음');
     assert.equal(await p.locator('#batch-output-range').textContent(),'');
     for(const [w,h] of [[640,360],[512,360],[426,240],[853,480],[1280,720]]){
@@ -124,6 +125,7 @@ test('batch results stay reachable and display failure details in small windows'
       assert.equal(await p.locator('#batch-device-error').innerText(),failureMessage);
       await p.locator('#batch-result-table-wrap').focus();await p.keyboard.press('ArrowDown');
       await p.waitForFunction(()=>document.querySelector('#batch-output').textContent.includes('장비 확인 결과'));
+      assert.equal(await p.locator('#batch-device-error').evaluate(e=>e.classList.contains('error')),false);
       await p.locator('#batch-output').scrollIntoViewIfNeeded();
       const output=await p.locator('#batch-output').boundingBox();assert.ok(output.height>=100);
       await p.locator('#batch-output').focus();assert.equal(await p.locator('#batch-output').evaluate(e=>e===document.activeElement),true);
