@@ -105,7 +105,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "4e364cf51e092eac069128e402d3f15bb537c62fc560441635c42c3303477bfe"
+      "sha256": "f7b24260ed8137057f3450d2ad43d5b03fccbf95fb95d64f372ff240f3114b9d"
     },
     {
       "path": "scripts/after-pack.cjs",
@@ -584,11 +584,11 @@
     },
     {
       "path": "src/renderer/session-finder.cjs",
-      "sha256": "39ca3dd8eee4b648fd5a6dd236a482f6841560b85682597a51e412d68a50f75b"
+      "sha256": "50a5aaf6319ff697d1d6d09415899b084b1f06f5ee19f6efbcfca117afceabbc"
     },
     {
       "path": "src/renderer/session-tree-model.cjs",
-      "sha256": "5a532ec8e775e9ccbce8335f0f92208c7da16d6fb11aae6e141784ef47266b3d"
+      "sha256": "68cdde992d9483fabc3e28c3b3e887c86e887fa3683a2921f209bda9b8a99aa9"
     },
     {
       "path": "src/renderer/shortcut-capture.cjs",
@@ -692,6 +692,10 @@
     {
       "path": "tests/session-data-feedback.test.cjs",
       "sha256": "436432504dde9f36c7e494c8d876c7519852d7045cac1c02b2f663bf628eff6b"
+    },
+    {
+      "path": "tests/session-search.test.cjs",
+      "sha256": "87dc6bb98c45d4e043eaa88875748877ffe23cb168124aca5e753f33817d98c1"
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",

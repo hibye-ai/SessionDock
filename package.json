@@ -13,7 +13,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "build:renderer": "node scripts/patch-ssh2-legacy.cjs && node scripts/patch-xterm-webgl.cjs && node scripts/patch-xterm-work-budget.cjs && esbuild src/renderer/app.js --bundle --platform=browser --outfile=src/renderer/bundle.js --minify --legal-comments=eof",
+    "build:renderer": "node scripts/patch-ssh2-legacy.cjs && node scripts/patch-xterm-webgl.cjs && node scripts/patch-xterm-work-budget.cjs && esbuild src/renderer/app.js --bundle --platform=browser --outfile=src/renderer/bundle.js --minify --charset=utf8 --legal-comments=eof",
     "dev": "npm run build:renderer && electron .",
     "test": "node --test --test-timeout=60000 tests/*.test.cjs",
     "test:integration": "node scripts/integration-test.cjs",
