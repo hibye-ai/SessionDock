@@ -501,7 +501,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "ad343986d806cd9a27f0106e6077decc55e1d1587839b6ec5cba650e48c07013"
+      "sha256": "4b7acfa71a02c7d99ab9b50281e263661a83dc8d52011a91ce413e4016ada99a"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",

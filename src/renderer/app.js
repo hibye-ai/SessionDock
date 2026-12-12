@@ -1629,7 +1629,7 @@ function updateSnippetAvailability(){
     card.setAttribute('aria-label',card.dataset.baseLabel+(reason?' · '+reason:''));
   });
 }
-let commandInputSensitive=false, commandInputOwner=null, commandConfirmationTargets=null;
+let commandInputSensitive=false, commandInputOwner=null, commandConfirmationTargets=null, commandConfirmationBroadcast=false;
 function clearCommandInput(){ $('command-input').value='';commandInputSensitive=false;commandDraft='';commandHistoryIndex=-1;hideCommandSuggestions(); }
 function syncCommandPrivacy(){
   const input=$('command-input'),control=$('command-sensitive');if(!input||!control)return false;
@@ -1648,7 +1648,8 @@ function syncCommandPrivacy(){
   updateCommandTargetLabel();
   // A prompt can arrive while a normal broadcast confirmation is open. Remove
   // its preview and cancel it before any input is dispatched.
-  if(commandConfirmationTargets?.some(({record})=>isSensitiveConnection(record))){
+  if(commandConfirmationTargets && (commandConfirmationTargets.some(({record})=>isSensitiveConnection(record)) ||
+    (commandConfirmationBroadcast && (isSensitiveConnection(c)||commandInputSensitive)))){
     $('message-body').replaceChildren();resolveMessage(false);
   }
   return sensitive;
@@ -1679,14 +1680,15 @@ async function sendCommand(command,forceAll=false,targetOverride=null,title='명
   try {
     if(sensitive)clearCommandInput();
     if(forceConfirm||targets.length>1||scope!=='active'||/[\r\n]/.test(command)){
-      if(!sensitive)commandConfirmationTargets=approved;
+      if(!sensitive){commandConfirmationTargets=approved;commandConfirmationBroadcast=scope!=='active';}
       const accepted=await message(title,`${targetLabel?`전송 범위: ${targetLabel}\n`:''}대상: ${targets.map(c=>c.name).join(', ')}\n${sensitive?'민감 입력을 전송합니다. 내용은 표시하거나 이력에 남기지 않습니다.':'아래 명령어를 전송하고 실행합니다.'}`,{confirm:true,...(sensitive?{}:{command})});
-      commandConfirmationTargets=null;if(!accepted)return;
+      commandConfirmationTargets=null;commandConfirmationBroadcast=false;if(!accepted)return;
       const currentTargets=commandTargets(scope);
       if(currentTargets.length!==approved.length||currentTargets.some(c=>!approved.some(item=>item.record===c&&item.id===c.id)))throw new Error('확인 중 전송 대상이 변경되었습니다. 다시 확인해 주세요.');
     }
     if(approved.some(({record,id})=>state.connections.get(id)!==record||record.status!=='connected'))throw new Error('확인 중 연결 대상이 변경되었습니다. 다시 확인해서 전송해 주세요.');
-    if(!sensitive&&approved.some(({record})=>isSensitiveConnection(record)))throw new Error('확인 중 인증 입력이 감지되어 전송을 취소했습니다. 현재 세션에서 민감 입력으로 전송하세요.');
+    if(!sensitive&&(approved.some(({record})=>isSensitiveConnection(record)) ||
+      (scope!=='active'&&(isSensitiveConnection(state.connections.get(state.active))||commandInputSensitive))))throw new Error('확인 중 인증 입력이 감지되어 전송을 취소했습니다. 현재 세션에서 민감 입력으로 전송하세요.');
     const payload=(sensitive?command:command.replace(/\r\n|\n/g,'\r').replace(/\r+$/,''))+'\r';
     // Keep a detected prompt protected through failure or a server that has
     // not replied yet. Fresh output releases it when a normal prompt returns.
@@ -1695,7 +1697,7 @@ async function sendCommand(command,forceAll=false,targetOverride=null,title='명
     if(results.some(result=>result.status==='rejected'))throw new Error('일부 세션에 명령어를 전송하지 못했습니다. 대상별 연결 상태를 확인해 주세요.');
     if(!sensitive)for(const {record} of approved){record.commandHistory??=[];record.commandHistory=record.commandHistory.filter(item=>item!==command);record.commandHistory.unshift(command);record.commandHistory.length=Math.min(record.commandHistory.length,100);}
     clearCommandInput();if(!state.emptyWorkspace)state.connections.get(state.active)?.terminal.focus();
-  } finally { commandConfirmationTargets=null;state.commandSending=false;updateStatus(); }
+  } finally { commandConfirmationTargets=null;commandConfirmationBroadcast=false;state.commandSending=false;updateStatus(); }
 }
 let commandSuggestions=[],commandSuggestionIndex=-1,commandHistoryIndex=-1,commandDraft='';
 // IME composition state for the command bar. Enter that confirms a hangul

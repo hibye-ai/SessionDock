@@ -176,6 +176,33 @@ test('saved command confirmation is cancelled when a target begins authenticatio
       await p.waitForFunction(()=>document.querySelector('.snippet-card[data-snippet-id="all"]').getAttribute('aria-disabled')==='false');
       assert.equal(await card('selected').getAttribute('aria-disabled'),'false');
     }
+    // The active tab is not in the selected group. A real asynchronous prompt
+    // from that tab must also cancel a pending group confirmation.
+    await card('selected').click();await p.locator('#message-dialog[open]').waitFor();
+    await p.evaluate(()=>qa.emit({type:'data',id:'connection-2',data:btoa('Password:')}));
+    await p.waitForFunction(()=>!document.querySelector('#message-dialog').open);
+    assert.equal((await calls(p,'input')).length,0);
+    await card('selected').dispatchEvent('contextmenu',{button:2,clientX:50,clientY:50,bubbles:true});
+    assert.equal(await p.getByRole('menuitem',{name:'선택한 탭 그룹에 전송'}).isDisabled(),true);
+    await p.keyboard.press('Escape');await card('selected').focus();await p.keyboard.press('Enter');
+    assert.equal(await p.locator('#message-dialog').evaluate(e=>e.open),false);
+    assert.equal((await calls(p,'input')).length,0);
+    await p.evaluate(()=>qa.emit({type:'data',id:'connection-2',data:btoa('\r\nrouter#')}));
+    await p.waitForFunction(()=>document.querySelector('.snippet-card[data-snippet-id="selected"]').getAttribute('aria-disabled')==='false');
+    // A synthetic toggle covers the same transition even though the modal
+    // prevents pointer access to the control while it is open.
+    await card('selected').click();await p.locator('#message-dialog[open]').waitFor();
+    await p.evaluate(()=>{const control=document.querySelector('#command-sensitive');control.checked=true;control.dispatchEvent(new Event('change',{bubbles:true}));});
+    await p.waitForFunction(()=>!document.querySelector('#message-dialog').open);
+    assert.equal((await calls(p,'input')).length,0);
+    assert.equal(await card('selected').getAttribute('aria-disabled'),'true');
+    await p.locator('#command-sensitive').uncheck();
+    assert.equal(await card('selected').getAttribute('aria-disabled'),'false');
+    assert.equal(await p.locator('#message-dialog').evaluate(e=>e.open),false);
+    assert.equal((await calls(p,'input')).length,0);
+    await card('selected').click();await p.locator('#message-dialog[open]').waitFor();
+    await p.locator('#message-ok').click();await p.waitForFunction(()=>qa.calls.filter(x=>x[0]==='input').length===1);
+    assert.deepEqual((await calls(p,'input')).map(x=>x.slice(1)),[['connection-1','test-group\r']]);
     await p.close();
   } finally { await browser.close(); fs.rmSync(root,{recursive:true,force:true}); }
 });
