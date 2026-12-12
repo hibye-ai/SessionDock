@@ -517,7 +517,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "3d71020f619706208536e136a0f09f4078328e32b1b7efdf6db016f9caa2907e"
+      "sha256": "9fcb3fd424e85a29ec14b6363d8acb06047f08869f2b079cef5c0a4d735f6f5e"
     },
     {
       "path": "src/renderer/font-picker.css",

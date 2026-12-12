@@ -140,9 +140,22 @@ test('batch results stay reachable and display failure details in small windows'
     await p.setViewportSize({width:1024,height:576});await openPublish(p);await p.keyboard.press('Escape');
     await p.setViewportSize({width:426,height:240});await openPublish(p);
     for(const selector of ['#folder-publish-title','#folder-publish-summary','#folder-publish-cancel','#folder-publish-replace','#folder-publish-confirm']){const b=await p.locator(selector).boundingBox(),d=await p.locator('#folder-publish-dialog').boundingBox();assert.ok(b.y>=d.y&&b.y+b.height<=d.y+d.height,selector);}
+    const preview=p.locator('.folder-publish-scroll');
+    assert.ok((await preview.boundingBox()).height>=60);
+    await preview.scrollIntoViewIfNeeded();await preview.focus();
+    assert.ok(await preview.evaluate(e=>e.scrollWidth>e.clientWidth));
+    await preview.evaluate(e=>{e.scrollLeft=e.scrollWidth;e.scrollTop=e.scrollHeight});
+    assert.ok(await preview.evaluate(e=>e.scrollLeft>0));
+    assert.equal(await preview.locator('tbody tr').count(),2);
     setNative({open:true,confirm:true,mutateDest:true});await p.locator('#folder-publish-replace').click();await p.waitForFunction(()=>document.querySelector('#folder-publish-error').textContent.includes('다시 선택'));
     assert.equal(JSON.parse(fs.readFileSync(sharedFile,'utf8')).marker,'선택 중 변경');
     for(const selector of ['#folder-publish-summary','#folder-publish-error','#folder-publish-replace']){const b=await p.locator(selector).boundingBox(),d=await p.locator('#folder-publish-dialog').boundingBox();assert.ok(b.y>=d.y&&b.y+b.height<=d.y+d.height,selector);}
+    assert.ok((await preview.boundingBox()).height>=60);await preview.scrollIntoViewIfNeeded();await preview.focus();
+    await preview.evaluate(e=>{e.scrollLeft=0;e.scrollTop=0});
+    const cell=preview.locator('tbody tr:first-child td:first-child');await cell.scrollIntoViewIfNeeded();
+    assert.equal(await cell.evaluate(e=>{const r=e.getBoundingClientRect(),x=Math.max(r.left,0)+3,y=(Math.max(r.top,0)+Math.min(r.bottom,innerHeight))/2;return e.contains(document.elementFromPoint(x,y));}),true);
+    await preview.hover();await p.mouse.wheel(0,100);await p.keyboard.press('End');
+    assert.equal(await trial(p,'#folder-publish-replace'),true);
     await p.keyboard.press('Escape');
 
     for(const [w,h] of [[426,240],[455,256],[512,288],[640,360]]){
