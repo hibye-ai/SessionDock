@@ -1,5 +1,6 @@
 import { applyPasswordVisibility } from './password-visibility.js';
 import { foldRanges } from '../lib/batch-search.cjs';
+import { batchTimingError } from '../lib/batch-timing.cjs';
 const $=id=>document.getElementById(id);
 function node(tag,cls='',text){const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 const STATUS={queued:'대기',connecting:'접속 중',login:'로그인 중',running:'명령 실행 중',success:'완료',error:'실패',cancelled:'취소'};
@@ -43,7 +44,7 @@ export function installBatchUI({api,toast,showError}){
     // command (from an older template) is kept instead of being downgraded.
     g.enableCommand=g.useEnable?(g.enableCommand||ENABLE_COMMAND):'';form.elements.enableCommand.value=g.enableCommand;}
   function nextGroupName(){const used=new Set(groups.map(g=>g.name.trim()));let index=groups.length+1;while(used.has(`예시 그룹 ${index}`))index++;return `예시 그룹 ${index}`;}
-  function list(){const key=JSON.stringify([selected,!!summary?.active,starting,groups.map(g=>g.name)]);if(key===listKey)return;listKey=key;const locked=!!summary?.active||starting;const target=$('batch-group-list');target.replaceChildren();groups.forEach((g,index)=>{const button=node('button',index===selected?'selected':'',g.name||`그룹 ${index+1}`);button.type='button';button.disabled=locked;button.addEventListener('click',()=>{saveGroup();selected=index;renderGroup();});target.append(button);});$('batch-remove').disabled=groups.length<=1||locked;}
+  function list(){const key=JSON.stringify([selected,!!summary?.active,starting,groups.map(g=>g.name)]);if(key===listKey)return;listKey=key;const locked=!!summary?.active||starting;const target=$('batch-group-list');target.replaceChildren();groups.forEach((g,index)=>{const button=node('button',index===selected?'selected':'',g.name||`그룹 ${index+1}`);button.type='button';button.disabled=locked;button.addEventListener('click',()=>{saveGroup();clearTimingError();selected=index;renderGroup();});target.append(button);});$('batch-remove').disabled=groups.length<=1||locked;}
   function renderGroup(){const g=groups[selected];if(!g){selected=0;return;}if(g.useEnable===undefined)g.useEnable=!!g.enableCommand;for(const name of FIELDS){const field=form.elements.namedItem(name);if(field.type==='checkbox')field.checked=g[name];else field.value=g[name];}lastProtocol=form.elements.protocol.value;concealSecrets();authentication();list();syncTemplateButtons();}
   // `enable` is a fixed command, so the checkbox alone decides whether a
   // privilege transition runs. Its password is requested only if the device asks.
@@ -101,7 +102,29 @@ export function installBatchUI({api,toast,showError}){
     // credential dropdown back to '직접 입력' resurrects the old key/agent state.
     g.authType='password';g.privateKeyPath='';g.agentPath='';
     templateBindings.set(g,{id:item.id,name:item.name,snapshot:templateFingerprint(item)});renderGroup();invalidate();}
-  function invalidate(){previewRevision++;formRevision++;token=null;$('batch-run').disabled=true;$('batch-plan').hidden=true;api.clearBatchPreview().catch(fail);}
+  function clearTimingError(){const old=$('batch-timing-error');if(!old)return;const field=form.elements.namedItem('quietMs');field.removeAttribute('aria-describedby');old.remove();}
+  function invalidate(){clearTimingError();$('batch-error').textContent='';previewRevision++;formRevision++;token=null;$('batch-run').disabled=true;$('batch-plan').hidden=true;api.clearBatchPreview().catch(fail);}
+  function checkTiming(){
+    for(let index=0;index<groups.length;index++){
+      const g=groups[index], timeout=g.timeoutMs, quiet=g.quietMs, login=g.connectTimeoutMs;
+      // Leave primitive/range errors to the existing plan validation.
+      if(!Number.isInteger(timeout)||timeout<1000||timeout>300000||!Number.isInteger(quiet)||quiet<100||quiet>10000||!Number.isInteger(login)||login<1000||login>300000)continue;
+      const completion=g.completion??(typeof g.prompt==='string'&&g.prompt.trim()?'prompt':'quiet');
+      const problem=batchTimingError({responseTimeoutMs:timeout,timeoutMs:timeout,quietMs:quiet,loginTimeoutMs:login,completion});
+      if(!problem)continue;
+      const milliseconds=value=>`${value.toLocaleString('ko-KR')}ms`;
+      const messages={
+        'quiet-timeout':`응답 제한 시간(${milliseconds(timeout)}) 이하로 입력하세요.`,
+        'quiet-prompt':`완료 문구 사용 시 응답 제한 시간(${milliseconds(timeout)})보다 작게 입력하세요.`,
+        'quiet-login':`연결 제한 시간(${milliseconds(login)})보다 작게 입력하세요.`,
+      };
+      selected=index;renderGroup();clearTimingError();form.querySelector('.batch-options').open=true;
+      const field=form.elements.namedItem('quietMs'),notice=node('span','form-error',messages[problem]||'시간 설정을 확인해 주세요.');
+      notice.id='batch-timing-error';notice.setAttribute('role','alert');field.after(notice);field.setAttribute('aria-describedby',notice.id);
+      field.scrollIntoView({block:'center'});field.focus({preventScroll:true});return false;
+    }
+    return true;
+  }
   function fileResultCurrent(at,groupAt,editAt,request,kind){return dialog.open&&dialogRevision===at&&!starting&&!summary?.active&&groups[selected]===groupAt&&formRevision===editAt&&(kind==='import'?importRequest:keyRequest)===request;}
   const resultsVisible=()=>dialog.open&&!$('batch-results').hidden;
   function tab(result){$('batch-config').hidden=result;$('batch-results').hidden=!result;$('batch-config-tab').setAttribute('aria-pressed',String(!result));$('batch-results-tab').setAttribute('aria-pressed',String(result));if(result)concealSecrets();update();if(result)refresh().catch(fail);}
@@ -231,7 +254,7 @@ export function installBatchUI({api,toast,showError}){
   form.addEventListener('submit',e=>e.preventDefault());form.addEventListener('input',e=>{if(templateBar.contains(e.target))return;saveGroup();invalidate();if(document.activeElement===form.elements.name)list();});form.addEventListener('change',e=>{if(templateBar.contains(e.target))return;if(e.target===form.elements.useEnable){saveGroup();authentication();invalidate();return;}if(e.target===form.elements.protocol){const previous=lastProtocol==='telnet'?23:22,next=e.target.value==='telnet'?23:22;const port=form.elements.port.value.trim();if(!port||Number(port)===previous)form.elements.port.value=String(next);lastProtocol=e.target.value;saveGroup();}authentication();invalidate();});$('batch-concurrency').addEventListener('input',invalidate);
   action('batch-add',()=>{saveGroup();if(groups.length>=100)throw new Error('그룹은 최대 100개까지 추가할 수 있습니다.');groups.push({...group(groups.length+1),name:nextGroupName()});selected=groups.length-1;renderGroup();invalidate();});action('batch-remove',()=>{if(groups.length<=1)return;saveGroup();groups.splice(selected,1);selected=Math.max(0,Math.min(selected,groups.length-1));renderGroup();invalidate();});
   action('batch-key',async()=>{if(starting)return;const at=dialogRevision,edit=formRevision,request=++keyRequest,groupAt=groups[selected];try{const file=await api.chooseKey();if(file&&fileResultCurrent(at,groupAt,edit,request,'key')){form.elements.privateKeyPath.value=file;saveGroup();invalidate();}}catch(e){if(fileResultCurrent(at,groupAt,edit,request,'key'))fail(e);}});action('batch-import',async()=>{if(starting)return;const at=dialogRevision,edit=formRevision,request=++importRequest,groupAt=groups[selected];try{const text=await api.importBatchTargets();if(text!==null&&fileResultCurrent(at,groupAt,edit,request,'import')){form.elements.targets.value=text;saveGroup();invalidate();}}catch(e){if(fileResultCurrent(at,groupAt,edit,request,'import'))fail(e);}});
-  action('batch-preview-plan',async()=>{if(starting)return;saveGroup();const preview=++previewRevision;$('batch-error').textContent='';
+  action('batch-preview-plan',async()=>{if(starting)return;saveGroup();const preview=++previewRevision;$('batch-error').textContent='';clearTimingError();if(!checkTiming()){token=null;$('batch-run').disabled=true;$('batch-plan').hidden=true;return;}
     // A preview that fails starts nothing: no job, no new rows, and the previous
     // result stays on screen. Say that explicitly instead of leaving the operator
     // to wonder whether the old failure came from this click.

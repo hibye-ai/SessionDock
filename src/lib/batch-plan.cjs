@@ -1,5 +1,6 @@
 'use strict';
 const net=require('node:net');
+const {batchTimingError}=require('./batch-timing.cjs');
 const {sanitizeSession}=require('./session-store.cjs');
 const {sshCompatibility}=require('./ssh-compatibility.cjs');
 const MAX_DEVICES=5000,MAX_GROUPS=100;
@@ -107,7 +108,7 @@ function normalizePlan(input,resolveCredential,options={}){
     // A quiet command tests completion before its idle deadline, so equal
     // values are usable. Prompt mode and login still have fixed deadlines and
     // need time to receive a prompt *before* their quiet interval begins.
-    if(group.responseTimeoutMs>group.timeoutMs||group.quietMs>group.timeoutMs||(group.completion!=='quiet'&&group.quietMs===group.timeoutMs)||group.quietMs>=group.loginTimeoutMs)throw new Error('첫 응답 대기는 응답 제한 시간 이하여야 합니다. 출력 완료 대기는 로그인·초기 프롬프트 대기보다 짧고 응답 제한 시간 이하여야 합니다. 완료 문구를 쓰면 응답 제한 시간보다도 짧아야 합니다.');
+    if(batchTimingError(group))throw new Error('첫 응답 대기는 응답 제한 시간 이하여야 합니다. 출력 완료 대기는 로그인·초기 프롬프트 대기보다 짧고 응답 제한 시간 이하여야 합니다. 완료 문구를 쓰면 응답 제한 시간보다도 짧아야 합니다.');
     if(/[\r\n]/.test(group.enableCommand))throw new Error('권한 전환 명령에 줄바꿈을 넣을 수 없습니다.');
     if(!['prompt','quiet'].includes(group.completion))throw new Error('명령 완료 조건이 올바르지 않습니다.');
     if(/[\r\n]/.test(group.prompt))throw new Error('완료 프롬프트는 한 줄로 입력해 주세요.');
