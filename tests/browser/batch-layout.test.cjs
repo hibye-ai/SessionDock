@@ -79,7 +79,7 @@ async function setup(width=1024,height=576,deviceScaleFactor=1.25) {
         const target=rows.find(r=>r.id===rowId)||{id:rowId,host:'192.0.2.50',port:2200,group:'새 그룹',statusText:'완료'},output=rowId===11?'장비 확인 결과\nshow version\n버전 예시\nshow interfaces\n예시 포트 업\n'.repeat(3000):'';
         return {...target,...(rowId===11?{message:'출력 안정화 조건으로 완료했습니다.',transport:{authType:'password',enterKey:'cr'}}:{}),output:output.slice(offset,offset+65536),offset,requestedOffset:offset,totalChars:output.length,commands:rowId===11?[{index:1,command:'show version',outputOffset:8},{index:2,command:'show interfaces',outputOffset:30}]:[]};
       },
-      exportBatch:async opts=>{record('exportBatch',opts);if(qa.exportMode==='deferred')return new Promise((resolve,reject)=>{qa.resolveExport=resolve;qa.rejectExport=reject});if(qa.exportMode==='reject')throw Error('RAW_PATH');if(qa.exportMode==='cancel')return null;return {devices:2,opened:qa.exportMode==='success',openError:'RAW_PATH',path:'/tmp/검증용결과.xlsx'};},
+      exportBatch:async opts=>{record('exportBatch',opts);if(qa.exportMode==='deferred')return new Promise((resolve,reject)=>{qa.resolveExport=resolve;qa.rejectExport=reject});if(qa.exportMode==='reject')throw Error('RAW_PATH');if(qa.exportMode==='excel-limit')throw Error("Error invoking remote method 'batch:export': Error: Excel의 행 제한을 초과했습니다. 장비를 나눠 저장하거나 TXT로 저장해 주세요.");if(qa.exportMode==='cancel')return null;return {devices:2,opened:qa.exportMode==='success',openError:'RAW_PATH',path:'/tmp/검증용결과.xlsx'};},
       writeClipboard:async value=>record('writeClipboard',value.length),
       previewFolderSharedExport:async input=>{record('publishPreview',input);return localPublish('preview',input);},
       saveFolderSharedExport:async input=>{record('publishSave',input.mode);return localPublish('save',input);},
@@ -136,7 +136,7 @@ test('batch results stay reachable and display failure details in small windows'
       await p.locator('#batch-search').fill('');await p.locator('#batch-result-table-wrap').focus();await p.keyboard.press('ArrowUp');
       await p.locator('#batch-device-error').getByText(failureMessage).waitFor();
     }
-    for(const [mode,format,expected] of [['openfail','xlsx','파일은 저장했지만 열지 못했습니다'],['reject','txt','결과를 저장하지 못했습니다'],['cancel','xlsx','결과 저장을 취소했습니다'],['success','txt','저장하고 열었습니다']]){
+    for(const [mode,format,expected] of [['openfail','xlsx','파일은 저장했지만 열지 못했습니다'],['reject','txt','결과를 저장하지 못했습니다'],['excel-limit','xlsx','장비를 나눠 저장하거나 TXT로 저장'],['cancel','xlsx','결과 저장을 취소했습니다'],['success','txt','저장하고 열었습니다']]){
       await p.evaluate(mode=>{qa.exportMode=mode},mode);await p.locator('#batch-export-'+format).click();await p.waitForFunction(text=>document.querySelector('#batch-export-feedback').textContent.includes(text),expected);
       assert.equal(await p.getByText('RAW_PATH').count(),0);
     }

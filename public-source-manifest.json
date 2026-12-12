@@ -504,8 +504,12 @@
       "sha256": "c8841998151fe6d24477344ed152a942044dceebcf53bf31485ad3a1397fe4a3"
     },
     {
+      "path": "src/renderer/batch-export-feedback.cjs",
+      "sha256": "3d83a40dcf746ab5ffaddab850e23d79c971a9b1c0d42031a016a9185484edba"
+    },
+    {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "5a98e8b29ff65ff5f2d90784d20f8347b6e5ec9bcbf0e53c98f8a3e3c820e578"
+      "sha256": "f9a772caeee571356db8fa5d6bad3d204a7edeeb9ab3c6c53eeccda76c47f5c7"
     },
     {
       "path": "src/renderer/batch.css",
@@ -645,6 +649,10 @@
     {
       "path": "src/renderer/windterm-shortcuts.cjs",
       "sha256": "c9ef8095bbe4fdce418d22a6f60ec2a7873778260b45f422c3e198cf05bba04e"
+    },
+    {
+      "path": "tests/batch-export-feedback.test.cjs",
+      "sha256": "baff3ac8f0ae7b20a7f767c59925fdf61e6d0745fc62c3e08ed0b9d17eac813f"
     },
     {
       "path": "tests/batch-timing.test.cjs",

@@ -1,6 +1,7 @@
 import { applyPasswordVisibility } from './password-visibility.js';
 import { foldRanges } from '../lib/batch-search.cjs';
 import { batchTimingError } from '../lib/batch-timing.cjs';
+import { batchExportErrorText } from './batch-export-feedback.cjs';
 const $=id=>document.getElementById(id);
 function node(tag,cls='',text){const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 const STATUS={queued:'대기',connecting:'접속 중',login:'로그인 중',running:'명령 실행 중',success:'완료',error:'실패',cancelled:'취소'};
@@ -320,7 +321,7 @@ export function installBatchUI({api,toast,showError}){
     exporting=true;const exportJobId=summary.id,exportDialogRevision=dialogRevision;const exportIsCurrent=()=>dialog.open&&dialogRevision===exportDialogRevision&&summary?.id===exportJobId;$('batch-export-feedback').textContent='';update();
     try{
       const filter=$('batch-export-filter').checked;const result=await api.exportBatch({jobId:exportJobId,format,...(filter?filters():{})});if(!exportIsCurrent())return;const feedback=$('batch-export-feedback');feedback.textContent=!result?'결과 저장을 취소했습니다.':result.opened===false?'파일은 저장했지만 열지 못했습니다. 저장 위치에서 직접 열어 주세요.':`${result.devices}개 장비 결과를 저장하고 열었습니다.`;feedback.scrollIntoView({block:'nearest'});
-    }catch{if(!exportIsCurrent())return;const feedback=$('batch-export-feedback');feedback.textContent='결과를 저장하지 못했습니다. 다시 시도해 주세요.';feedback.scrollIntoView({block:'nearest'});}finally{exporting=false;update();}});
+    }catch(error){if(!exportIsCurrent())return;const feedback=$('batch-export-feedback');feedback.textContent=batchExportErrorText(error);feedback.scrollIntoView({block:'nearest'});}finally{exporting=false;update();}});
   update();renderGroup();return {open:async()=>{if(!dialog.open){cleanupClosed();dialog.showModal();closeCleaned=false;dialogRevision++;formRevision++;importRequest++;keyRequest++;}$('batch-error').textContent='';const at=dialogRevision;await credentials(at);if(!dialog.open||at!==dialogRevision)return;
     // Templates are machine-local and cheap; refresh them on every open so a
     // template saved in another window/session is immediately selectable.
