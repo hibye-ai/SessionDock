@@ -13,7 +13,7 @@ function errorFeedback(error,{folderCount}={}){
  let displayed=message;
  if(core){
   let action='CSV 내용과 열 설정을 확인한 뒤 파일을 다시 선택하세요.';
-  if(core==='CSV는 UTF-8 20 MiB 이하만 지원합니다.')action='파일을 나눠 저장한 뒤 다시 선택하세요.';
+  if(core==='CSV는 UTF-8 20 MiB 이하만 지원합니다.')action='파일 크기를 줄인 뒤 다시 선택하세요.';
   else if(core==='최대 10,000행입니다.')action='행 수를 줄인 뒤 파일을 다시 선택하세요.';
   else if(core==='열이 너무 많습니다.')action='열 수를 줄인 뒤 파일을 다시 선택하세요.';
   else if(core.startsWith('CSV 따옴표'))action='따옴표 형식을 수정한 뒤 파일을 다시 선택하세요.';

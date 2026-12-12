@@ -22,7 +22,7 @@ test('CSV feedback preserves internal errors and gives an action appropriate to 
   assert.equal(feedback(quote,options),'CSV 따옴표가 닫히지 않았습니다. 따옴표 형식을 수정한 뒤 파일을 다시 선택하세요.');
   assert.equal(errorFeedback(quote,options).diagnostic,quote.message);
   const size=failure('x'.repeat(20*1024*1024+1),options);
-  assert.equal(feedback(size,options),'CSV는 UTF-8 20 MiB 이하만 지원합니다. 파일을 나눠 저장한 뒤 다시 선택하세요.');
+  assert.equal(feedback(size,options),'CSV는 UTF-8 20 MiB 이하만 지원합니다. 파일 크기를 줄인 뒤 다시 선택하세요.');
   assert.match(feedback(failure('a"b',options),options),/따옴표 형식을 수정/);
   assert.match(feedback(failure('x,'.repeat(23),options),options),/열 수를 줄인/);
   assert.match(feedback(failure('a\n'.repeat(10002),options),options),/행 수를 줄인/);

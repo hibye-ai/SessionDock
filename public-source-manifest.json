@@ -580,7 +580,7 @@
     },
     {
       "path": "src/renderer/session-data-feedback.cjs",
-      "sha256": "a1a91db30118e07745a32800f7d361269c17e3d7424664637b6f74d6722ede45"
+      "sha256": "3aa3325dd2bc6eafdfaf08a73e58dda755a4b82d51d139a2f27805cbb4e72ae6"
     },
     {
       "path": "src/renderer/session-finder.cjs",
@@ -691,7 +691,7 @@
     },
     {
       "path": "tests/session-data-feedback.test.cjs",
-      "sha256": "e6deecf2ba42887eb42482bb72fbfb3b2356c6bbf97eb5b0e244af2e21b914e9"
+      "sha256": "a64c7f9d36881a20b094a6aefb384cbb0dafb3fe7bf1ab352a8e3400e250987d"
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
