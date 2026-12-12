@@ -1,4 +1,5 @@
 import { errorFeedback, setFeedback } from './session-data-feedback.cjs';
+import { updateErrorText } from './update-error-feedback.cjs';
 import { createCompositionOwnership } from './ime-composition.js';
 import { installTerminalCompatibility } from './terminal-compatibility.cjs';
 import { installOperationsUI } from './operations-ui.js';
@@ -236,8 +237,8 @@ async function respondUpdateNotice(install) {
       if (!await prepareAndInstallUpdate(expected)) toast('업데이트 설치를 취소했습니다.');
     } else if (install) toast('업데이트가 변경되었습니다. 다시 확인해 주세요.', true);
   } catch (error) {
-    if ($('update-notice-dialog').open) $('update-notice-error').textContent = error.message;
-    else showError(error);
+    if ($('update-notice-dialog').open) $('update-notice-error').textContent = updateErrorText(error);
+    else toast(updateErrorText(error), true);
   } finally {
     updateNoticeResponding = false; buttons.forEach(id => { $(id).disabled = false; });
   }
@@ -2223,7 +2224,6 @@ listen('update-open-website',()=>api.openUpdateWebsite());
 listen('browse-update-directory',async()=>{if(!$('update-local-folder').checked)return;const directory=await api.chooseUpdateDirectory();if(directory && $('update-local-folder').checked){formValue($('settings-form'),'updateDirectory',directory);updateSettingsFooter();}});
 listen('update-check',async()=>{if($('update-check').disabled)return;try{requireAppliedUpdateSettings();$('update-check').disabled=true;showSettingsUpdateOffer({},'확인 중…');showSettingsUpdateOffer(await api.checkUpdate(),'새 업데이트가 없습니다.');}catch(error){$('update-result').textContent=updateErrorText(error);}finally{$('update-check').disabled=false;}});
 listen('update-install',async()=>{if($('update-install').disabled)return;let started=false;try{requireAppliedUpdateSettings();if(!settingsUpdateOffer)return;$('update-install').disabled=true;$('update-check').disabled=true;$('update-result').textContent='업데이트 파일 준비 중…';started=await prepareAndInstallUpdate(settingsUpdateOffer);if(!started)$('update-result').textContent='업데이트 설치를 취소했습니다.';}catch(error){$('update-result').textContent=updateErrorText(error);}finally{if(!started){$('update-install').disabled=false;$('update-check').disabled=false;}}});
-function updateErrorText(error) { return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''); }
 $('session-search').addEventListener('input',e=>{state.search=e.target.value;renderSessions();});
 // ↓ from the search box enters the result tree at the first match.
 $('session-search').addEventListener('keydown',event=>{if(event.key!=='ArrowDown'||event.isComposing)return;const items=treeView?.items||[],first=items.find(item=>item.kind==='session')||items[0];if(!first)return;event.preventDefault();moveTreeFocus(first);});for(const filter of ['all','favorite','online'])listen(`filter-${filter}`,()=>{state.filter=filter;renderSessions();});
@@ -2287,7 +2287,7 @@ async function showUpdateResult() {
   do {
     const result = await api.updateResult();
     if (result) {
-      toast(result.ok ? '버전 ' + result.version + ' 업데이트가 완료되었습니다.' + (result.cleanupError ? ' 임시 파일 정리를 다시 시도합니다.' : '') : '업데이트 실패: ' + String(result.error || '다시 확인해 주세요.'), !result.ok);
+      toast(result.ok ? '버전 ' + result.version + ' 업데이트가 완료되었습니다.' + (result.cleanupError ? ' 임시 파일 정리를 다시 시도합니다.' : '') : '업데이트 실패: ' + updateErrorText(result.error || '다시 확인해 주세요.'), !result.ok);
       await api.acknowledgeUpdateResult(result.resultId);
       return;
     }

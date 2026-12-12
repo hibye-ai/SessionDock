@@ -493,7 +493,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "673e2db22f4e8ee263e6e34daa4684be90c1e7f0c528f35d5927823ef931336b"
+      "sha256": "3b07b29360de495e0f02f1a98617ec7e49b03ef24095f94b520df249f7c5999a"
     },
     {
       "path": "src/renderer/batch-ui.js",
@@ -631,6 +631,10 @@
       "sha256": "07e217b21c83bfc99c93214e790832f7f5143840eda66b9c7c8f4cfb918323e8"
     },
     {
+      "path": "src/renderer/update-error-feedback.cjs",
+      "sha256": "797856e8d43ea9813bf5fec41765644bc72f891754aeabf28c5066875df000c5"
+    },
+    {
       "path": "src/renderer/windterm-shortcuts.cjs",
       "sha256": "c9ef8095bbe4fdce418d22a6f60ec2a7873778260b45f422c3e198cf05bba04e"
     },
@@ -680,6 +684,10 @@
     {
       "path": "tests/unsigned-release-fixture.cjs",
       "sha256": "322b72fef271e2832192893728a3b1611f6ad9a35d00038494243d617ea57b91"
+    },
+    {
+      "path": "tests/update-error-feedback.test.cjs",
+      "sha256": "6cf8600ab5c966f7e4e0f469412b44cbbec18aff2990f06a7ef9d60a200587dc"
     },
     {
       "path": "tests/update-internet.test.cjs",
