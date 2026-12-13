@@ -158,3 +158,71 @@ for(const action of ['resend','restart'])test('small retry dialog requires appro
   assert.deepEqual(peer.metrics.connections,restart?[original,original]:
     [['terminal length 0','show clock','show interfaces'],['terminal length 0','show interfaces']]);
 });
+
+test('late TXT failure stays actionable across tabs and reopen without applying the new job filters',async t=>{
+  const bundle=await build({entryPoints:['src/renderer/batch-ui.js'],bundle:true,write:false,globalName:'batchUI'});
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.setContent('<html><body></body></html>');
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.evaluate(async()=>{
+    const old={id:'old-job-01',status:'pending',startedAt:'2026-01-01T00:00:00Z'};
+    const summary={id:'new-job-02',active:true,counts:{running:1},total:1,autoSave:{status:'pending'},previousAutoSaves:[old]};
+    window.requests=[];window.messages=[];
+    window.queueFull=full=>{
+      summary.active=false;summary.counts={error:1};summary.recoveryFull=full;
+      summary.previousAutoSaves=full?[{...old,status:'failed'},{...old,id:'other',status:'pending'}]:[];
+      ui.onEvent({type:'batch',summary:structuredClone(summary)});
+    };
+    window.publish=status=>{
+      summary.previousAutoSaves=status?[{...old,status}]:[];
+      ui.onEvent({type:'batch',summary:structuredClone(summary)});
+    };
+    const api={
+      listCredentials:async()=>[],listBatchTemplates:async()=>({templates:[],revision:'empty'}),
+      batchSummary:async()=>structuredClone(summary),batchRows:async()=>({rows:[],total:0}),clearBatchPreview:async()=>{},
+      exportBatch:async input=>{
+        requests.push(input);
+        if(requests.length===1)return null;
+        if(requests.length===2)throw new Error('private path');
+        publish(null);return {devices:2,opened:true};
+      },
+      discardBatchRecovery:async id=>{window.discardId=id;return false;}
+    };
+    window.ui=batchUI.installBatchUI({api,toast:message=>messages.push(message)});
+    await ui.open();
+  });
+  const click=id=>page.click('#batch-'+id);
+  assert.match(await page.innerText('#batch-recovery-info'),/저장 중/);
+  assert.equal(await page.isVisible('#batch-recover-txt'),false);
+  await click('hide');
+  await page.evaluate(async()=>{publish('failed');await ui.open();});
+  assert.match(await page.innerText('#batch-recovery-info'),/old-job-.*실패/);
+  assert.match(await page.innerText('#batch-job-identity'),/new-job-/);
+  assert.equal(await page.isDisabled('#batch-export-txt'),true);
+  await page.selectOption('#batch-status','success');
+  await page.check('#batch-export-filter');
+  await click('config-tab');
+  await click('discard-txt');
+  assert.equal(await page.evaluate(()=>discardId),'old-job-01');
+  await click('recover-txt');
+  assert.match(await page.evaluate(()=>messages.at(-1)),/취소/);
+  await click('recover-txt');
+  assert.doesNotMatch(await page.innerText('#batch-error'),/private path/);
+  assert.equal(await page.isEnabled('#batch-recover-txt'),true);
+  await click('recover-txt');
+  assert.deepEqual(await page.evaluate(()=>requests),Array(3).fill({jobId:'old-job-01',format:'txt',recoverAutoSave:true}));
+  assert.equal(await page.isVisible('#batch-recovery'),false);
+  await click('results-tab');
+  assert.equal(await page.inputValue('#batch-status'),'success');
+  assert.match(await page.innerText('#batch-job-identity'),/new-job-/);
+  await page.evaluate(()=>queueFull(true));
+  assert.equal(await page.isDisabled('#batch-failed'),true);
+  assert.equal(await page.isEnabled('#batch-export-txt'),true);
+  assert.equal(await page.isEnabled('#batch-recover-txt'),true);
+  await page.evaluate(()=>queueFull(false));
+  assert.equal(await page.isEnabled('#batch-failed'),true);
+  assert.equal(await page.isVisible('#batch-recovery'),false);
+});

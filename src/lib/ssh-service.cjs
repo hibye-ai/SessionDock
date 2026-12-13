@@ -1704,6 +1704,12 @@ class SshService {
         : await this._sftpRequest(connection, sftp, done => sftp.stat(remote, done), signal);
       check();
       if (!stats.isFile()) throw new ServiceError('일반 파일만 전송할 수 있습니다.', 'INVALID_FILE');
+      // A missing size is allowed by SFTP. An invalid or imprecise size cannot
+      // be compared reliably; reject it before opening a file on either side.
+      if (direction === 'download' && stats.size != null
+        && (!Number.isSafeInteger(stats.size) || stats.size < 0)) {
+        throw new ServiceError('원격 파일 크기를 정확히 확인할 수 없어 다운로드하지 않았습니다.', 'INVALID_REMOTE_ATTRIBUTES');
+      }
       job.total = stats.size;
       remoteHandle = await this._transferHandle(connection, sftp, job,
         direction === 'upload' ? staged : remote, direction === 'upload');
@@ -1747,6 +1753,12 @@ class SshService {
       // remote handle has closed. Confirm CLOSE before replacing a destination.
       await this._await(connection, () => remoteStream.transferClosed, signal);
       check();
+      // SFTP can return a clean EOF after the source file was truncated or
+      // rotated. Compare a reported size (including zero) before replacing
+      // the destination; some servers omit the size attribute entirely.
+      if (direction === 'download' && job.total != null && job.transferred !== job.total) {
+        throw new ServiceError('전송받은 크기가 원격 파일 크기와 달라 저장하지 않았습니다. 원격 파일을 확인한 뒤 다시 다운로드해 주세요.', 'DOWNLOAD_SIZE_MISMATCH');
+      }
       // After the final rename has been issued it cannot be recalled safely.
       // Reject late cancellation instead of reporting a cancelled replacement.
       job.phase = 'committing';

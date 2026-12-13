@@ -5,6 +5,17 @@ const { writeAtomicFileAsync } = require('./session-file.cjs');
 
 function failure(message, code = 'ERR_EXPORT') { return Object.assign(new Error(message), { code }); }
 
+// Both the bounded recovery queue and the encoder need only the fields
+// written to disk, not the commands, per-command copies or session metadata.
+function projectExportRows(rows) {
+  return rows.map(row => ({
+    group: row.group, host: row.host, port: row.port, protocol: row.protocol,
+    status: row.status, statusText: row.statusText, commandIndex: row.commandIndex,
+    commandCount: row.commandCount, startedAt: row.startedAt, finishedAt: row.finishedAt,
+    message: row.message, output: row.output
+  }));
+}
+
 // Run the CPU-heavy part of an export (worksheet/cell assembly plus deflate)
 // on a bounded worker so the main process keeps answering IPC, authentication
 // prompts and cancel timers while a 5,000-device workbook is being built.
@@ -25,12 +36,7 @@ function encodeInWorker(format, rows, { timeoutMs = 120000 } = {}) {
     try {
       // Project before Worker construction: structured clone must never copy
       // command outputs or unrelated public metadata the encoder cannot use.
-      const workerRows = rows.map(row => ({
-        group: row.group, host: row.host, port: row.port, protocol: row.protocol,
-        status: row.status, statusText: row.statusText, commandIndex: row.commandIndex,
-        commandCount: row.commandCount, startedAt: row.startedAt, finishedAt: row.finishedAt,
-        message: row.message, output: row.output
-      }));
+      const workerRows = projectExportRows(rows);
       worker = new Worker(path.join(__dirname, 'batch-export-worker.cjs'), {
         workerData: { format, rows: workerRows },
         resourceLimits: { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 64, stackSizeMb: 8 }
@@ -62,4 +68,4 @@ async function writeResultAsync(filename, format, rows, { protectedFiles = [] } 
   return { path: target, devices: rows.length, bytes: bytes.length };
 }
 
-module.exports = { encodeInWorker, writeResultAsync };
+module.exports = { encodeInWorker, writeResultAsync, projectExportRows };

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('sessionDock', Object.freeze({
   bootstrap: invoke('app:bootstrap'),
   rendererReady: invoke('app:renderer-ready'),
   openBatchResults:invoke('batch:open-results'),
+  discardBatchRecovery:invoke('batch:discard-recovery'),
   previewBatch:invoke('batch:preview'),clearBatchPreview:invoke('batch:clear-preview'),startBatch:invoke('batch:start'),batchSummary:invoke('batch:summary'),cancelBatch:invoke('batch:cancel'),batchRows:invoke('batch:rows'),batchDetail:invoke('batch:detail'),importBatchTargets:invoke('batch:import-targets'),exportBatch:invoke('batch:export'),
   listBatchTemplates:invoke('batch:list-templates'),saveBatchTemplate:invoke('batch:save-template'),deleteBatchTemplate:(id,revision)=>ipcRenderer.invoke('batch:delete-template',id,revision),
   automationScreenReply:invoke('automation:screen-reply'),

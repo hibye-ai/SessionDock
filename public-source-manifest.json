@@ -258,7 +258,11 @@
     },
     {
       "path": "src/lib/batch-export-async.cjs",
-      "sha256": "80961318297887d33d40b540520b241491ba245e46fe19aa0e410f1e98cc8ea7"
+      "sha256": "35d22bf4c2f4684ee464ccc7bfcd2daf0f659003b758acad8091c98c6ed7c5ee"
+    },
+    {
+      "path": "src/lib/batch-export-ipc.cjs",
+      "sha256": "5787c9b8e2411508317585713ea6a806f1120a9f31ce8345a65e403bdb0fe1e3"
     },
     {
       "path": "src/lib/batch-export-worker.cjs",
@@ -282,7 +286,7 @@
     },
     {
       "path": "src/lib/batch-service.cjs",
-      "sha256": "a53f494b662dcaac7739ea05bad42c0a3bfab0d9f73b4055040ded52fff6dc40"
+      "sha256": "162ee6bdaf6dacc2bd1a3292d1c1c056c961065a51d85f1165f150544d536770"
     },
     {
       "path": "src/lib/batch-terminal.cjs",
@@ -429,7 +433,7 @@
     },
     {
       "path": "src/lib/ssh-service.cjs",
-      "sha256": "5aa3041cd25f5649baa9ac6ebc35e1e3f41abff00f972db042b52d8a0281d0cf"
+      "sha256": "cf9d3a6b52c2fa3c0bdbe43148421e5adc0b8f600303daddc153e61e3ae32ea8"
     },
     {
       "path": "src/lib/system-fonts.cjs",
@@ -497,15 +501,15 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "9f0464b5878b3ea16abcfe9777aa129b07b171344d3d10751b1164a16dfedaf5"
+      "sha256": "992fc95274443a6b184d322b9c4efdf498b3063e125a77c3408857ba18e3d532"
     },
     {
       "path": "src/preload.cjs",
-      "sha256": "f2fd693aa2743413e6ec8b3f93bc28d7e709f2b1e60e9b1cb3d01b24563b518c"
+      "sha256": "23526687bfef9473ee3fe76dded8a2183a0467afc25292a036c88316059594ff"
     },
     {
       "path": "src/renderer/advanced-terminal-ui.js",
-      "sha256": "9181e9fab4fee4d45dad09aa4e7dabf98b76d9db4c362e2c334df03c2e6e64ca"
+      "sha256": "73f1018300556e366d367818d1bcc0f9463aa095b68d00e209bea50c5d8a768d"
     },
     {
       "path": "src/renderer/advanced-terminal.css",
@@ -513,7 +517,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "bb410651f02dfcfe7a6ff6b3f7c8d71fba58b4d5bf8c483bd8920d62282b8e67"
+      "sha256": "7d694b0b2ec0919ebec24b19dc574172cdd1f13d0987d1656ce859c3ee075c05"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -521,7 +525,7 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "73f9da56b56f539cdf26d23283dc94dc8ef248e4416957d57f926ece45535a61"
+      "sha256": "b6901ea1492f50d10c2b265dd0843c0108f701f0b235794fad7a9079c4e518ba"
     },
     {
       "path": "src/renderer/batch.css",
@@ -664,7 +668,7 @@
     },
     {
       "path": "tests/batch-autosave.test.cjs",
-      "sha256": "eaf18b7d491f3e3405dacbfea37984b6f18db0e2cbc00dd2e7d9a1d98c966e09"
+      "sha256": "ae09d16772b5b7498ddbe331388396525f52e0a010f1108106bbf7a385b47985"
     },
     {
       "path": "tests/batch-export-feedback.test.cjs",
@@ -677,6 +681,10 @@
     {
       "path": "tests/batch-timing.test.cjs",
       "sha256": "e1f29bbce5d581843c73dcb63c2f6f69acf2c245ebdaea41dd5fb3931fd58980"
+    },
+    {
+      "path": "tests/browser/automation-flow.test.cjs",
+      "sha256": "1b3cb89c4d23778eb4f54ef5f37ca5da50fec68ccdc5b64bb7c74469ee448d7f"
     },
     {
       "path": "tests/browser/batch-layout.test.cjs",
@@ -695,11 +703,15 @@
     },
     {
       "path": "tests/browser/batch-retry.test.cjs",
-      "sha256": "1bca8d25f52984f244c1d1f4cdebff95f0a21d105db10200d5c9c72745e7bc01"
+      "sha256": "a12caf7c45e3523a4851b61d8dc228e75aa8d92e76d93dd181053b3a2f9a9b07"
     },
     {
       "path": "tests/browser/batch-timing.test.cjs",
       "sha256": "d10c0da1e38f98b3251b6725b1e02ce24ce96b7ad7adf3d3aba391fcdc1f0d47"
+    },
+    {
+      "path": "tests/browser/connection-focus.test.cjs",
+      "sha256": "c68d4153fe1882c1c2a1f5e3c59c2c76501507f819da479c9ac43fef7d31347e"
     },
     {
       "path": "tests/browser/folder-publish.test.cjs",
@@ -783,6 +795,10 @@
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",
       "sha256": "f2835f4178cd463ee522b3c048ef7283d38aa8c96c3bf75cffc1efb5f47daa16"
+    },
+    {
+      "path": "tests/sftp-download-size.test.cjs",
+      "sha256": "89744843c92ff7edebad90abfcae5acdc207b8e0a1d2639e6c834ca032ae9602"
     },
     {
       "path": "tests/telnet-service.test.cjs",

@@ -14,7 +14,7 @@ const { AutomationService } = require('./lib/automation-service.cjs');
 const { AutomationScreenReader } = require('./lib/automation-screen.cjs');
 const { BatchService } = require('./lib/batch-service.cjs');
 const { batchDirectory,saveBatch } = require('./lib/batch-autosave.cjs');
-const { writeResultAsync } = require('./lib/batch-export-async.cjs');
+const { registerBatchExport } = require('./lib/batch-export-ipc.cjs');
 const { parseConnectionAddress } = require('./lib/connection-address.cjs');
 const { telnetFallbackPorts } = require('./lib/hybrid-connect.cjs');
 const { probePort } = require('./lib/port-probe.cjs');
@@ -345,7 +345,7 @@ function installHandlers() {
   handle('batch:save-template',input=>store.saveBatchTemplate(input));
   handle('batch:delete-template',(id,revision)=>store.deleteBatchTemplate(id,revision));
   handle('batch:import-targets',async()=>{const result=await dialog.showOpenDialog(window,{title:'IP 목록 불러오기',properties:['openFile'],filters:[{name:'IP 목록 (.txt, .csv)',extensions:['txt','csv']}]});if(result.canceled)return null;const file=result.filePaths[0],stat=fs.statSync(file);if(!stat.isFile()||stat.size>512*1024)throw new Error('IP 목록은 512KB 이하로 줄인 텍스트 파일을 선택하세요.');return fs.readFileSync(file,'utf8').replace(/^\ufeff/,'');});
-  handle('batch:export',async input=>{if(!input||!['txt','xlsx'].includes(input.format))throw new Error('결과 저장 형식이 올바르지 않습니다.');const rows=batch.exportRows(input);if(!rows.length)throw new Error('저장할 결과가 없습니다.');const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15).replace('T','_');const result=await dialog.showSaveDialog(window,{title:'일괄 실행 결과 저장',defaultPath:`batch_${stamp}.${input.format}`,filters:[{name:input.format==='xlsx'?'Excel 통합 문서':'텍스트',extensions:[input.format]}]});if(result.canceled)return null;const saved=await writeResultAsync(await checkOutputPath(result.filePath),input.format,rows,{protectedFiles:protectedOutputFiles()});let openError;try{openError=await shell.openPath(saved.path);}catch(error){openError=String(error?.message||error||'Windows 기본 앱에서 파일을 열지 못했습니다.');}return openError?{...saved,opened:false,openError:String(openError)}:{...saved,opened:true};});
+  registerBatchExport({handle,batch,dialog,shell,getWindow:()=>window,checkOutputPath,protectedOutputFiles});
   handle('automation:screen-reply',(requestId,text)=>screenReader.reply(requestId,text));
   handle('automation:jobs',()=>automation.listJobs());
   handle('automation:cancel',id=>automation.cancel(id));
