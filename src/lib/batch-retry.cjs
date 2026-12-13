@@ -40,8 +40,8 @@ function retryPlan(job,{choices,keys=[]}){
     const group=groups.get(groupIndex);
     const start=commandIndex-(commandIndex&&action==='resend'?1:0);
     if(start===group.commands.length)continue;
-    const enableCommand=enablePending&&action==='skip'?'':group.enableCommand;
-    const variant=JSON.stringify([groupIndex,start,enableCommand]);
+    if(enablePending&&action==='skip')invalid();
+    const variant=JSON.stringify([groupIndex,start]);
     if(!variants.has(variant)){
       const index=plan.groups.length;
       let passphrase='';
@@ -50,7 +50,7 @@ function retryPlan(job,{choices,keys=[]}){
         passphrase=keys[groupIndex];
         if(typeof passphrase!=='string'||passphrase.length>16384||/[\x00-\x1f\x7f]/.test(passphrase))invalid();
       }
-      plan.groups.push({...group,index,passphrase,commands:group.commands.slice(start),enableCommand,
+      plan.groups.push({...group,index,passphrase,commands:group.commands.slice(start),
         pagingMode:start?'none':group.pagingMode});
       variants.set(variant,index);
     }

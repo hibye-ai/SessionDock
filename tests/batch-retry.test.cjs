@@ -13,7 +13,7 @@ async function mixed(t,progress){
     service.setStatus(job,row,typeof n==='number'?'error':n);
   };
   const plan=service.preview({groups:[{name:'서울',targets,commands:'show\nshow\nend',username:'qa'}]});
-  const {id}=service.start(plan.token,{password:'previous'});
+  const {id}=service.start(plan.token,{password:'prior'});
   await Promise.allSettled(service.job.workers);
   return {service,retryJobId:id};
 }
@@ -23,7 +23,7 @@ test('retry binds each endpoint to a command ordinal even with identical command
   const {service,retryJobId}=await mixed(t,[0,1,2,3,'success','cancelled']);
   const data=service.preview({retryJobId});
   assert.deepEqual(data.rows.map(r=>r.port),[3000,3001,3002,3003]);
-  assert(!JSON.stringify(data).includes('previous'));
+  assert(!JSON.stringify(data).includes('prior'));
   const input={retryJobId,choices:choices('include','resend','skip','skip')};
   const plan=service.preview(input);
   assert.deepEqual(plan.groups.map(g=>[g.name,g.targets.map(t=>t.port),g.commands]),[

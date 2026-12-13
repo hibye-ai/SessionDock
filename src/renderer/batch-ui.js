@@ -286,7 +286,7 @@ export function installBatchUI({api,toast,showError}){
   const endpoint=t=>(t.host.includes(':')?'['+t.host+']':t.host)+':'+t.port;
   function clearRetry(){
     retryToken=null;retryJobId=null;retryBody.replaceChildren();
-    $('batch-retry-error').textContent='';review.hidden=false;review.disabled=false;approve.hidden=true;
+    $('batch-retry-error').textContent='';review.hidden=false;review.disabled=false;approve.hidden=true;approve.disabled=true;
   }
   function cancelRetry(){
     if(!retryJobId)return;
@@ -321,8 +321,8 @@ export function installBatchUI({api,toast,showError}){
       if(pending){
         section.append(node('strong','batch-uncertain',r.enablePending?'권한 전환 미확인 · '+g.enableCommand:
           `${r.commandIndex}번째 명령 수신·완료 미확인 · ${g.commands[r.commandIndex-1]}`));
-        choice.append(new Option('장비 확인 후 선택…',''),new Option('미확인 명령부터 다시 전송','resend'),
-          new Option(r.commandIndex===g.commands.length?'건너뛰기 · 남은 명령 없음':'건너뛰고 다음 명령부터 전송','skip'));
+        choice.append(new Option('장비 확인 후 선택…',''),new Option('미확인 명령부터 다시 전송','resend'));
+        if(!r.enablePending)choice.append(new Option(r.commandIndex===g.commands.length?'건너뛰기 · 남은 명령 없음':'건너뛰고 다음 명령부터 전송','skip'));
       }else choice.append(new Option('전체 명령 전송','include'));
       choice.append(new Option('장비 제외','exclude'));
       const left=g.commands.slice(r.commandIndex);
@@ -335,7 +335,7 @@ export function installBatchUI({api,toast,showError}){
     if(review.disabled||!retry.open||retryToken)return;
     const choices=[...retryBody.querySelectorAll('select')].map(s=>({id:s.dataset.id,action:s.value}));
     const error=$('batch-retry-error');error.textContent='';
-    const unresolved=retryBody.querySelector('select:has(option:checked[value=""])');
+    const unresolved=[...retryBody.querySelectorAll('select')].find(s=>!s.value);
     if(unresolved){error.textContent='미확인 명령의 처리 방법을 선택해 주세요.';unresolved.focus();return;}
     const keys=[];
     for(const field of retryBody.querySelectorAll('input'))keys[Number(field.dataset.index)]=field.value;
@@ -351,15 +351,21 @@ export function installBatchUI({api,toast,showError}){
         section.append(node('strong','',g.name+' · '+g.protocol.toUpperCase()+' · '+(g.username||'로그인 없음')),
           node('p','',g.targets.map(endpoint).join(', ')));
         if(g.enableCommand)section.append(node('p','','권한 전환 · '+g.enableCommand));
+        if(g.protocol==='ssh')section.append(node('p','field-hint',g.sshCompatibility==='auto'?'SSH 자동 호환 · 불일치 시 추가 시도 1회':g.sshCompatibility==='legacy'?'구형 SSH 호환 적용':'표준 SSH'));
         section.append(node('pre','',g.commands.join('\n')));retryBody.append(section);
       }
-      retryBody.append(node('p','','실행하면 이전 결과가 교체됩니다. 필요한 결과는 먼저 저장하세요.'));
+      const confirm=node('label','check-label'),checked=node('input');
+      checked.type='checkbox';checked.id='batch-retry-confirm';
+      checked.addEventListener('change',()=>{approve.disabled=!checked.checked;});
+      confirm.append(checked,'대상과 전송할 명령을 확인했습니다.');
+      retryBody.append(node('p','','실행하면 이전 결과가 교체됩니다. 필요한 결과는 먼저 저장하세요.'),confirm);
+      approve.disabled=true;
       retryBody.scrollTop=0;review.hidden=true;approve.hidden=false;
     }catch(e){if(at===previewRevision)error.textContent=String(e.message).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');}
     finally{review.disabled=false;retryBody.inert=false;}
   });
   action('batch-retry-run',()=>{
-    if(!retryToken||starting||summary?.id!==retryJobId)return;
+    if(approve.disabled||!retryToken||starting||summary?.id!==retryJobId)return;
     token=retryToken;clearRetry();retry.close();return runApproved(true);
   });
   action('batch-run',()=>runApproved(false));
