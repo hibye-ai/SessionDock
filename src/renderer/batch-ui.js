@@ -283,7 +283,7 @@ export function installBatchUI({api,toast,showError}){
     let plan;
     try{plan=await api.previewBatch({groups:groups.map(g=>({...g,loginTimeoutMs:g.connectTimeoutMs,responseTimeoutMs:g.timeoutMs})),concurrency:Number($('batch-concurrency').value)});}
     catch(error){if(preview===previewRevision&&dialog.open&&!starting){token=null;$('batch-run').disabled=true;const message=String(error?.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');fail(new Error(`실행 계획 확인에 실패해 새 작업을 시작하지 않았습니다. ${message}`));}return;}
-    if(preview!==previewRevision||!dialog.open||starting)return;token=plan.token;needsPassword=plan.needsPassword;const container=$('batch-plan');container.replaceChildren(node('strong','',`${plan.deviceCount}개 장비 · ${plan.commandCount}회 명령 전송 · 동시 ${plan.concurrency}개`));for(const g of plan.groups){const section=node('div','batch-plan-group');section.append(node('strong','',`${g.name} · ${g.protocol.toUpperCase()} · ${g.username||'로그인 없음'} · ${g.deviceCount}개`),node('pre','',g.commands.join('\n')));if(g.protocol==='ssh')section.append(node('p','field-hint',g.sshCompatibility==='auto'?'구형 알고리즘 포함 협상 → 불일치 시 추가 호환 재시도 1회':g.sshCompatibility==='legacy'?'구형 SSH 호환 적용':'표준 SSH'));if(g.enableCommand)section.append(node('p','field-hint',`관리자 전환: ${g.enableCommand}`));if(g.pagingMode&&g.pagingMode!=='none')section.append(node('p','field-hint',`페이지 해제: ${g.pagingMode==='cisco'?'terminal length 0':'screen-length 0 temporary'}`));const targets=node('details');targets.append(node('summary','',`대상 IP 확인 · ${g.targets.length}개`),node('pre','',g.targets.map(t=>`${t.host.includes(':')?'['+t.host+']':t.host}:${t.port}`).join('\n')));section.append(targets);container.append(section);}container.append(node('p','field-hint',`그룹 내 중복 ${plan.duplicates}개 제외`),node('p','field-hint',plan.needsPassword?'전체 실행 시 비밀번호 방식·Telnet 그룹에 사용할 비밀번호를 한 번 입력합니다. 비밀번호는 저장되지 않으며 개인키·SSH 에이전트 그룹에는 사용하지 않습니다.':'개인키·SSH 에이전트 인증만 포함되어 비밀번호 입력 없이 바로 실행합니다.'));container.hidden=false;$('batch-run').disabled=false;container.scrollIntoView({block:'nearest'});});
+    if(preview!==previewRevision||!dialog.open||starting)return;token=plan.token;needsPassword=plan.needsPassword;const container=$('batch-plan');container.replaceChildren(node('strong','',`${plan.deviceCount}개 장비 · ${plan.commandCount}회 명령 전송 · 동시 접속 한도 ${plan.concurrency}개`));for(const g of plan.groups){const section=node('div','batch-plan-group');section.append(node('strong','',`${g.name} · ${g.protocol.toUpperCase()} · ${g.username||'로그인 없음'} · ${g.deviceCount}개`),node('pre','',[g.enableCommand,...g.commands].filter(Boolean).join('\n')));if(g.protocol==='ssh')section.append(node('p','field-hint',g.sshCompatibility==='auto'?'구형 알고리즘 포함 협상 → 불일치 시 추가 호환 재시도 1회':g.sshCompatibility==='legacy'?'구형 SSH 호환 적용':'표준 SSH'));if(g.enableCommand)section.append(node('p','field-hint',`관리자 전환: ${g.enableCommand}`));if(g.pagingMode&&g.pagingMode!=='none')section.append(node('p','field-hint',`페이지 해제: ${g.pagingMode==='cisco'?'terminal length 0':'screen-length 0 temporary'}`));const targets=node('details');targets.append(node('summary','',`대상 IP 확인 · ${g.targets.length}개`),node('pre','',g.targets.map(t=>`${t.host.includes(':')?'['+t.host+']':t.host}:${t.port}`).join('\n')));section.append(targets);container.append(section);}container.append(node('p','field-hint',`그룹 내 중복 ${plan.duplicates}개 제외`),node('p','field-hint',plan.needsPassword?'전체 실행 시 비밀번호 방식·Telnet 그룹에 사용할 비밀번호를 한 번 입력합니다. 비밀번호는 저장되지 않으며 개인키·SSH 에이전트 그룹에는 사용하지 않습니다.':'개인키·SSH 에이전트 인증만 포함되어 비밀번호 입력 없이 바로 실행합니다.'));container.hidden=false;$('batch-run').disabled=false;container.scrollIntoView({block:'nearest'});});
   action('batch-open-results',async()=>{
     const id=summary?.id,at=dialogRevision,button=$('batch-open-results');
     if(!id||button.disabled||summary.autoSave?.status!=='saved')return;
@@ -345,11 +345,16 @@ export function installBatchUI({api,toast,showError}){
       section.append(node('strong','',title),node('p','field-hint',r.message));
       const choice=node('select');choice.dataset.id=r.id;choice.setAttribute('aria-label',title+' 재실행 방식');
       const pending=r.enablePending||r.commandIndex>0;
-      if(pending){
+      const step=r.commandIndex+Number(!!g.enableCommand);
+      if(r.blocked){
+        section.append(node('strong','batch-uncertain','연결 설정이 도중에 변경되어 제외합니다. 설정을 검토한 뒤 새 작업을 만들어 주세요.'));
+      }else if(pending){
         section.append(node('strong','batch-uncertain',r.enablePending?'권한 전환 미확인 · '+g.enableCommand:
-          `${r.commandIndex}번째 명령 수신·완료 미확인 · ${g.commands[r.commandIndex-1]}`));
+          `${step}번째 명령 수신·완료 미확인 · ${g.commands[r.commandIndex-1]}`));
         choice.append(new Option('장비 확인 후 선택…',''),new Option('미확인 명령부터 다시 전송','resend'));
         if(r.enablePending)section.append(node('p','field-hint','별도 권한 전환은 건너뛸 수 없습니다. 다시 전송하거나 장비를 제외하세요.'));
+        else if(r.changePending)section.append(node('p','field-hint','설정 변경은 건너뛸 수 없습니다. 다시 전송하거나 장비를 제외하세요.'));
+        else if(r.setupPending)section.append(node('p','field-hint','연결 준비는 건너뛸 수 없습니다. 다시 전송하거나 장비를 제외하세요.'));
         else choice.append(new Option(r.commandIndex===g.commands.length?'건너뛰기 · 남은 명령 없음':'건너뛰고 다음 명령부터 전송','skip'));
       }else choice.append(new Option('전체 명령 전송','include'));
       choice.append(new Option('장비 제외','exclude'));
@@ -374,19 +379,27 @@ export function installBatchUI({api,toast,showError}){
       if(!retry.open||at!==previewRevision||summary?.id!==retryJobId)return;
       $('batch-retry-title').textContent=`실패 장비만 재실행 · 승인 대상 ${plan.deviceCount}대`;
       retryToken=plan.token;needsPassword=plan.needsPassword;
-      retryBody.replaceChildren(node('strong','',`새 계획 · 대상 ${plan.deviceCount}대 · 명령 ${plan.commandCount}회 · 동시 ${plan.concurrency}대`));
+      retryBody.replaceChildren(node('strong','',`새 계획 · 대상 ${plan.deviceCount}대 · 명령 ${plan.commandCount}회 · 동시 접속 한도 ${plan.concurrency}대`));
       for(const g of plan.groups){
         const section=node('section','batch-plan-group');
         section.append(node('strong','',g.name+' · '+g.protocol.toUpperCase()+' · '+(g.username||'로그인 없음')),
-          node('p','',g.targets.map(endpoint).join(', ')));
-        if(g.enableCommand)section.append(node('p','','권한 전환 · '+g.enableCommand));
+          node('p','',g.targets.map(t=>{
+            const label={include:'전체 전송',resend:'미확인 명령부터 재전송',skip:'미확인 건너뜀'}[t.action];
+            return endpoint(t)+(label?' · '+label:'');
+          }).join('\n')));
+        const setup=g.setup||[],preparation=setup.map((s,i)=>g.commands[i]+(s.source==='auto'?' (자동)':' (목록)'));
+        if(g.enableCommand)preparation.unshift(g.enableCommand+' (관리자 전환)');
+        if(preparation.length)section.append(node('strong','',`새 연결 준비 · 장비당 ${preparation.length}회`),
+          node('pre','',preparation.map((line,i)=>(i+1)+'. '+line).join('\n')));
         if(g.protocol==='ssh')section.append(node('p','field-hint',g.sshCompatibility==='auto'?'SSH 자동 호환 · 불일치 시 추가 시도 1회':g.sshCompatibility==='legacy'?'구형 SSH 호환 적용':'표준 SSH'));
-        section.append(node('pre','',g.commands.join('\n')));retryBody.append(section);
+        const work=g.commands.slice(setup.length);
+        section.append(node('strong','',`실행할 명령 · 장비당 ${work.length}회`),
+          node('pre','',work.join('\n')));retryBody.append(section);
       }
       const confirm=node('label','check-label'),checked=node('input');
       checked.type='checkbox';checked.id='batch-retry-confirm';
       checked.addEventListener('change',()=>{approve.disabled=!checked.checked;});
-      confirm.append(checked,'대상과 전송할 명령을 확인했습니다.');
+      confirm.append(checked,'대상과 준비·실행 순서를 확인했습니다.');
       retryBody.append(node('p','',summary.autoSave?.status==='saved'?'실행하면 화면의 결과가 바뀝니다. 이전 결과는 TXT 파일에 남습니다.':'실행하면 이전 결과가 교체됩니다. 필요한 결과는 먼저 저장하세요.'),confirm);
       approve.disabled=true;
       retryBody.scrollTop=0;review.hidden=true;approve.hidden=false;

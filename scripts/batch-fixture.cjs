@@ -1,9 +1,12 @@
 'use strict';
 const net=require('node:net'),{generateKeyPairSync}=require('node:crypto'),{Server}=require('ssh2');
 const {TelnetCodec}=require('../src/lib/telnet-service.cjs');
-async function batchFixture({protocol='ssh',username='fixture-a',password='fixture-secret-a',privilegePassword='fixture-privilege',encoding='utf8',silentBanner=false}={}){
-  const sockets=new Set(),metrics={commands:[],accounts:[],active:0,peak:0,closed:0,pages:0,enterWakeups:0};
-  function terminal(write,end,authenticated){let input='',stage=authenticated?'ready':'username',pager=false;
+async function batchFixture({protocol='ssh',username='fixture-a',password='fixture-secret-a',privilegePassword='fixture-privilege',encoding='utf8',silentBanner=false,replyToCommand}={}){
+  const sockets=new Set(),metrics={connections:[],commands:[],accounts:[],active:0,peak:0,closed:0,pages:0,enterWakeups:0};
+  function terminal(write,end,authenticated){
+    const received=[];metrics.connections.push(received);
+    const connection=metrics.connections.length;
+    let input='',stage=authenticated?'ready':'username',pager=false;
     // Huawei VRP prints a warning banner after login and then waits for a bare
     // CR before drawing <Huawei>; no "Press ENTER" hint is printed at all.
     const readyPrompt=silentBanner&&authenticated?'<Huawei>':'device# ';
@@ -17,7 +20,10 @@ async function batchFixture({protocol='ssh',username='fixture-a',password='fixtu
         if(stage==='password'){if(line!==password){write('\r\nLogin incorrect\r\n');end();return;}stage='ready';write('\r\nFixture ready\r\ndevice> ');continue;}
         if(stage==='enable'){if(line!==privilegePassword){write('\r\nAccess denied\r\n');end();return;}stage='ready';write(line.slice(0,8));setTimeout(()=>write(line.slice(8)+'\r\ndevice# '),35);continue;}
         if(stage==='invalid'){end();return;}
-        metrics.commands.push(line);(metrics.commandTimes||(metrics.commandTimes=[])).push(Date.now());if(line==='hang'){write('waiting without prompt\r\n');continue;}
+        received.push(line);
+        const reply=replyToCommand?.(line,connection);
+        metrics.commands.push(line);(metrics.commandTimes||(metrics.commandTimes=[])).push(Date.now());if(reply!==undefined){if(reply!==null)write(reply);continue;}
+        if(line==='hang'){write('waiting without prompt\r\n');continue;}
         // A no-echo long command: the device first answers with a bare CRLF (or
         // a run of blank lines) and only later prints the body and prompt. The
         // blank line must never be mistaken for the previous prompt returning.

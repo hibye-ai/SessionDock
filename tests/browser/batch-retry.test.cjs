@@ -86,3 +86,53 @@ test('retry requires an explicit decision, new approval and fresh password',asyn
   assert.equal(await page.getAttribute('#batch-open-results','title'),'');
   assert.match(await page.innerText('#batch-auto'),/자동 저장 꺼짐/);
 });
+
+test('small retry dialog previews the actual approved setup and work before reconnecting',async t=>{
+  const {BatchService}=require('../../src/lib/batch-service.cjs');
+  const {batchFixture}=require('../../scripts/batch-fixture.cjs');
+  const peer=await batchFixture({replyToCommand:(line,id)=>id===1&&line==='show interfaces'?null:undefined});
+  const service=new BatchService({autoTrustHostKey:true});
+  t.after(async()=>{await service.close();await peer.close();});
+  const plan=service.preview({groups:[{name:'test',username:peer.username,targets:peer.host+':'+peer.port,
+    commands:'show clock\nshow interfaces',pagingMode:'cisco',quietMs:150,timeoutMs:2000,responseTimeoutMs:1200}]});
+  service.start(plan.token,{password:peer.password});
+  await service.job.finished;
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:426,height:300}});
+  page.setDefaultTimeout(5000);
+  await page.setContent('<!DOCTYPE html><html lang="ko"><body></body></html>');
+  for(const file of ['desktop','batch'])await page.addStyleTag({path:'src/renderer/'+file+'.css'});
+  const bundle=await build({entryPoints:['src/renderer/batch-ui.js'],bundle:true,write:false,globalName:'batchUI'});
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.exposeFunction('previewBatch',input=>service.preview(input));
+  await page.exposeFunction('clearBatchPreview',()=>service.clearPreview());
+  await page.exposeFunction('startBatch',(token,args)=>service.start(token,args));
+  await page.evaluate(async summary=>{
+    const api={previewBatch,clearBatchPreview,startBatch:async(...args)=>{
+      const job=await window.startBatch(...args);window.started=job.id;return job;
+    },listCredentials:async()=>[],
+      listBatchTemplates:async()=>({templates:[],revision:'empty'}),batchSummary:async()=>summary,
+      batchRows:async()=>({rows:[],total:0})};
+    await batchUI.installBatchUI({api,toast:()=>{}}).open();
+  },service.summary());
+  const click=id=>page.click('#batch-'+id);
+  await click('failed');
+  await page.selectOption('#batch-retry-body select','resend');
+  await click('retry-preview');
+  await page.waitForSelector('#batch-retry-confirm');
+  const body=await page.innerText('#batch-retry-body');
+  assert.match(body,/명령 2회 · 동시 접속 한도 5대[\s\S]*미확인 명령부터 재전송[\s\S]*새 연결 준비[\s\S]*terminal length 0[\s\S]*실행할 명령[\s\S]*show interfaces/);
+  assert.doesNotMatch(body,/show clock/);
+  assert(await page.locator('#batch-retry-body').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  assert.equal(await page.isDisabled('#batch-retry-run'),true);
+  assert.equal(peer.metrics.connections.length,1);
+  await page.check('#batch-retry-confirm');
+  await click('retry-run');
+  await page.fill('#batch-run-password',peer.password);
+  await click('password-confirm');
+  await page.waitForFunction(()=>!!window.started);
+  await service.job.finished;
+  assert.equal(service.summary().counts.success,1);
+  assert.deepEqual(peer.metrics.connections,[['terminal length 0','show clock','show interfaces'],['terminal length 0','show interfaces']]);
+});

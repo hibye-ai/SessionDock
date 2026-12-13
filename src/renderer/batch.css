@@ -103,3 +103,8 @@ body.light .batch-options,body.light .batch-modal :is(input,select,textarea){bor
 .batch-auto-row{display:flex;align-items:center;gap:8px;font-size:12px;overflow-wrap:anywhere;max-height:4em;overflow:auto;padding:6px 12px;border-top:1px solid var(--line);user-select:text;flex-shrink:0}
 .batch-auto-row button{white-space:nowrap;flex-shrink:0}
 #batch-auto.error{color:var(--danger)}
+#batch-retry-body p{white-space:pre-line}
+#batch-retry-body select{max-width:100%}
+#batch-retry-body .check-label{white-space:normal}
+#batch-retry-dialog .batch-footer{flex-wrap:wrap}
+#batch-retry-error{overflow-wrap:anywhere}

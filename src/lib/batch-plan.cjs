@@ -28,6 +28,28 @@ function parseTargets(value,defaultPort){
   }
   if(!targets.length)throw new Error('그룹에 장비 IP를 입력해 주세요.');return {targets,duplicates};
 }
+// Only a contiguous initial block has a known session setup context. Never
+// promote a command after a user operation (which could change CLI mode).
+const ciscoLength=/^ter(?:m(?:i(?:n(?:a(?:l)?)?)?)?)?\s+le(?:n(?:g(?:t(?:h)?)?)?)?\s+(\d+)$/i;
+function setupKind(command){
+  if(/^en(?:able)?(?:\s+(?:[0-9]|1[0-5]))?$/i.test(command))return 'enable';
+  if(ciscoLength.exec(command)?.[1]==='0')return 'cisco';
+  if(/^screen-length\s+0\s+temporary$/i.test(command))return 'huawei';
+  return '';
+}
+// A later explicit mode change makes restoring the old prefix unsafe.
+// Do not guess a replacement command or move it across user work.
+function setupConflict(group){
+  const kinds=new Set(group.setup.map(s=>s.kind));
+  if(group.enableCommand)kinds.add('enable');
+  return group.commands.findIndex((command,i)=>{
+    if(i<group.setup.length)return false;
+    if(kinds.has('enable')&&(/^(?:disable|dis)(?:\s+\d+)?$/i.test(command)||setupKind(command)==='enable'))return true;
+    if(kinds.has('cisco')&&(/^(?:no\s+terminal|terminal\s+no)\s+length(?:\s+\d+)?$/i.test(command)||ciscoLength.test(command)))return true;
+    return kinds.has('huawei')&&/^(?:undo\s+)?screen-length(?:\s+\d+)?(?:\s+temporary)?$/i.test(command);
+  });
+}
+function transmissionCount(group){return group.commands.length+Number(!!group.enableCommand);}
 function normalizePlan(input,resolveCredential,options={}){
   if(!input||!Array.isArray(input.groups)||!input.groups.length||input.groups.length>MAX_GROUPS)throw new Error('그룹은 1–100개로 지정해 주세요.');
   // V9-M-06: a batch service approves *credentials*, never a plaintext
@@ -57,7 +79,8 @@ function normalizePlan(input,resolveCredential,options={}){
     let setupCommand='';
     if(pagingMode==='cisco')setupCommand='terminal length 0';
     else if(pagingMode==='huawei')setupCommand='screen-length 0 temporary';
-    if(setupCommand&&!commands.some(c=>pagingMode==='cisco'?/^ter(?:m(?:i(?:n(?:a(?:l)?)?)?)?)?\s+le(?:n(?:g(?:t(?:h)?)?)?)?\s+0$/i.test(c):c.toLowerCase().replace(/\s+/g,' ')===setupCommand))commands.unshift(setupCommand);
+    const inserted=!!setupCommand&&!commands.some(c=>setupKind(c)===pagingMode);
+    if(inserted)commands.unshift(setupCommand);
     // The limit applies to what is actually sent, so the inserted paging setup
     // command must be counted too: 200 typed commands plus `terminal length 0`
     // used to produce a 201-command plan.
@@ -96,7 +119,20 @@ function normalizePlan(input,resolveCredential,options={}){
     if(source.useEnable!==undefined&&typeof source.useEnable!=='boolean')throw new Error('관리자 모드 전환 설정이 올바르지 않습니다.');
     const legacyEnable=source.useEnable===undefined;
     const enableCommand=legacyEnable?text(source.enableCommand??'','권한 전환 명령',256):source.useEnable?text(source.enableCommand||'enable','권한 전환 명령',256):'';
-    const group={index,name,profile,passphrase:deferred?'':passphrase,credentialId,commands,pagingMode,prompt:text(source.prompt??'','완료 문구',200),
+    // A separate transition supplies the first identical list step. Keep
+    // further user repetitions, including their original plan ordinals.
+    const first=Number(inserted),transition=enableCommand.trim();
+    const covered=transition!==''&&commands.length>first+1&&
+      (transition===commands[first]||/^en(?:able)?$/i.test(transition)&&/^en(?:able)?$/i.test(commands[first]));
+    const setup=[];
+    for(const [ordinal,command] of commands.entries()){
+      if(covered&&ordinal===first)continue;
+      const kind=setupKind(command);
+      if(!kind)break;
+      setup.push({kind,ordinal:ordinal+1,source:inserted&&ordinal===0?'auto':'list'});
+    }
+    if(covered)commands.splice(first,1);
+    const group={index,name,profile,setup,passphrase:deferred?'':passphrase,credentialId,commands,pagingMode,prompt:text(source.prompt??'','완료 문구',200),
       enableCommand,
       timeoutMs:integer(source.timeoutMs??30000,1000,300000,'명령 대기 시간'),quietMs:integer(source.quietMs??1000,100,10000,'응답 안정화 시간'),
       connectTimeoutMs:integer(source.connectTimeoutMs??30000,1000,300000,'접속 제한 시간'),loginTimeoutMs:integer(source.loginTimeoutMs??30000,1000,300000,'로그인·입력 준비 대기'),
@@ -109,17 +145,18 @@ function normalizePlan(input,resolveCredential,options={}){
     // values are usable. Prompt mode and login still have fixed deadlines and
     // need time to receive a prompt *before* their quiet interval begins.
     if(batchTimingError(group))throw new Error('첫 응답 대기는 응답 제한 시간 이하여야 합니다. 출력 완료 대기는 로그인·입력 준비 대기보다 짧고 응답 제한 시간 이하여야 합니다. 완료 문구를 쓰면 응답 제한 시간보다도 짧아야 합니다.');
+    if(transmissionCount(group)>200)throw new Error('권한 전환을 포함해 최종 200개까지 전송할 수 있습니다.');
     if(/[\r\n]/.test(group.enableCommand))throw new Error('권한 전환 명령에 줄바꿈을 넣을 수 없습니다.');
     if(!['prompt','quiet'].includes(group.completion))throw new Error('명령 완료 조건이 올바르지 않습니다.');
     if(/[\r\n]/.test(group.prompt))throw new Error('완료 문구는 한 줄로 입력해 주세요.');
     for(const target of parsed.targets){const key=`${protocol}:${target.host}:${target.port}`;if(seen.has(key))throw new Error('같은 장비가 여러 그룹에 포함되어 있습니다. 그룹 간 중복을 제거해 주세요.');seen.add(key);devices.push({...target,groupIndex:index});}
     groups.push(group);if(devices.length>MAX_DEVICES)throw new Error(`장비는 최대 ${MAX_DEVICES}개까지 처리할 수 있습니다.`);
   }
-  const transmissions=devices.reduce((sum,d)=>sum+groups[d.groupIndex].commands.length,0);if(transmissions>50000)throw new Error('한 작업의 장비별 명령 전송 합계는 50,000회까지입니다. 작업을 나누어 실행해 주세요.');
+  const transmissions=devices.reduce((sum,d)=>sum+transmissionCount(groups[d.groupIndex]),0);if(transmissions>50000)throw new Error('한 작업의 장비별 명령 전송 합계는 50,000회까지입니다. 작업을 나누어 실행해 주세요.');
 
   return {groups,devices,concurrency,duplicates};
 }
 function publicPlan(plan){return {needsPassword:plan.groups.some(g=>g.profile.protocol==='telnet'||g.profile.authType==='password'),concurrency:plan.concurrency,deviceCount:plan.devices.length,duplicates:plan.duplicates,
-  commandCount:plan.devices.reduce((sum,d)=>sum+plan.groups[d.groupIndex].commands.length,0),
-  groups:plan.groups.map(g=>({name:g.name,protocol:g.profile.protocol,username:g.profile.username,deviceCount:plan.devices.filter(d=>d.groupIndex===g.index).length,targets:plan.devices.filter(d=>d.groupIndex===g.index).map(d=>({host:d.host,port:d.port})),commands:[...g.commands],completion:g.completion,prompt:g.prompt,enableCommand:g.enableCommand,pagingMode:g.pagingMode,sshCompatibility:g.sshCompatibility}))};}
-module.exports={normalizePlan,publicPlan,parseTargets,MAX_DEVICES};
+  commandCount:plan.devices.reduce((sum,d)=>sum+transmissionCount(plan.groups[d.groupIndex]),0),
+  groups:plan.groups.map(g=>({name:g.name,protocol:g.profile.protocol,username:g.profile.username,deviceCount:plan.devices.filter(d=>d.groupIndex===g.index).length,targets:plan.devices.filter(d=>d.groupIndex===g.index).map(d=>({host:d.host,port:d.port,...(d.action?{action:d.action}:{})})),commands:[...g.commands],setup:g.setup.map(step=>({...step})),completion:g.completion,prompt:g.prompt,enableCommand:g.enableCommand,pagingMode:g.pagingMode,sshCompatibility:g.sshCompatibility}))};}
+module.exports={setupConflict,setupKind,transmissionCount,normalizePlan,publicPlan,parseTargets,MAX_DEVICES};

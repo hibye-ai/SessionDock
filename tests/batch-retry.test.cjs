@@ -85,3 +85,99 @@ test('loopback disconnect never advances silently and a changed key blocks the n
   assert.equal(service.job.rows[0].failureCode,'HOST_KEY_CHANGED');
   assert.deepEqual(peer.metrics.commands,['echo BEFORE','exit']);
 });
+
+const {normalizePlan,publicPlan}=require('../src/lib/batch-plan.cjs');
+const {failedSnapshot,retryPlan}=require('../src/lib/batch-retry.cjs');
+const ordinary='show interfaces',paging='terminal length 0',huawei='screen-length 0 temporary';
+function normalized(commands,settings={}){
+  return normalizePlan({groups:[{name:'lab',username:'tester',targets:'127.0.0.1',commands:commands.join('\n'),...settings}]});
+}
+function failedAt(group,commandIndex,completedSetup=group.setup.length){
+  const row={id:'0',status:'error',host:'127.0.0.1',port:22,groupIndex:0,commandIndex,completedSetup};
+  const failed=failedSnapshot({groups:[group],rows:[row]});
+  return action=>retryPlan({failed,credentialBindings:new Map()},{choices:choices(action)}).plan.groups[0];
+}
+
+test('retry keeps only proven initial session steps, preserving source, order and user repeats',()=>{
+  for(const [commands,settings,expected,source] of [
+    [['enable',ordinary],{},['enable'],'list'],
+    [[paging,ordinary],{},[paging],'list'],
+    [[ordinary],{pagingMode:'cisco'},[paging],'auto'],
+    [[ordinary],{pagingMode:'huawei'},[huawei],'auto'],
+    [['Ter Len 0',ordinary],{pagingMode:'cisco'},['Ter Len 0'],'list'],
+    [[huawei,ordinary],{pagingMode:'huawei'},[huawei],'list'],
+    [['enable',paging,ordinary],{},['enable',paging],'list'],
+    [['enable',ordinary],{pagingMode:'cisco'},[paging,'enable'],'auto'],
+    [[paging,paging,ordinary],{},[paging,paging],'list'],
+    [['echo enable','show terminal length 0','custom prep',ordinary],{},[],undefined]
+  ]){
+    const group=normalized(commands,settings).groups[0];
+    const retry=failedAt(group,group.commands.length);
+    assert.deepEqual(retry('resend').commands,[...expected,ordinary]);
+    assert.equal(retry('resend').setup[0]?.source,source);
+    assert.throws(()=>retry('skip'),/없습니다/);
+  }
+  const plan=normalized(['enable',ordinary],{useEnable:true,pagingMode:'cisco'});
+  assert.deepEqual(plan.groups[0].commands,[paging,ordinary]);
+  assert.equal(publicPlan(plan).commandCount,3);
+  assert.deepEqual(normalized(['super',ordinary],{enableCommand:'super'}).groups[0].commands,[ordinary]);
+  const custom=normalized(['super',paging,ordinary],{enableCommand:'super'}).groups[0];
+  assert.deepEqual(custom.setup,[{kind:'cisco',ordinal:2,source:'list'}]);
+  assert.throws(()=>normalized(Array(200).fill(ordinary),{useEnable:true}),/200/);
+});
+
+test('uncertain preparation cannot be skipped, guessed, or replayed alone after a mode change',()=>{
+  const group=normalized(['enable',paging,ordinary]).groups[0];
+  const second=failedAt(group,2,1);
+  assert.deepEqual(second('resend').commands,group.commands);
+  assert.throws(()=>second('skip'));
+  assert.throws(()=>failedAt(group,3,1)('resend'));
+  assert.throws(()=>failedAt(normalized(['enable',paging]).groups[0],2,1)('resend'));
+  for(const [setup,change] of [['enable','disable'],[paging,'terminal length 24'],[huawei,'screen-length 30 temporary']]){
+    const g=normalized([setup,change,ordinary]).groups[0];
+    assert.throws(()=>failedAt(g,3)('resend'));
+    assert.throws(()=>failedAt(g,2)('skip'));
+    assert.deepEqual(failedAt(g,2)('resend').commands,g.commands);
+  }
+});
+
+for(const protocol of ['ssh','telnet'])test(protocol+' reconnect restores setup through repeated failures without repeating ordinary work',async t=>{
+  const {batchFixture}=require('../scripts/batch-fixture.cjs');
+  const {txt}=require('../src/lib/batch-export.cjs');
+  const peer=await batchFixture({protocol,replyToCommand(line,connection){
+    if(line===ordinary&&connection===1)return null;
+    if(line===paging&&connection===2)return protocol==='ssh'?'\r\n% Invalid input\r\ndevice# ':'\r\nError: Unrecognized command\r\ndevice# ';
+  }});
+  const service=new BatchService({autoTrustHostKey:true,ask:()=>({password:peer.privilegePassword})});
+  t.after(async()=>{await service.close();await peer.close();});
+  const before='echo enable',after='show version';
+  const plan=service.preview({groups:[{protocol,name:'lab',username:peer.username,targets:peer.host+':'+peer.port,
+    commands:['enable',paging,before,ordinary,after].join('\n'),useEnable:protocol==='telnet',
+    pagingMode:'cisco',quietMs:150,timeoutMs:2500,responseTimeoutMs:1200}]});
+  async function run(plan){
+    const {id}=service.start(plan.token,{password:peer.password});
+    await service.job.finished;
+    const [row]=service.exportRows({jobId:id});
+    assert.equal(row.teardown.closed,true);
+    assert(!JSON.stringify(row).includes(peer.privilegePassword));
+    assert(!txt([row]).includes(peer.password));
+    assert.deepEqual(row.outputs.map(o=>o.command),peer.metrics.connections.at(-1));
+    return row;
+  }
+  const retry=action=>service.preview({retryJobId:service.job.id,choices:choices(action)});
+  assert.equal((await run(plan)).failureCode,'FIRST_RESPONSE_TIMEOUT');
+  assert.throws(()=>retry('include'));
+  assert.throws(()=>retry('exclude'));
+  assert.equal(peer.metrics.connections.length,1);
+  const preview=retry('resend');
+  assert.equal(preview.commandCount,4);
+  assert.equal((await run(preview)).failureCode,'DEVICE_COMMAND_ERROR');
+  assert.throws(()=>retry('skip'));
+  const final=await run(retry('resend'));
+  assert.equal(final.status,'success');
+  assert.equal(final.commandIndex,4);
+  assert.match(txt([final]),/명령 4\/4/);
+  assert.deepEqual(peer.metrics.connections,[
+    ['enable',paging,before,ordinary],['enable',paging],['enable',paging,ordinary,after]
+  ]);
+});
