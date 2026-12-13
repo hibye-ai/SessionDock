@@ -100,5 +100,6 @@ body.light .batch-options,body.light .batch-modal :is(input,select,textarea){bor
 #batch-retry-body section{border-top:1px solid var(--line);padding:10px 0}
 #batch-retry-body p{margin:5px 0}
 .batch-uncertain{color:var(--danger)}
-#batch-auto:not(:empty){font-size:12px;overflow-wrap:anywhere;max-height:4em;overflow:auto;padding:6px 12px;border-top:1px solid var(--line);user-select:text;flex-shrink:0}
+.batch-auto-row{display:flex;align-items:center;gap:8px;font-size:12px;overflow-wrap:anywhere;max-height:4em;overflow:auto;padding:6px 12px;border-top:1px solid var(--line);user-select:text;flex-shrink:0}
+.batch-auto-row button{white-space:nowrap;flex-shrink:0}
 #batch-auto.error{color:var(--danger)}

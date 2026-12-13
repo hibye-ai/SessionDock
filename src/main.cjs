@@ -327,6 +327,16 @@ function installHandlers() {
   handle('batch:preview',input=>batch.preview(input));
   handle('batch:clear-preview',()=>batch.clearPreview());
   handle('batch:start',(token,options)=>batch.start(token,options));
+  handle('batch:open-results',async (...args)=>{
+    if(args.length!==1)throw new Error('저장한 작업을 확인해 주세요.');
+    const [id]=args;
+    const {autoSave}=batch.assertJob(id);
+    if(autoSave?.status!=='saved')throw new Error('저장한 결과가 없습니다.');
+    const directory=path.dirname(autoSave.path);
+    if(!(await fs.promises.lstat(directory)).isDirectory())throw new Error('저장 폴더를 확인해 주세요.');
+    batch.assertJob(id);
+    return !(await shell.openPath(directory));
+  });
   handle('batch:summary',()=>batch.summary());
   handle('batch:cancel',()=>batch.cancel());
   handle('batch:rows',input=>batch.rows(input||{}));

@@ -127,7 +127,11 @@ test('batch results stay reachable and display failure details in small windows'
       await p.locator('#batch-result-table-wrap').focus();await p.keyboard.press('ArrowDown');
       await p.waitForFunction(()=>document.querySelector('#batch-output').textContent.includes('장비 확인 결과'));
       assert.equal(await p.locator('#batch-device-error').evaluate(e=>e.classList.contains('error')),false);
-      assert.match(await p.locator('#batch-device-error').innerText(),/일정 시간 새 출력이 없어/);assert.match(await p.locator('#batch-device-meta').innerText(),/인증 비밀번호/);
+      assert.match(await p.locator('#batch-device-error').innerText(),/일정 시간 새 출력이 없어/);
+      assert.equal(await p.locator('#batch-device-meta').isHidden(),true);
+      await p.locator('#batch-connection').click();
+      assert.match(await p.locator('#batch-device-meta').innerText(),/인증 비밀번호/);
+      await p.locator('#batch-connection').click();
       await p.locator('#batch-output').scrollIntoViewIfNeeded();
       const output=await p.locator('#batch-output').boundingBox();assert.ok(output.height>=100);
       await p.locator('#batch-output').focus();assert.equal(await p.locator('#batch-output').evaluate(e=>e===document.activeElement),true);
