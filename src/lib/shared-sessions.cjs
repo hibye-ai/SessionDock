@@ -54,7 +54,7 @@ function catalogPath(input) {
       (process.platform === 'win32' &&
        (!/^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+[\\/])/.test(filename) ||
         /^[\\/]{2}[?.][\\/]/.test(filename)))) {
-    throw failure('공유 파일은 로컬 또는 UNC의 절대 .json 경로여야 합니다.');
+    throw failure('이 PC나 네트워크 공유 폴더에 있는 .json 파일의 전체 경로를 지정하세요.');
   }
   return path.resolve(filename);
 }
@@ -145,7 +145,8 @@ async function readBounded(filename, maximum = MAX_FILE_BYTES, optional = false,
     } catch (error) {
       if (error.code?.startsWith('ERR_SHARED_')) throw error;
       // Filesystem and JSON errors can quote file contents or machine paths.
-      throw failure('공유 파일을 읽을 수 없습니다.', 'ERR_SHARED_READ');
+      if (['EACCES', 'EPERM'].includes(error.code)) throw failure('공유 파일에 접근할 수 없습니다. 읽기 권한을 확인하세요.', 'ERR_SHARED_READ');
+      throw failure('공유 파일을 읽을 수 없습니다. 파일 위치와 네트워크 연결을 확인하세요.', 'ERR_SHARED_READ');
     } finally {
       try {
         if (handle) await handle.close().catch(() => {
@@ -177,7 +178,7 @@ function parseJSON(bytes) {
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, ''));
   } catch {
-    throw failure('공유 파일이 올바른 UTF-8 JSON이 아닙니다.', 'ERR_SHARED_FORMAT');
+    throw failure('공유 목록을 읽을 수 없습니다. 게시한 사람에게 .json 파일을 다시 만들어 달라고 요청하세요.', 'ERR_SHARED_FORMAT');
   }
 }
 

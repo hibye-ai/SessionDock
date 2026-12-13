@@ -32,7 +32,7 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
     r.append(enabled,key,text,button('삭제',()=>r.remove(),'text-button'),status);keyRows.append(r);
   }
   const addKeyButton=button('키 매핑 추가',()=>addKey());keymap.body.append(addKeyButton);
-  keymap.body.append(node('p','사용 해제는 기본 키 동작을 유지하고 사용 중 빈 문자열은 키 입력을 무시합니다.','field-hint'));
+  keymap.body.append(node('p','끄면 기본 키가 동작합니다. 켠 상태에서 값을 비우면 키 입력을 무시합니다.','field-hint'));
   function updateInheritance(){
     const inherited=scope.value!=='global'&&inherit.checked;
     scopeHint.textContent=inherited?'상속 중 · 전체 키 매핑 (읽기 전용)':scope.value==='global'?'모든 세션의 기본 키 매핑':'이 세션에서 재정의 · 같은 키는 우선 적용, 나머지는 전체 키 매핑 사용';

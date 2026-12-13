@@ -73,6 +73,24 @@ function runWorker(python, helper, command, input, timeoutMs = 30000, signal, on
   });
 }
 
+// Only the settings folder-normalization request crosses this display boundary.
+// Keep the original error as the cause for internal diagnosis; arbitrary worker
+// or OS messages may contain paths and must not be passed to the settings form.
+async function normalizeUpdateFolder(worker, python, helper, folder) {
+  try {
+    return await worker(python, helper, 'normalize', {folder}, 10000);
+  } catch (error) {
+    const message = String(error?.message ?? '');
+    let display;
+    if (['업데이트 폴더가 올바르지 않습니다.', '업데이트 작업 시간이 초과되었습니다.', '업데이트 작업이 취소되었습니다.', '업데이트 응답을 읽지 못했습니다.', '업데이트 응답이 너무 큽니다.', '업데이트 작업에 실패했습니다.'].includes(message)) display = message;
+    else if (['EACCES','EPERM'].includes(error?.code) || /^(?:EACCES|EPERM):|^\[(?:WinError 5|Errno 13)\]/.test(message)) display = '업데이트 폴더에 접근할 수 없습니다. 경로와 접근 권한을 확인하세요.';
+    else if (error?.code === 'EBUSY' || /^EBUSY:|^\[(?:WinError (?:32|33)|Errno 16)\]/.test(message)) display = '업데이트 폴더를 다른 앱에서 사용 중입니다. 해당 앱을 닫고 다시 시도하세요.';
+    else if (error?.code === 'ENOSPC' || /^ENOSPC:|^\[(?:WinError 112|Errno 28)\]/.test(message)) display = '디스크 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.';
+    else display = '업데이트 폴더를 확인하지 못했습니다. 경로와 접근 권한을 확인하세요.';
+    throw new Error(display, {cause:error});
+  }
+}
+
 class UpdateService {
   constructor({ pythonExecutable, helperPath, currentVersion, installDir, userDataDir, onNotice = () => {}, worker = runWorker, timeoutMs = 30000, httpsOptions }) {
     parseVersion(currentVersion);
@@ -329,4 +347,4 @@ function createUpdateNotice({ getSettings, saveSettings, getStatus, getGeneratio
     }
   };
 }
-module.exports = { UpdateService, updateLocation, parseVersion, compareVersions, runWorker, createUpdateNotice, SNOOZE_MS };
+module.exports = { UpdateService, updateLocation, parseVersion, compareVersions, runWorker, normalizeUpdateFolder, createUpdateNotice, SNOOZE_MS };

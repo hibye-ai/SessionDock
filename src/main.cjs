@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { APP_SCHEME, APP_URL, createAppProtocol } = require('./lib/app-protocol.cjs');
 const { createClipboardWriter, validateClipboardOptions } = require('./lib/clipboard-write.cjs');
+const { startupErrorText } = require('./lib/native-error-feedback.cjs');
 const { SessionStore } = require('./lib/session-store.cjs');
 const { LogLossJournal } = require('./lib/log-loss-journal.cjs');
 const { ConnectionService } = require('./lib/connection-service.cjs');
@@ -12,6 +13,7 @@ const { TerminalOutput } = require('./lib/terminal-output.cjs');
 const { AutomationService } = require('./lib/automation-service.cjs');
 const { AutomationScreenReader } = require('./lib/automation-screen.cjs');
 const { BatchService } = require('./lib/batch-service.cjs');
+const { batchDirectory,saveBatch } = require('./lib/batch-autosave.cjs');
 const { writeResultAsync } = require('./lib/batch-export-async.cjs');
 const { parseConnectionAddress } = require('./lib/connection-address.cjs');
 const { telnetFallbackPorts } = require('./lib/hybrid-connect.cjs');
@@ -26,7 +28,7 @@ const { createSharedStartup } = require('./lib/shared-startup.cjs');
 const { installWindowCaption } = require('./lib/window-caption.cjs');
 const { displayAtCursor, geometryForDisplay, installWindowGeometry } = require('./lib/window-geometry.cjs');
 const { createServiceShutdown } = require('./lib/service-shutdown.cjs');
-const { UpdateService, updateLocation, runWorker, createUpdateNotice } = require('./lib/update-service.cjs');
+const { UpdateService, updateLocation, runWorker, normalizeUpdateFolder, createUpdateNotice } = require('./lib/update-service.cjs');
 const { createRestartReceipt, retryCleanup } = require('./lib/update-restart.cjs');
 const { createUpdateResults } = require('./lib/update-result.cjs');
 const { APP_ID, resolveLaunchSpec, writeDesktopShortcut } = require('./lib/windows-shortcut.cjs');
@@ -325,6 +327,16 @@ function installHandlers() {
   handle('batch:preview',input=>batch.preview(input));
   handle('batch:clear-preview',()=>batch.clearPreview());
   handle('batch:start',(token,options)=>batch.start(token,options));
+  handle('batch:open-results',async (...args)=>{
+    if(args.length!==1)throw new Error('저장한 작업을 확인해 주세요.');
+    const [id]=args;
+    const {autoSave}=batch.assertJob(id);
+    if(autoSave?.status!=='saved')throw new Error('저장한 결과가 없습니다.');
+    const directory=path.dirname(autoSave.path);
+    if(!(await fs.promises.lstat(directory)).isDirectory())throw new Error('저장 폴더를 확인해 주세요.');
+    batch.assertJob(id);
+    return !(await shell.openPath(directory));
+  });
   handle('batch:summary',()=>batch.summary());
   handle('batch:cancel',()=>batch.cancel());
   handle('batch:rows',input=>batch.rows(input||{}));
@@ -332,7 +344,7 @@ function installHandlers() {
   handle('batch:list-templates',()=>store.batchTemplateSnapshot());
   handle('batch:save-template',input=>store.saveBatchTemplate(input));
   handle('batch:delete-template',(id,revision)=>store.deleteBatchTemplate(id,revision));
-  handle('batch:import-targets',async()=>{const result=await dialog.showOpenDialog(window,{title:'IP 목록 불러오기',properties:['openFile'],filters:[{name:'IP 목록 (UTF-8)',extensions:['txt','csv']}]});if(result.canceled)return null;const file=result.filePaths[0],stat=fs.statSync(file);if(!stat.isFile()||stat.size>512*1024)throw new Error('IP 목록은 512KiB 이하의 텍스트 파일을 선택해 주세요.');return fs.readFileSync(file,'utf8').replace(/^\ufeff/,'');});
+  handle('batch:import-targets',async()=>{const result=await dialog.showOpenDialog(window,{title:'IP 목록 불러오기',properties:['openFile'],filters:[{name:'IP 목록 (.txt, .csv)',extensions:['txt','csv']}]});if(result.canceled)return null;const file=result.filePaths[0],stat=fs.statSync(file);if(!stat.isFile()||stat.size>512*1024)throw new Error('IP 목록은 512KB 이하로 줄인 텍스트 파일을 선택하세요.');return fs.readFileSync(file,'utf8').replace(/^\ufeff/,'');});
   handle('batch:export',async input=>{if(!input||!['txt','xlsx'].includes(input.format))throw new Error('결과 저장 형식이 올바르지 않습니다.');const rows=batch.exportRows(input);if(!rows.length)throw new Error('저장할 결과가 없습니다.');const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15).replace('T','_');const result=await dialog.showSaveDialog(window,{title:'일괄 실행 결과 저장',defaultPath:`batch_${stamp}.${input.format}`,filters:[{name:input.format==='xlsx'?'Excel 통합 문서':'텍스트',extensions:[input.format]}]});if(result.canceled)return null;const saved=await writeResultAsync(await checkOutputPath(result.filePath),input.format,rows,{protectedFiles:protectedOutputFiles()});let openError;try{openError=await shell.openPath(saved.path);}catch(error){openError=String(error?.message||error||'Windows 기본 앱에서 파일을 열지 못했습니다.');}return openError?{...saved,opened:false,openError:String(openError)}:{...saved,opened:true};});
   handle('automation:screen-reply',(requestId,text)=>screenReader.reply(requestId,text));
   handle('automation:jobs',()=>automation.listJobs());
@@ -340,7 +352,7 @@ function installHandlers() {
   const checkOutput=async input=>{if(input.outputFile){if(!selectedAutomationOutputs.has(path.resolve(input.outputFile)))throw new Error('결과 저장 위치를 먼저 선택해 주세요.');await checkOutputPath(input.outputFile);}};
   handle('automation:start',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||updateShutdown)throw staleOwnerError();return automation.start(input);});
   handle('automation:python',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||updateShutdown)throw staleOwnerError();if(!selectedScripts.has(path.resolve(input.scriptPath||'')))throw new Error('실행할 Python 파일을 먼저 선택해 주세요.');return automation.startPython(input);});
-  handle('automation:choose-python',async()=>{const result=await dialog.showOpenDialog(window,{title:'Python 스크립트 선택',properties:['openFile'],filters:[{name:'Python',extensions:['py']}]});if(result.canceled)return null;const filename=path.resolve(result.filePaths[0]),stat=fs.statSync(filename);if(!stat.isFile()||stat.size>1024*1024)throw new Error('스크립트 파일은 1MiB 이하로 선택해 주세요.');selectedScripts.add(filename);return filename;});
+  handle('automation:choose-python',async()=>{const result=await dialog.showOpenDialog(window,{title:'Python 스크립트 선택',properties:['openFile'],filters:[{name:'Python',extensions:['py']}]});if(result.canceled)return null;const filename=path.resolve(result.filePaths[0]),stat=fs.statSync(filename);if(!stat.isFile()||stat.size>1024*1024)throw new Error('스크립트는 1MB 이하로 줄인 .py 파일을 선택하세요.');selectedScripts.add(filename);return filename;});
   handle('automation:choose-output',async()=>{const result=await dialog.showSaveDialog(window,{title:'자동화 결과 저장',defaultPath:'automation-output.txt'});if(result.canceled)return null;const filename=await checkOutputPath(result.filePath);selectedAutomationOutputs.add(filename);return filename;});
   handle('automation:open-flow',async()=>{const result=await dialog.showOpenDialog(window,{title:'자동화 작업 불러오기',properties:['openFile'],filters:[{name:'SessionDock 자동화',extensions:['json']}]});if(result.canceled)return null;const filename=result.filePaths[0],stat=fs.statSync(filename);if(!stat.isFile()||stat.size>512*1024)throw new Error('자동화 작업 파일이 너무 큽니다.');const flow=JSON.parse(fs.readFileSync(filename,'utf8'));if(flow.version!==1||!Array.isArray(flow.steps)||flow.steps.length>500)throw new Error('자동화 작업 파일 형식이 올바르지 않습니다.');return {name:flow.name,steps:flow.steps};});
   handle('automation:save-flow',async input=>{if(!input||!Array.isArray(input.steps)||input.steps.length>500)throw new Error('자동화 단계가 올바르지 않습니다.');const content=JSON.stringify({version:1,name:String(input.name||'').slice(0,100),steps:input.steps},null,2);if(Buffer.byteLength(content)>512*1024)throw new Error('자동화 작업이 너무 큽니다.');const result=await dialog.showSaveDialog(window,{title:'자동화 작업 저장',defaultPath:'automation.json',filters:[{name:'SessionDock 자동화',extensions:['json']}]});if(result.canceled)return null;return writeAtomicFile(result.filePath,content,protectedOutputFiles());});
@@ -444,7 +456,7 @@ function installHandlers() {
     if (updater?.installPending && changesSource) throw new Error('업데이트 설치 준비를 먼저 취소해 주세요.');
     const useLocalFolder = (input.updateFromLocalFolder ?? previous.updateFromLocalFolder) === true;
     if (useLocalFolder && input.updateDirectory && input.updateDirectory !== previous.updateDirectory) {
-      const normalized = await runWorker(updater.pythonExecutable, updater.helperPath, 'normalize', {folder:input.updateDirectory}, 10000);
+      const normalized = await normalizeUpdateFolder(runWorker, updater.pythonExecutable, updater.helperPath, input.updateDirectory);
       input = {...input, updateDirectory:normalized.folder};
     }
     if (!ownerIsCurrent(epoch) || updateShutdown || quitting || saveGeneration !== settingsSaveGeneration) throw staleOwnerError();
@@ -777,6 +789,8 @@ app.whenReady().then(() => {
   screenReader=new AutomationScreenReader({synchronize:(id,options)=>terminalOutput?.synchronize(id,options),isConnected:id=>!!window&&!window.isDestroyed()&&ssh.getConnectionInfo(id).status==='connected',send:sendDirect});
   automation=new AutomationService({readScreen:(...args)=>screenReader.read(...args),getConnectionInfo:id=>ssh.getConnectionInfo(id),input:(id,text,options)=>options?.disconnect?ssh.disconnect(id):ssh.input(id,text),emit:sendDirect,logDirectory:path.join(root,'logs'),pythonExecutable:app.isPackaged?path.join(process.resourcesPath,'python-runtime','python.exe'):path.join(__dirname,'../assets/python-runtime/python.exe'),bridgePath:app.isPackaged?path.join(process.resourcesPath,'automation','python_bridge.py'):path.join(__dirname,'../assets/automation/python_bridge.py')});
   batch=new BatchService({
+    autoSaveDirectory:()=>batchDirectory(store.getSettings(),path.join(root,'logs')),
+    saveResult:(job,rows)=>saveBatch(job,rows,protectedOutputFiles()),
     // New keys are accepted unattended for the duration of one job only; the
     // batch writes them to its own ephemeral map, never to the interactive
     // known-hosts store. A *changed* key is a spoofing signal and always needs
@@ -826,7 +840,7 @@ app.whenReady().then(() => {
     if (folder !== '') updater.check(folder).then(result=>{if(startupGeneration===startupUpdateGeneration)updateNotice.publish(result.candidate,folder,result.generation);}).catch(()=>{});
   }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-}).catch(error => { dialog.showErrorBox('SessionDock 시작 실패', error.message); app.quit(); });
+}).catch(error => { dialog.showErrorBox('SessionDock 시작 실패', startupErrorText(error)); app.quit(); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', event => {
   if (quitting) { if (!quitReady) event.preventDefault(); return; }

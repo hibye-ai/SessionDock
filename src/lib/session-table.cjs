@@ -45,7 +45,7 @@ function parseCsv(input,{folderCount='auto',header=true,hasId=false}={}){
    if(f==='folder')folders.push(i);else if(f){if(Object.hasOwn(mapping,f))fail('중복 헤더가 모호합니다.');mapping[f]=i;}else if(v)unknown.push(i);});
   if(['name','host','protocol','port'].every(k=>Object.hasOwn(mapping,k))){
    if(unknown.length||folders.length>16||new Set(folders.map(i=>rows[0].v[i].toLowerCase())).size!==folders.length)fail('알 수 없거나 중복된 헤더입니다.');
-   start=1;description='자동: 헤더 인식';
+   start=1;description='자동 · 첫 행의 열 이름 사용';
   }else{
    const width=rows[0].v.length;
    if(width<4||width>20||rows.some(r=>r.v.length!==width||!['ssh','telnet'].includes(r.v[width-2].toLowerCase())||!/^\d{1,5}$/.test(r.v[width-1])))fail('헤더 또는 마지막 이름·주소·프로토콜·포트를 인식할 수 없습니다.');
@@ -54,7 +54,7 @@ function parseCsv(input,{folderCount='auto',header=true,hasId=false}={}){
  }else{
   if(!Number.isInteger(folderCount)||folderCount<0||folderCount>16)fail('폴더 열 수는 자동 또는 0~16입니다.');
   const offset=hasId?1:0;folders=Array.from({length:folderCount},(_,i)=>offset+i);mapping=Object.fromEntries(['name','host','protocol','port'].map((k,i)=>[k,offset+folderCount+i]));if(hasId)mapping.id=0;
-  start=header?1:0;description=`수동: 폴더 ${folderCount}열`;
+  start=header?1:0;description=`수동 · 폴더 열 ${folderCount}개`;
  }
  used=new Set([...Object.values(mapping),...folders]);
  const sessions=rows.slice(start).map(({v,n})=>{if(v.some((s,i)=>s&&!used.has(i)))fail(`${n}행: 설정 밖 열에 데이터가 있습니다.`);const item=Object.fromEntries(Object.entries(mapping).map(([k,i])=>[k,v[i]||'']));item.folder=folders.map(i=>v[i]||'').filter(Boolean).join('/');return validate(item,n);});

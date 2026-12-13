@@ -1217,6 +1217,141 @@ def rollback(journal):
     return failures
 
 
+
+# Only product-authored messages are shown verbatim; raw exceptions remain in the result.
+_NATIVE_KNOWN_ERRORS = frozenset(['ASAR 실행 경로가 올바르지 않습니다.',
+ 'ASAR 실행 항목이 손상되었습니다.',
+ 'ASAR 실행 항목이 올바르지 않습니다.',
+ 'ASAR 파일 목록이 올바르지 않습니다.',
+ 'ASAR 패키지 정보가 올바르지 않습니다.',
+ 'ASAR 헤더가 올바르지 않습니다.',
+ 'ASAR 헤더가 잘렸습니다.',
+ 'ASAR가 없습니다.',
+ 'JSON 숫자가 올바르지 않습니다.',
+ 'JSON 키가 중복됩니다.',
+ 'Windows에서만 설치할 수 있습니다.',
+ 'ZIP 경로가 안전하지 않습니다.',
+ 'ZIP 경로가 올바르지 않습니다.',
+ 'ZIP 경로가 중복됩니다.',
+ 'ZIP 경로가 충돌합니다.',
+ 'ZIP 끝 정보가 없습니다.',
+ 'ZIP 디렉터리가 올바르지 않습니다.',
+ 'ZIP 링크는 사용할 수 없습니다.',
+ 'ZIP 메타데이터 읽기 한도를 초과했습니다.',
+ 'ZIP 압축 해제 크기가 너무 큽니다.',
+ 'ZIP 압축 해제 크기가 일치하지 않습니다.',
+ 'ZIP 크기가 올바르지 않습니다.',
+ 'ZIP 파일 경로가 중복됩니다.',
+ 'ZIP 파일 수가 너무 많습니다.',
+ 'ZIP 파일이 변경되었습니다.',
+ 'ZIP 폴더 경로가 충돌합니다.',
+ 'ZIP 항목 크기가 올바르지 않습니다.',
+ 'ZIP 항목이 잘렸습니다.',
+ 'ZIP 항목이 잘못되었습니다.',
+ 'ZIP과 설치 목록이 일치하지 않습니다.',
+ 'ZIP과 설치 파일이 일치하지 않습니다.',
+ 'ZIP의 제품 또는 버전이 일치하지 않습니다.',
+ '같은 설치 폴더에서 업데이트가 진행 중입니다.',
+ '같은 설치 폴더의 다른 앱을 먼저 종료해 주세요.',
+ '검증 중 업데이트 파일이 변경되었습니다.',
+ '기존 사용자 파일과 업데이트 파일이 충돌합니다.',
+ '다른 SessionDock 경로를 확인할 수 없습니다.',
+ '다른 SessionDock 프로세스를 확인할 수 없습니다.',
+ '링크 또는 연결된 폴더에는 설치할 수 없습니다.',
+ '미완료 업데이트 기록이 너무 큽니다.',
+ '미완료 업데이트 기록이 변경되었습니다.',
+ '미완료 업데이트 기록이 변경되었습니다. 백업을 보존합니다.',
+ '미완료 업데이트 기록이 손상되었습니다. 백업을 보존합니다.',
+ '미완료 업데이트 기록이 올바르지 않습니다.',
+ '미완료 업데이트 인증에 실패했습니다. 백업을 보존합니다.',
+ '보호 경로가 올바르지 않습니다.',
+ '복구 백업 경로가 올바르지 않습니다.',
+ '복구 설치 경로가 일치하지 않습니다.',
+ '복구 설치 경로는 정규 절대 경로여야 합니다.',
+ '복구 준비 폴더가 일치하지 않습니다.',
+ '복구 폴더 소유권을 확인하지 못했습니다.',
+ '복사 전 업데이트 파일이 변경되었습니다.',
+ '복사 중 업데이트 파일이 변경되었습니다.',
+ '부모 앱 종료를 확인하지 못했습니다.',
+ '부모 앱의 실행 경로가 일치하지 않습니다.',
+ '부모 앱이 정상 종료되지 않았습니다.',
+ '설치 경로가 올바르지 않습니다.',
+ '설치 계획이 올바르지 않습니다.',
+ '설치 도우미 종료를 확인하지 못했습니다.',
+ '설치 복사본이 변경되었습니다.',
+ '설치 승인 정보가 올바르지 않습니다.',
+ '설치 준비 폴더가 일치하지 않습니다.',
+ '설치 파일 목록이 올바르지 않습니다.',
+ '실행 중인 부모 앱을 확인하지 못했습니다.',
+ '실행 중인 앱 목록을 읽지 못했습니다.',
+ '실행 중인 앱을 확인하지 못했습니다.',
+ '업데이트 경로가 올바르지 않습니다.',
+ '업데이트 파일 기록이 너무 큽니다.',
+ '업데이트 파일 기록이 손상되었습니다.',
+ '업데이트 파일을 다운로드하지 못했습니다. 다시 시도해 주세요.',
+ '업데이트 파일을 찾을 수 없습니다.',
+ '업데이트 폴더 또는 버전이 올바르지 않습니다.',
+ '업데이트 폴더가 올바르지 않습니다.',
+ '업데이트 폴더에 접근할 수 없습니다. 경로와 연결 상태를 확인해 주세요.',
+ '업데이트에 필수 프로그램 파일이 없습니다.',
+ '업데이트에 필요한 디스크 공간이 부족합니다.',
+ '이전에 설치한 파일이 변경되어 업데이트할 수 없습니다.',
+ '재시작 확인 파일이 이미 존재합니다.',
+ '정리 도우미 설치 경로가 일치하지 않습니다.',
+ '정리 폴더 경로가 올바르지 않습니다.',
+ '정리 폴더 소유권이 일치하지 않습니다.',
+ '정리 폴더가 보호 경로와 겹칩니다.',
+ '정리 폴더가 임시 폴더의 직계 자식이 아닙니다.',
+ '정리 확인 정보가 올바르지 않습니다.',
+ '종료 승인이 없습니다.',
+ '준비된 ZIP이 변경되었습니다.',
+ '준비된 파일이 변경되었습니다.',
+ '중단 복구 기록 또는 파일이 손상되거나 변경되었습니다. 백업을 보존합니다.',
+ '지원하지 않는 업데이트 작업입니다.',
+ '프로그램 폴더 안의 사용자 데이터는 자동 업데이트할 수 없습니다.',
+ '프로필 인자가 올바르지 않습니다.'])
+
+_NATIVE_ENGLISH_ERRORS = {
+    'Release install identity is missing.': '업데이트 설치 확인 정보가 없습니다. 다시 확인해 주세요.',
+    'Release install plan SHA256 mismatch.': '설치 계획이 확인한 내용과 다릅니다. 업데이트를 다시 확인하세요.',
+    'Release install version mismatch.': '업데이트 설치 버전이 일치하지 않습니다. 다시 확인해 주세요.',
+    'Release install plan identity mismatch.': '업데이트 설치 계획의 확인 정보가 일치하지 않습니다. 다시 확인해 주세요.',
+    'Release must be a regular file.': '업데이트 파일이 일반 파일이 아닙니다. 파일을 확인해 주세요.',
+    'Release verification requires Windows file locking.': '업데이트 파일을 확인하려면 Windows 파일 잠금이 필요합니다.',
+    'Release changed before opening.': '열기 전에 업데이트 파일이 변경되었습니다. 다시 확인해 주세요.',
+    'Release changed during verification.': '확인 중 업데이트 파일이 변경되었습니다. 다시 확인해 주세요.',
+    'Release ZIP identity mismatch.': '업데이트 ZIP 파일이 예상한 파일과 다릅니다. 다시 확인해 주세요.',
+    'Invalid release version.': '업데이트 버전이 올바르지 않습니다.',
+    'Release requires SessionDock.zip.': '업데이트 파일 이름은 SessionDock.zip이어야 합니다.',
+    'Release ZIP copy size/SHA256 mismatch.': '복사한 업데이트 ZIP 파일의 크기나 내용이 원본과 다릅니다. 업데이트를 다시 확인하세요.',
+}
+
+def native_update_error_text(value):
+    message = str(value or '')
+    if message in _NATIVE_ENGLISH_ERRORS: return _NATIVE_ENGLISH_ERRORS[message]
+    if message in _NATIVE_KNOWN_ERRORS:
+        if message.startswith('ASAR'): return '업데이트에 필요한 앱 파일이 없거나 손상되었습니다. 업데이트를 다시 확인하세요.'
+        return message
+    def relative_name(name):
+        return bool(name) and len(name) <= 512 and not re.search(r'[\\:\x00-\x1f\x7f]', name) and all(part and part not in ('.', '..') for part in name.split('/'))
+    lock = re.fullmatch(r'(?:사전 검사|대상 확인|파일 교체): ([^\r\n\x00-\x1f]{1,512}) \((?:읽기 전용|접근 거부 또는 다른 앱에서 사용 중), WinError \d{1,10}\)', message)
+    if lock and relative_name(lock.group(1)): return message + ' 파일 권한을 확인하거나 사용 중인 앱을 닫고 다시 시도하세요.'
+    changed = re.fullmatch(r'(?:업데이트 대상 파일|준비된 파일|설치 복사본|업데이트 백업)이 변경되었습니다: ([^\r\n\x00-\x1f]{1,512})', message)
+    if changed and relative_name(changed.group(1)): return message
+    path = r'((?:[A-Za-z]:[\\/]|\\\\)[^\r\n\x00-\x1f]{1,2048})'
+    pending = re.fullmatch(r'미완료 업데이트가 있습니다\. 앱을 종료한 뒤 update_helper\.py recover로 명시 복구해 주세요\. 기록: ' + path, message)
+    if pending: return message
+    recovery = re.fullmatch(r'(복구 실패: 백업 보존 |재시작 복구 실패: 백업 보존 |재시작 실패, 복구 완료\. 백업 및 저널: |앱이 다시 시작 직후 종료되었습니다\. 백업 및 저널: |앱 실행 중 시작 확인 시간이 초과되었습니다\. 백업 및 저널: )' + path, message)
+    if recovery: return recovery.group(1).replace('백업 및 저널', '백업 및 복구 기록 위치') + recovery.group(2)
+    written = re.fullmatch(r'(앱은 시작했지만 결과 기록에 실패했습니다|정리 오류 기록 실패): [\s\S]{0,2048}\n백업: ' + path, message)
+    if written: return written.group(1) + '.\n백업: ' + written.group(2)
+    wrapped = re.fullmatch(r'([^\r\n]{1,2048}) \(백업 및 저널: ' + path + r'\)', message)
+    if wrapped: return native_update_error_text(wrapped.group(1)) + ' 복구를 완료했습니다. 백업 및 복구 기록 위치: ' + wrapped.group(2)
+    if re.match(r'^(?:EACCES|EPERM):|^\[(?:WinError 5|Errno 13)\]', message): return '업데이트 파일에 접근할 수 없습니다. 경로와 권한을 확인해 주세요.'
+    if re.match(r'^EBUSY:|^\[(?:WinError (?:32|33)|Errno 16)\]', message): return '업데이트 파일을 다른 앱에서 사용 중입니다. 해당 앱을 닫고 다시 시도해 주세요.'
+    if re.match(r'^ENOSPC:|^\[(?:WinError 112|Errno 28)\]', message): return '업데이트에 필요한 디스크 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.'
+    return '업데이트 작업을 완료하지 못했습니다. 파일과 설정을 확인한 뒤 다시 시도해 주세요.'
+
 class NativeProgress:
     """Best-effort native display; closing it does not cancel installation."""
     labels = {'waiting': '종료 대기', 'validate': '설치 파일 확인', 'apply': '파일 교체', 'restart': '앱 다시 시작', 'rollback': '업데이트 실패 / 복구 중', 'failed': '업데이트 실패', 'success': '업데이트 완료'}
@@ -1239,6 +1374,7 @@ class NativeProgress:
         self.thread.start()
 
     def update(self, phase, completed=None, total=None):
+        if phase == 'failed': completed = native_update_error_text(completed)
         with self.lock:
             self.pending = (phase, completed, total)
 

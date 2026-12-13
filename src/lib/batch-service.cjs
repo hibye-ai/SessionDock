@@ -3,7 +3,8 @@ const {randomUUID,createHmac}=require('node:crypto');
 const {StringDecoder}=require('node:string_decoder');
 const {performance}=require('node:perf_hooks');
 const {ConnectionService}=require('./connection-service.cjs');
-const {normalizePlan,publicPlan}=require('./batch-plan.cjs');
+const {failedSnapshot,retryOptions,retryPlan}=require('./batch-retry.cjs');
+const {normalizePlan,publicPlan,setupKind,transmissionCount}=require('./batch-plan.cjs');
 const {findOffset,foldText}=require('./batch-search.cjs');
 const {TerminalTail,PromptMatcher,candidate,hasResponse,denied,commandError,needsEnter,pager,credentialPrompt,credentialKind,lastNonEmptyLine,sameView}=require('./batch-terminal.cjs');
 const LIMIT_ROW=2*1024*1024,LIMIT_TOTAL=32*1024*1024;
@@ -175,7 +176,13 @@ function scrubStream(text,secrets){
   return obscureTail(obscureFragments(obscure(text,forms),forms),forms);
 }
 function clean(text){return text.replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g,'').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').replace(/\x1b[()][\w]/g,'').replace(/\x1b./g,'').replace(/\r\n/g,'\n').replace(/\r/g,'\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'');}
-function isCiscoEnable(command){return /^en(?:able)?(?:\s+(?:[0-9]|1[0-5]))?$/i.test(command.trim());}
+function setupRejected(response){
+  return denied(response)||commandError(response)||/(?:^|\n)\s*(?:%\s*)?(?:error:|unrecognized command\b|invalid (?:command|parameter)\b)/i.test(response);
+}
+function rejected(response,group,preparing){
+  return preparing?setupRejected(response):denied(response)||group.stopOnError&&commandError(response);
+}
+function isCiscoEnable(command){return setupKind(command.trim())==='enable';}
 function echoIsCommand(tail,command,prompt){const line=String(tail??'').trim();return !!command&&(line===command||!!prompt&&line.startsWith(prompt)&&line.slice(prompt.length).trim()===command);}
 function echoPrefix(line,command,prompt){
   line=String(line??'').trim();if(!line||!command)return false;
@@ -228,7 +235,8 @@ function privilegedPrompt(row,group,line){
   return privilegedLine(row,text);
 }
 class BatchService{
-  constructor({knownHosts,ask,emit,resolveCredential,connectionFactory,onDisconnect,autoTrustHostKey=false,autoTrustChangedHostKey=false,draftTtlMs=DRAFT_TTL_MS}={}){
+  constructor({autoSaveDirectory,saveResult,knownHosts,ask,emit,resolveCredential,connectionFactory,onDisconnect,autoTrustHostKey=false,autoTrustChangedHostKey=false,draftTtlMs=DRAFT_TTL_MS}={}){
+    this.autoSaveDirectory=autoSaveDirectory;this.saveResult=saveResult;this.saves=new Set();
     this.emit=emit||(()=>{});this.resolveCredential=resolveCredential;this.draft=null;this.job=null;this.closed=false;
     this.draftTtlMs=Number.isFinite(draftTtlMs)&&draftTtlMs>0?draftTtlMs:DRAFT_TTL_MS;this.draftTimer=null;
     this.ask=ask;this.connections=new Map();this.profiles=new Map();this.notificationTimer=null;this.lastNotification=-Infinity;this.searchCache=null;this.liveResultCache=null;
@@ -308,6 +316,15 @@ class BatchService{
     if(this.closed)throw new Error('일괄 작업 서비스가 종료되었습니다.');
     if(this.job?.active)throw new Error('실행 중인 작업이 있습니다.');
     this.releaseDraft();
+    if(input?.retryJobId!==undefined){
+      const job=this.assertJob(input.retryJobId);
+      if(!job.failed?.rows.length||Object.keys(input).some(k=>!['retryJobId','choices','keys'].includes(k)))
+        throw new Error('재실행할 실패 장비를 확인해 주세요.');
+      if(input.choices===undefined)return retryOptions(job);
+      const draft=retryPlan(job,input);
+      this.verifyCredentials(draft);
+      return this.approve(draft);
+    }
     const credentialBindings=new Map();
     const plan=normalizePlan(input,this.resolveCredential,{deferSecrets:true,recordCredential:binding=>{
       const key=binding.credentialId,existing=credentialBindings.get(key);
@@ -324,8 +341,11 @@ class BatchService{
         profile:{...binding.profile}
       });
     }});
+    return this.approve({plan,credentialBindings});
+  }
+  approve({plan,credentialBindings,sourceJob}){
     const token=randomUUID();
-    this.draft={token,plan,expires:Date.now()+this.draftTtlMs,credentialBindings};
+    this.draft={token,plan,expires:Date.now()+this.draftTtlMs,credentialBindings,sourceJob};
     this.armDraftTimer();
     const dto={token,...publicPlan(plan)};
     // The public approval states which credential (and which group metadata) was
@@ -372,16 +392,19 @@ class BatchService{
   start(token,options={}){
     if(this.closed||this.job?.active)throw new Error('실행 중인 작업을 먼저 종료해 주세요.');
     const draft=this.draft;
-    if(!draft||draft.token!==token||draft.expires<Date.now()){this.releaseDraft();throw new Error('실행 계획을 다시 확인해 주세요.');}
+    if(!draft||draft.token!==token||draft.expires<=Date.now()||draft.sourceJob&&draft.sourceJob!==this.job?.id){this.releaseDraft();throw new Error('실행 계획을 다시 확인해 주세요.');}
     if(options==null||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='password')||(options.password!==undefined&&(typeof options.password!=='string'||options.password.length>16384||/[\x00-\x1f\x7f]/.test(options.password))))throw new Error('인증 정보가 올바르지 않습니다.');
     // Every referenced credential is validated before any worker exists, so a
     // conflict in one group cannot leave another group's devices half-run. The
     // secret handed to the workers is the re-resolved, provably approved value.
+    if(draft.sourceJob&&options.password===undefined&&publicPlan(draft.plan).needsPassword)throw new Error('이번 실행 비밀번호를 입력해 주세요.');
     this.verifyCredentials(draft);
     this.releaseDraft();
     const groups=draft.plan.groups;
     const job={id:randomUUID(),active:true,cancelled:false,budgetExhausted:false,startedAt:new Date().toISOString(),finishedAt:null,concurrency:draft.plan.concurrency,rows:[],counts:{queued:draft.plan.devices.length},bytes:0,workers:[],groups,groupNames:[...new Set(groups.map(g=>g.name))],credentialBindings:draft.credentialBindings,password:options.password};
-    job.rows=draft.plan.devices.map((d,i)=>({id:String(i),host:d.host,port:d.port,group:job.groups[d.groupIndex].name,groupIndex:d.groupIndex,protocol:job.groups[d.groupIndex].profile.protocol,username:job.groups[d.groupIndex].profile.username,status:'queued',message:'',commandIndex:0,commandCount:job.groups[d.groupIndex].commands.length,outputs:[],output:'',startedAt:null,finishedAt:null}));
+    const directory=this.autoSaveDirectory?.();
+    if(directory)job.autoSave={directory,status:'pending'};
+    job.rows=draft.plan.devices.map((d,i)=>({id:String(i),host:d.host,port:d.port,group:job.groups[d.groupIndex].name,groupIndex:d.groupIndex,protocol:job.groups[d.groupIndex].profile.protocol,username:job.groups[d.groupIndex].profile.username,status:'queued',message:'',commandIndex:0,commandCount:transmissionCount(job.groups[d.groupIndex]),outputs:[],output:'',startedAt:null,finishedAt:null}));
     this.job=job;this.searchCache=null;this.liveResultCache=null;this.jobTrust=new Map();this.notify(true);let cursor=0;
     const worker=async()=>{while(!job.cancelled&&cursor<job.rows.length){
       const row=job.rows[cursor++];
@@ -393,7 +416,31 @@ class BatchService{
       await this.runRow(job,row,job.groups[row.groupIndex]);
     }};
     job.workers=Array.from({length:Math.min(job.concurrency,job.rows.length)},()=>worker());
-    Promise.allSettled(job.workers).then(()=>{for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}job.active=false;job.finishedAt=new Date().toISOString();job.groups=[];job.password=undefined;this.notify(true);}).catch(()=>{});return this.summary();
+    job.finished=Promise.allSettled(job.workers).then(()=>{
+      for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}
+      job.active=false;job.finishedAt=new Date().toISOString();job.failed=failedSnapshot(job);
+      job.groups=[];job.password=undefined;
+      if(job.autoSave){
+        const saving=this.saveCompleted(job);
+        this.saves.add(saving);
+        saving.finally(()=>this.saves.delete(saving));
+      }
+      this.notify(true);
+    });
+    return this.summary();
+  }
+  async saveCompleted(job){
+    const {directory}=job.autoSave;
+    try{
+      // Capture all redacted rows before yielding. A subsequent start replaces
+      // this.job and must never change the export or receive its completion.
+      const rows=this.exportRows({jobId:job.id});
+      const path=await this.saveResult({directory,id:job.id,startedAt:job.startedAt},rows);
+      job.autoSave={status:'saved',directory,path};
+    }catch{
+      job.autoSave={status:'failed',directory};
+    }
+    if(this.job===job)this.notify(true);
   }
   // A queued row that is retired because the job budget is gone. It is recorded
   // as an explicit, non-retryable failure so the operator sees why it never ran.
@@ -410,7 +457,7 @@ class BatchService{
     try{this.emit({type:'batch',summary:this.summary()});}catch{}
   }
   setStatus(job,row,status){if(row.status===status)return;if(DONE.has(status))this.invalidateLiveResult(row);const previous=job.counts[row.status];if(previous>1)job.counts[row.status]=previous-1;else delete job.counts[row.status];job.counts[status]=(job.counts[status]||0)+1;row.status=status;}
-  summary(){const j=this.job;if(!j)return null;return {id:j.id,active:j.active,cancelled:j.cancelled,startedAt:j.startedAt,finishedAt:j.finishedAt,total:j.rows.length,counts:{...j.counts},concurrency:j.concurrency,totalBytes:j.bytes,budgetExhausted:!!j.budgetExhausted,groups:[...(j.groupNames||[])]};}
+  summary(){const j=this.job;if(!j)return null;return {...(j.autoSave?{autoSave:{...j.autoSave}}:{}),id:j.id,active:j.active,cancelled:j.cancelled,startedAt:j.startedAt,finishedAt:j.finishedAt,total:j.rows.length,counts:{...j.counts},concurrency:j.concurrency,totalBytes:j.bytes,budgetExhausted:!!j.budgetExhausted,groups:[...(j.groupNames||[])]};}
   // A row's failure message is decided once, from the *first* terminal code.
   // A later close (NOT_CONNECTED / CONNECTION_CLOSED) must never replace the
   // real cause: that is what made a TCP reset during authentication look like
@@ -499,10 +546,10 @@ class BatchService{
       row.limitScope=rowRoom===totalRoom?'both':rowRoom<totalRoom?'row':'job';
       row.failureCode='OUTPUT_LIMIT';
       row.outputError=row.limitScope==='row'
-        ? '장비별 결과 크기 제한(2MiB)에 도달하여 수신을 중단했습니다. 명령의 출력 범위를 줄여 다시 실행해 주세요.'
+        ? '장비별 결과 크기 제한(약 2MB)에 도달하여 수신을 중단했습니다. 명령의 출력 범위를 줄여 다시 실행해 주세요.'
         : row.limitScope==='job'
-          ? '작업별 결과 크기 제한(32MiB)에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.'
-          : '장비별(2MiB) 및 작업별(32MiB) 결과 크기 제한에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.';
+          ? '작업별 결과 크기 제한(약 34MB)에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.'
+          : '장비별(약 2MB) 및 작업별(약 34MB) 결과 크기 제한에 도달하여 수신을 중단했습니다. 장비 수나 출력 범위를 줄여 다시 실행해 주세요.';
     }
     // Reaching the total exactly prevents queued rows from connecting.
     if(job&&job.bytes>=LIMIT_TOTAL)job.budgetExhausted=true;
@@ -725,7 +772,7 @@ class BatchService{
       const fallbackTail=!row.tail.line.trim()&&!row.tail.previousLine;
       const promptFresh=row.tail.freshSince(markStamp)||fallbackTail&&(quietCommand?evidence.found:hasResponse(response,command,lastPrompt));
       if(enabling&&row.sequence>mark){
-        if(denied(response)||commandError(response)){row.failureCode='ENABLE_DENIED';throw new BatchFailure('권한 전환을 거부한 장비입니다. 후속 명령을 전송하지 않았습니다.');}
+        if(setupRejected(response)){row.failureCode='ENABLE_DENIED';throw new BatchFailure('권한 전환을 거부한 장비입니다. 후속 명령을 전송하지 않았습니다.');}
         if(/(?:password|passwd)\s*[:>]\s*$/i.test(tail)){
           if(!passwordSent){
             passwordSent=true;passwordMark=row.sequence;
@@ -751,12 +798,12 @@ class BatchService{
       // never into a username/password prompt, which a blank CR would submit.
       if(initial&&!entered&&!candidate(tail)&&!credentialPrompt(tail)&&performance.now()-row.lastData>=group.quietMs&&performance.now()-started>=Math.max(1500,group.quietMs)){this.sendLine(row,group);entered=true;nudgeAt=performance.now();}
       if(!initial&&fresh&&firstResponse===null&&(quietCommand?evidence.found||returned&&promptFresh:returned||hasResponse(response,command,lastPrompt)))firstResponse=this.clock(row)-startedClock;
-      if(!initial&&firstResponse===null&&this.clock(row)-startedClock>=group.responseTimeoutMs){row.failureCode='FIRST_RESPONSE_TIMEOUT';throw new BatchFailure('명령 에코 이후 첫 응답이 없습니다. 첫 응답 대기 시간이 초과되어 후속 명령을 중단했습니다.');}
+      if(!initial&&firstResponse===null&&this.clock(row)-startedClock>=group.responseTimeoutMs){row.failureCode='FIRST_RESPONSE_TIMEOUT';throw new BatchFailure('입력한 명령만 표시되고 장비의 응답이 없습니다. 첫 응답 대기 시간이 초과되어 후속 명령을 중단했습니다.');}
       if(!fresh)return false;
       if(initial)return this.initialReady(row,group,tail,nudgeAt);
       // A device rejection must be reported even when a prompt came with it and
       // the strict completion path would otherwise finish the command.
-      if(!quietCommand&&(denied(response)||group.stopOnError&&commandError(response))){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
+      if(!quietCommand&&rejected(response,group,group.preparing)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
       if(performance.now()-row.lastData<group.quietMs)return false;
       if(enabling){
         if(row.sequence<=passwordMark)return false;
@@ -769,7 +816,7 @@ class BatchService{
         // command list must never be typed into a different box.
         if(candidate(tail)&&row.matcher.learned&&!row.matcher.sameDevice(tail)){
           row.failureCode='ENABLE_DENIED';
-          throw new BatchFailure('권한 전환 후 같은 장비의 관리자(#) 프롬프트를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
+          throw new BatchFailure('권한 전환 후 같은 장비의 관리자 모드 표시(#)를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
         }
         // Only a *repeated* credential challenge keeps the wait open: the device
         // is asking for the password again (a re-prompt or a rejected one), so
@@ -779,7 +826,7 @@ class BatchService{
         // settling is not evidence of privilege, so fail closed instead of
         // reporting success and streaming commands into user mode.
         row.failureCode='ENABLE_DENIED';
-        throw new BatchFailure('권한 전환 후 관리자(#) 프롬프트를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
+        throw new BatchFailure('권한 전환 후 관리자 모드 표시(#)를 확인하지 못했습니다. 후속 명령을 전송하지 않았습니다.');
       }
       if(quietCommand){
         // Check the entire retained command output once before advancing, so an
@@ -810,12 +857,12 @@ class BatchService{
       if(row.promptContract==='explicit')return group.completion==='quiet'&&this.settledComplete(row,group,firstResponse);
       if(row.tail.freshSince(markStamp)&&this.promptLike(row,row.tail.activeLine||tail))return true;
       return this.settledComplete(row,group,firstResponse);
-    },initial?group.loginTimeoutMs:quietCommand?group.timeoutMs:Math.max(0,group.timeoutMs-(this.clock(row)-startedClock)),initial?'로그인 후 초기 터미널 프롬프트 대기 시간이 초과되었습니다.':'명령 응답 대기 시간이 초과되었습니다. 후속 명령을 중단했습니다.',{idle:quietCommand,settleMs:group.quietMs});
+    },initial?group.loginTimeoutMs:quietCommand?group.timeoutMs:Math.max(0,group.timeoutMs-(this.clock(row)-startedClock)),initial?'로그인 후 명령을 입력할 수 있는지 제시간에 확인하지 못했습니다.':'명령 응답 대기 시간이 초과되었습니다. 후속 명령을 중단했습니다.',{idle:quietCommand,settleMs:group.quietMs});
       if(quietCommand){
         // Inspect the complete command once, immediately before advancing, so
         // errors that have passed out of the bounded tail remain authoritative.
         response=clean(row.received.slice(offset));
-        if(denied(response)||group.stopOnError&&commandError(response)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
+        if(rejected(response,group,group.preparing)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
       }
       if(finalize){
         // Output cleaning/redaction can be expensive. Recheck the same command
@@ -853,7 +900,7 @@ class BatchService{
         this.sendLine(row,group);entered=true;nudgeAt=performance.now();return false;
       }
       return this.initialReady(row,group,tail,dialogueDone||nudgeAt);
-    },group.loginTimeoutMs,'Telnet 로그인 또는 초기 프롬프트 대기 시간이 초과되었습니다.');
+    },group.loginTimeoutMs,'Telnet 로그인 또는 명령 입력 준비 시간이 초과되었습니다.');
   }
   async connectRow(job,row,group,profileId){
     const started=this.clock(row),modes=row.protocol==='ssh'&&group.sshCompatibility==='auto'?['smartnetwork','legacy']:[group.sshCompatibility==='legacy'?'legacy':'standard'];
@@ -1019,7 +1066,7 @@ class BatchService{
     await this.wait(job,row,()=>{
       const tail=row.tail.activeLine||row.tail.line||lastNonEmptyLine(row.received);
       const response=clean(row.received.slice(offset));
-      if(denied(response)||commandError(response)){row.failureCode='ENABLE_DENIED';throw new BatchFailure('권한 전환을 거부한 장비입니다. 명령 목록을 전송하지 않았습니다.');}
+      if(setupRejected(response)){row.failureCode='ENABLE_DENIED';throw new BatchFailure('권한 전환을 거부한 장비입니다. 명령 목록을 전송하지 않았습니다.');}
       if(row.sequence>mark&&!passwordSent&&/(?:password|passwd)\s*[:>]\s*$/i.test(tail)){
         passwordSent=true;passwordStamp=row.tail.stamp;
         return this.answerDevicePassword(job,row,group,'enable',tail).then(()=>false);
@@ -1055,7 +1102,7 @@ class BatchService{
       // command list must never be typed into a different box.
       if(candidate(promptText)&&row.matcher.learned&&!row.matcher.sameDevice(promptText)){
         row.failureCode='ENABLE_DENIED';
-        throw new BatchFailure('권한 전환 후 같은 장비의 관리자(#) 프롬프트를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
+        throw new BatchFailure('권한 전환 후 같은 장비의 관리자 모드 표시(#)를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
       }
       // After the challenge was answered, a repeated credential challenge means
       // the device is asking again; settling there would type the command list
@@ -1066,8 +1113,8 @@ class BatchService{
       // may be reported as a successful transition (H-06).
       row.failureCode='ENABLE_DENIED';
       throw new BatchFailure(candidate(promptText)&&promptText===before
-        ? '권한 전환 후 프롬프트가 바뀌지 않았습니다. 관리자(#) 프롬프트를 확인하지 못해 명령 목록을 전송하지 않았습니다.'
-        : '권한 전환 후 관리자(#) 프롬프트를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
+        ? '권한 전환 후 입력 대기 표시가 바뀌지 않았습니다. 관리자 모드 표시(#)를 확인하지 못해 명령 목록을 전송하지 않았습니다.'
+        : '권한 전환 후 관리자 모드 표시(#)를 확인하지 못했습니다. 명령 목록을 전송하지 않았습니다.');
     },timeoutMs,message);
     // The transition succeeded; the operator's completion phrase now either
     // matches the learned prompt (spelled) or is dropped in favour of it.
@@ -1113,13 +1160,22 @@ class BatchService{
       // An explicit privileged prompt applies after enable, not to Router> or
       // the paging setup commands that intentionally precede inline enable.
       const loginGroup=group.enableCommand||inlineEnableIndex>=0?{...group,prompt:''}:group;
-      row.phase='초기 프롬프트';this.setStatus(job,row,'login');this.notify();const loginStart=performance.now();
+      row.phase='입력 준비';this.setStatus(job,row,'login');this.notify();const loginStart=performance.now();
       if(row.protocol==='telnet')await this.telnetLogin(job,row,loginGroup);else await this.ready(job,row,loginGroup,0,true);row.timings.loginMs=Math.round(performance.now()-loginStart);
       if(group.enableCommand){
         row.phase='권한 전환';this.notify();
         const mark=row.sequence,offset=row.received.length;
-        this.sendLine(row,group,group.enableCommand);
-        await this.privilegeState(job,row,group,mark,offset,group.loginTimeoutMs,'권한 전환 후 프롬프트 대기 시간이 초과되었습니다.');
+        const startedAt=new Date().toISOString(),outputOffset=this.redact(row,clean(row.received)).length;
+        this.stopped(job,row);
+        row.enablePending=true;row.enableAttempted=true;row.commandIndex=1;
+        try{
+          this.sendLine(row,group,group.enableCommand);this.notify();
+          await this.privilegeState(job,row,group,mark,offset,group.loginTimeoutMs,'권한 전환 후 명령 입력 준비 시간이 초과되었습니다.');
+          row.enablePending=false;
+        }finally{
+          row.outputs.push({index:1,command:this.redact(row,group.enableCommand),outputOffset,startedAt,
+            finishedAt:new Date().toISOString(),output:this.redact(row,clean(row.received.slice(offset))),timing:null});
+        }
       }
       this.setStatus(job,row,'running');this.notify();
       for(let index=0;index<group.commands.length;index++){
@@ -1130,7 +1186,7 @@ class BatchService{
           return performance.now()-intervalStart>=group.commandDelayMs&&performance.now()-row.lastData>=group.quietMs;
         },group.timeoutMs);const sequence=row.sequence,response=clean(row.received.slice(previous.rawOffset));
           previous.output=this.redact(row,response);
-          if(denied(response)||group.stopOnError&&commandError(response)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
+          if(rejected(response,group,index<=group.setup.length)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
           await this.pollTransport();this.stopped(job,row);
           if(row.sequence===sequence)break;
         }}
@@ -1145,18 +1201,20 @@ class BatchService{
             },Math.max(group.timeoutMs,group.commandDelayMs+group.quietMs),undefined,{idle:true,settleMs:group.quietMs});
             const sequence=row.sequence,response=clean(row.received.slice(previous.rawOffset));
             previous.output=this.redact(row,response);
-            if(denied(response)||group.stopOnError&&commandError(response)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
+            if(rejected(response,group,index<=group.setup.length)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
             row.nextOutputOffset=this.redact(row,clean(row.received)).length;
             await this.pollTransport();this.stopped(job,row);
             if(row.sequence===sequence)break;
           }
         }
-        row.phase='명령 응답';
-        this.stopped(job,row);row.commandIndex=index+1;const command=group.commands[index],offset=row.received.length,outputOffset=group.completion==='quiet'&&index>0?row.nextOutputOffset:this.redact(row,clean(row.received)).length,mark=row.sequence;const startedAt=new Date().toISOString();
+        const preparing=index<group.setup.length;
+        row.phase=preparing?'연결 준비':'명령 응답';
+        this.stopped(job,row);row.commandIndex=index+1+Number(!!group.enableCommand);const command=group.commands[index],offset=row.received.length,outputOffset=group.completion==='quiet'&&index>0?row.nextOutputOffset:this.redact(row,clean(row.received)).length,mark=row.sequence;const startedAt=new Date().toISOString();
         if(group.completion!=='quiet'||index===0)this.notify();
         this.sendLine(row,group,command);if(group.completion==='quiet'&&index>0)this.notify();let timing=null;
-        const commandGroup=!group.enableCommand&&index<inlineEnableIndex?loginGroup:group;
-        const output={index:index+1,command:'',outputOffset,rawOffset:offset,timing:null,startedAt,finishedAt:null,output:''};
+        const context=!group.enableCommand&&index<inlineEnableIndex?loginGroup:group;
+        const commandGroup=preparing?{...context,preparing:true}:context;
+        const output={index:row.commandIndex,command:'',outputOffset,rawOffset:offset,timing:null,startedAt,finishedAt:null,output:''};
         const finalize=group.completion==='quiet'?response=>{
           output.command=this.redact(row,command);
           output.output=this.redact(row,response||clean(row.received.slice(offset)));
@@ -1167,6 +1225,7 @@ class BatchService{
         }:null;
         try{
           timing=await this.ready(job,row,commandGroup,mark,false,command,offset,finalize);
+          if(preparing)row.completedSetup=index+1;
         }finally{
           output.timing=timing||row.lastWait;output.finishedAt=new Date().toISOString();
           if(!timing||!finalize){output.command=this.redact(row,command);output.output=this.redact(row,clean(row.received.slice(offset)));}
@@ -1177,7 +1236,7 @@ class BatchService{
       // a command, so the message must not claim every completion prompt was
       // verified when some finished on output stabilization.
       const settled=row.outputs.some(output=>output.timing?.completion==='quiet');
-      this.setStatus(job,row,'success');row.message=(row.compatibilityFallback?'구형 호환으로 연결했습니다. ':'')+(group.completion==='quiet'||settled?'출력 안정화 조건으로 완료했습니다.':'모든 명령의 완료 프롬프트를 확인했습니다.');
+      this.setStatus(job,row,'success');row.message=(row.compatibilityFallback?'구형 호환으로 연결했습니다. ':'')+(group.completion==='quiet'||settled?'지정한 시간 동안 새 출력이 없어 완료로 처리했습니다.':'모든 명령의 완료 문구를 확인했습니다.');
     }catch(error){this.setStatus(job,row,job.cancelled?'cancelled':'error');row.message=job.cancelled?'작업을 취소했습니다.':row.outputError||row.connectionError||(error instanceof BatchFailure?error.message:'접속·로그인 또는 명령 실행을 완료하지 못했습니다. 뒤의 명령은 전송하지 않았습니다.');}
     finally{
       this.invalidateLiveResult(row);
@@ -1259,6 +1318,6 @@ class BatchService{
     return {...this.rowMetadata(row),output:output.slice(offset,end),offset,requestedOffset,totalChars:output.length,commands:row.outputs.map(o=>({index:o.index,command:o.command,outputOffset:o.outputOffset,timing:o.timing,startedAt:o.startedAt,finishedAt:o.finishedAt}))};
   }
   exportRows(input){input=input||{};const j=this.assertJob(input.jobId);if(j.active)throw new Error('작업이 종료된 뒤 결과를 저장해 주세요.');return this.filtered(input).map(row=>({...this.rowMetadata(row),output:row.output,outputBytes:row.outputBytes??Buffer.byteLength(row.output||''),outputs:row.outputs.map(o=>({...o,timing:o.timing?{...o.timing,prompt:this.redact(row,o.timing.prompt||'')}:o.timing}))}));}
-  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();if(this.job?.active)await Promise.allSettled(this.job.workers);this.jobTrust.clear();await this.transport.close();}
+  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();await this.job?.finished;await Promise.allSettled(this.saves);this.jobTrust.clear();await this.transport.close();}
 }
 module.exports={BatchService,clean,scrub,scrubStream,secretForms,obscureTail,obscureFragments,privilegedLine,STATUS,DONE,LIMIT_ROW,LIMIT_TOTAL};

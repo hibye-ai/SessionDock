@@ -19,7 +19,7 @@ function normalizeTerminalEncoding(encoding = 'utf-8') {
     const normalized = ALIASES.get(encoding.trim().toLowerCase().replace(/[-_]/g, ''));
     if (normalized) return normalized;
   }
-  const error = new Error('지원하지 않는 터미널 문자 인코딩입니다.');
+  const error = new Error('세션 속성에서 다른 문자 표시 방식을 선택하세요.');
   error.code = 'ERR_VALIDATION';
   throw error;
 }
@@ -63,7 +63,7 @@ function encodeTerminalInput(text, encoding = 'utf-8') {
   // Reject the whole input before writing anything; never include input in the
   // error because it may be a password typed at a terminal prompt.
   if (iconv.decode(bytes, encoding, { stripBOM: false }) !== text) {
-    const error = new Error(`입력을 ${encoding} 인코딩으로 손실 없이 보낼 수 없습니다. 세션 문자 인코딩을 확인하세요.`);
+    const error = new Error(`${encoding}으로 보낼 수 없는 글자가 있습니다. 입력 내용을 바꾸거나 세션 속성에서 문자 표시 방식을 확인하세요.`);
     error.code = 'ERR_ENCODING_UNREPRESENTABLE';
     throw error;
   }

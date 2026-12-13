@@ -1,4 +1,5 @@
 import { errorFeedback, setFeedback } from './session-data-feedback.cjs';
+import { updateErrorText } from './update-error-feedback.cjs';
 import { createCompositionOwnership } from './ime-composition.js';
 import { installTerminalCompatibility } from './terminal-compatibility.cjs';
 import { installOperationsUI } from './operations-ui.js';
@@ -162,7 +163,21 @@ function syncPasswordToggles(root = document) {
 function el(tag, className = '', text) { const node = document.createElement(tag); node.className = className; if (text !== undefined) node.textContent = text; return node; }
 function button(label, iconName, className, callback) { const node = el('button', className); node.type = 'button'; node.title = label; node.setAttribute('aria-label', label); if (iconName) node.innerHTML = icon(iconName); else node.textContent = label; node.addEventListener('click', event => { event.stopPropagation(); Promise.resolve(callback(event)).catch(showError); }); return node; }
 function showError(error) { toast(error?.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || String(error), true); }
-function toast(text, error = false) { placeToasts(); const node = el('div', `toast${error ? ' error' : ''}`); const symbol = el('span'); symbol.innerHTML = icon(error ? 'warning' : 'check'); node.append(symbol, el('span', '', text)); $('toasts').append(node); setTimeout(() => node.remove(), error ? 9000 : 4500); }
+let lastToast = null;
+function toast(text, error = false) {
+  placeToasts();const message=String(text),holder=$('toasts'),kind=!!error;
+  let item=lastToast;
+  if(item && item.node.parentElement===holder && holder.lastElementChild===item.node && item.message===message && item.error===kind){
+    item.count++;clearTimeout(item.timer);
+  } else {
+    const node=el('div',`toast${kind?' error':''}`),symbol=el('span'),label=el('span');
+    symbol.innerHTML=icon(kind?'warning':'check');node.append(symbol,label);holder.append(node);
+    item={node,label,message,error:kind,count:1,timer:null};lastToast=item;
+  }
+  item.label.textContent=message+(item.count>1?` ×${item.count}`:'');
+  if(item.count>1)item.node.setAttribute('aria-label',`${message} ${item.count}회`);
+  const current=item;item.timer=setTimeout(()=>{current.node.remove();if(lastToast===current)lastToast=null;},kind?9000:4500);
+}
 async function showSharedStartupNotice() {
   if (document.body.dataset.ready !== 'true') return;
   const notice = await api.takeSharedStartupNotice(); if (!notice) return;
@@ -236,8 +251,8 @@ async function respondUpdateNotice(install) {
       if (!await prepareAndInstallUpdate(expected)) toast('업데이트 설치를 취소했습니다.');
     } else if (install) toast('업데이트가 변경되었습니다. 다시 확인해 주세요.', true);
   } catch (error) {
-    if ($('update-notice-dialog').open) $('update-notice-error').textContent = error.message;
-    else showError(error);
+    if ($('update-notice-dialog').open) $('update-notice-error').textContent = updateErrorText(error);
+    else toast(updateErrorText(error), true);
   } finally {
     updateNoticeResponding = false; buttons.forEach(id => { $(id).disabled = false; });
   }
@@ -395,11 +410,19 @@ function transparencyRestartPending(transparency, runtimeTransparent) {
   return (Number(transparency) > 0) !== runtimeTransparent;
 }
 function focusConnectionBar() { $('connection-address').focus(); $('connection-address').select(); }
+const compactAddressMedia=window.matchMedia('(max-width: 480px)');
+compactAddressMedia.addEventListener('change',()=>updateConnectionBar());
 function updateConnectionBar() {
   const choice=$('connection-protocol').value,telnet=choice==='telnet';
-  $('connection-protocol').title=choice==='auto'?'자동: 포트/스킴 감지 · SSH 포트 닫힘 시 Telnet 자동 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
-  $('connection-address').placeholder=telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 또는 IP 주소 검색 · 새 주소는 자동 연결':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
+  $('connection-protocol').title=choice==='auto'?'자동: 주소와 포트로 방식 선택 · SSH 포트 거부 또는 Telnet 감지 시 확인 후 전환':`${telnet?'Telnet':'SSH'} 세션 검색 및 빠른 연결`;
+  const input=$('connection-address'),hint=telnet?'장비 이름 또는 IP 주소 검색 · 호스트:포트':choice==='auto'?'장비 이름 검색 또는 주소 입력':'장비 이름 또는 IP 주소 검색 · 사용자@호스트:포트';
+  const style=getComputedStyle(input),canvas=document.createElement('canvas'),context=canvas.getContext('2d');
+  const available=input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+  if(context)context.font=style.font;
+  input.placeholder=compactAddressMedia.matches||(context&&available>0&&context.measureText(hint).width>available-1)?'이름·주소 입력':hint;
 }
+new ResizeObserver(updateConnectionBar).observe($('connection-address'));
+document.fonts?.ready.then(updateConnectionBar);
 let addressMatches={items:[],total:0,exactIds:[]},addressMatchIndex=-1,addressConnecting=false;
 function hideAddressSuggestions(){ $('address-suggestions').classList.add('hidden');$('connection-address').setAttribute('aria-expanded','false');$('connection-address').removeAttribute('aria-activedescendant');addressMatchIndex=-1; }
 function addressStatus(){
@@ -479,11 +502,11 @@ function updateSettingsFooter() {
   if (!settingsBaseline) return;
   const dirty = settingsSnapshot() !== settingsBaseline || !!shortcutSettings?.isDirty(), page = document.querySelector('[data-settings-page].selected')?.dataset.settingsPage, immediate = page === 'sessions' || page === 'shared', note = $('settings-footer-note');
   note.classList.toggle('dirty', dirty);
-  note.textContent = dirty ? (immediate ? '다른 페이지에 적용하지 않은 변경이 있습니다' : '적용하지 않은 변경이 있습니다') : page === 'sessions' ? 'CSV는 확인 후 추가 · 설정 적용은 다른 설정을 저장합니다' : immediate ? '이 페이지의 항목은 누르면 바로 실행됩니다' : '';
+  note.textContent = dirty ? (immediate ? '다른 페이지에 적용하지 않은 변경이 있습니다' : '적용하지 않은 변경이 있습니다') : page === 'sessions' ? 'CSV는 확인 후 추가 · 설정 적용은 다른 설정을 저장합니다' : page === 'shared' ? '등록·새로고침은 즉시 반영 · 해제는 확인 후 반영' : '';
   note.title = note.textContent;
-  $('settings-apply').textContent = page === 'sessions' ? '설정 적용' : '적용';
-  $('settings-apply').classList.toggle('primary-button',page !== 'sessions');
-  $('settings-apply').classList.toggle('secondary-button',page === 'sessions');
+  $('settings-apply').textContent = immediate ? '설정 적용' : '적용';
+  $('settings-apply').classList.toggle('primary-button',!immediate);
+  $('settings-apply').classList.toggle('secondary-button',immediate);
   $('settings-cancel').textContent = dirty || !immediate ? '취소' : '닫기';
 }
 let logPreviewGeneration=0,logPreviewTimer;
@@ -495,7 +518,7 @@ async function updateLogPreview() {
 }
 function openSettings() {
   shortcutResolver.reset();
-  const form=$('settings-form');form.reset();for(const key of [...APPEARANCE_KEYS,'fontSize','scrollback','theme','terminalColorScheme','semanticColoring','terminalLineNumbers','terminalTimestamps','logEnabled','logDirectory','logFilenameTemplate','logFormat','logTimestamps','logRotateDaily','updateDirectory','updateFromLocalFolder','updateCheckOnStartup','quickUsername','rightClickAction',...BOOLEAN_INTERACTION_KEYS])formValue(form,key,state.settings[key]);
+  const form=$('settings-form');form.reset();for(const key of [...APPEARANCE_KEYS,'fontSize','scrollback','theme','terminalColorScheme','semanticColoring','terminalLineNumbers','terminalTimestamps','logEnabled','batchAutoSave','logDirectory','logFilenameTemplate','logFormat','logTimestamps','logRotateDaily','updateDirectory','updateFromLocalFolder','updateCheckOnStartup','quickUsername','rightClickAction',...BOOLEAN_INTERACTION_KEYS])formValue(form,key,state.settings[key]);
   syncUpdateSourceFields();
   form.elements.logDirectory.placeholder=state.defaultLogDirectory;
   $('log-template-preset').value=[...$('log-template-preset').options].some(option=>option.value===state.settings.logFilenameTemplate)?state.settings.logFilenameTemplate:'';
@@ -527,7 +550,7 @@ function updateColorPreview() {
   $('terminal-transparency-value').textContent=`${settings.terminalTransparency}%`;
   preview.style.background=surface.background;preview.style.color=theme.foreground;
   previewTypography(preview,form);
-  $('terminal-color-mode-hint').textContent=colorMode(settings)==='wind'?'명령, 경로, IP, 숫자, 상태 단어를 색상으로 구분합니다.':'표준 ANSI 색상을 쓰며 네트워크 상태와 IP만 강조합니다.';
+  $('terminal-color-mode-hint').textContent=colorMode(settings)==='wind'?'명령어, 경로, IP, 숫자, 상태 단어를 색상으로 구분합니다.':'표준 ANSI 색상을 쓰며 네트워크 상태와 IP만 강조합니다.';
   preview.querySelectorAll('[data-color]').forEach(node=>{node.style.color=form.elements.semanticColoring.checked?palette[node.dataset.color]:theme.foreground;});
 }
 function renderSessions() {
@@ -844,7 +867,7 @@ async function moveSession(event) {
   } catch (error) { $('move-session-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
   finally { submit.disabled = false; }
 }
-function updateSessionProperties(){const s=sessionById(state.selected),properties=$('session-properties');properties.replaceChildren();const details=state.selection.size>1?[['선택',`${state.selection.size}개 세션`],['연결','Enter'],['이동','폴더에 드래그'],['삭제','Delete']]:!s&&state.selectedFolder?[['폴더',state.selectedFolder],['세션',String(sessionTree.folders.get(state.selectedFolder)?.total||0)],['이름 변경','F2']]:[...(s?[['이름',s.name]]:[]),['프로토콜',s?(s.protocol==='telnet'?'Telnet':'SSH2'):'—'],['호스트',s?`${s.host}:${s.port}`:'세션을 선택하세요'],['사용자',s?.username||'—'],['폴더',s?.folder||'—']];for(const [name,value]of details){const detail=el('dd','',value);detail.title=value;properties.append(el('dt','',name),detail);}}
+function updateSessionProperties(){const s=sessionById(state.selected),properties=$('session-properties');properties.replaceChildren();properties.dataset.empty=String(!s&&!state.selectedFolder&&state.selection.size<=1);const details=state.selection.size>1?[['선택',`${state.selection.size}개 세션`],['연결','Enter'],['이동','폴더에 드래그'],['삭제','Delete']]:!s&&state.selectedFolder?[['폴더',state.selectedFolder],['세션',String(sessionTree.folders.get(state.selectedFolder)?.total||0)],['이름 변경','F2']]:!s?[['','세션을 선택하세요']]:[...(s?[['이름',s.name]]:[]),['프로토콜',s?(s.protocol==='telnet'?'Telnet':'SSH2'):'—'],['호스트',s?`${s.host}:${s.port}`:'세션을 선택하세요'],['사용자',s?.username||'—'],['폴더',s?.folder||'—']];for(const [name,value]of details){const detail=el('dd','',value);detail.title=value;if(name)properties.append(el('dt','',name));properties.append(detail);}}
 function formValue(form, name, value) { const field = form.elements.namedItem(name); if (field?.type === 'checkbox') field.checked = !!value; else if (field) field.value = value ?? ''; }
 function showSessionPage(page) {
   document.querySelectorAll('[data-session-page]').forEach(node => { const selected = node.dataset.sessionPage === page; node.classList.toggle('selected', selected); node.setAttribute('aria-current', selected ? 'page' : 'false'); });
@@ -920,7 +943,7 @@ async function saveSession(event) {
       $('session-dialog').close(); form.elements.passphrase.value = ''; attachConnection(result, result.session);
     } else {
       if (!input.rememberPassphrase) delete input.passphrase;
-      const saved = await api.saveSession(input); $('session-dialog').close(); form.elements.passphrase.value = ''; state.selected = saved.id; state.selection = new Set([saved.id]); state.selectionAnchor = saved.id; revealFolder(saved.folder); await refreshData(); toast('세션이 저장되었습니다.'); if(connectAfter) await connectSession(saved.id);
+      const saved = await api.saveSession(input); $('session-dialog').close(); form.elements.passphrase.value = ''; state.selected = saved.id; state.selection = new Set([saved.id]); state.selectionAnchor = saved.id; revealFolder(saved.folder); await refreshData(); toast('세션을 저장했습니다.'); if(connectAfter) await connectSession(saved.id);
     }
   }
   catch(error) { $('session-form-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
@@ -1228,7 +1251,7 @@ function layoutTerminals() {
   persistLayout();
 }
 function applySplitTracks() {
-  const grid = $('terminal-panes'), columns = state.splitTracks.columns, rows = state.splitTracks.rows;
+  const grid = $('terminal-panes'), columns = state.splitDirection === 'rows' ? [1] : state.splitTracks.columns, rowCount = Math.ceil(state.connections.size / columns.length), rows = rowCount === 1 ? [1] : state.splitTracks.rows;
   grid.style.gridTemplateColumns = columns.map(weight => `${weight}fr`).join(' '); grid.style.gridTemplateRows = rows.map(weight => `${weight}fr`).join(' ');
   for (const divider of grid.querySelectorAll('.split-divider')) {
     const axis = divider.dataset.axis, index = Number(divider.dataset.index), tracks = state.splitTracks[axis], total = tracks.reduce((sum, value) => sum + value, 0), ratio = tracks.slice(0, index + 1).reduce((sum, value) => sum + value, 0) / total;
@@ -1247,9 +1270,9 @@ function renderSplitters() {
   const grid = $('terminal-panes'); grid.querySelectorAll('.split-divider').forEach(node => node.remove());
   if (!state.split || state.connections.size < 2) { grid.style.removeProperty('grid-template-columns'); grid.style.removeProperty('grid-template-rows'); return; }
   const count = state.connections.size, columns = state.splitDirection === 'rows' ? 1 : Math.min(2, count), rows = Math.ceil(count / columns);
-  if (state.splitTracks.columns.length !== columns) state.splitTracks.columns = Array(columns).fill(1);
-  if (state.splitTracks.rows.length !== rows) state.splitTracks.rows = Array(rows).fill(1);
-  for (const axis of ['columns', 'rows']) for (let index = 0; index < state.splitTracks[axis].length - 1; index++) {
+  if (columns > 1 && state.splitTracks.columns.length !== columns) state.splitTracks.columns = Array(columns).fill(1);
+  if (rows > 1 && state.splitTracks.rows.length !== rows) state.splitTracks.rows = Array(rows).fill(1);
+  for (const axis of ['columns', 'rows']) for (let index = 0; index < (axis === 'columns' ? columns : rows) - 1; index++) {
     const divider = el('div', 'split-divider'); divider.tabIndex = 0; divider.dataset.axis = axis; divider.dataset.index = String(index); divider.setAttribute('role', 'separator'); divider.setAttribute('aria-orientation', axis === 'columns' ? 'vertical' : 'horizontal'); divider.setAttribute('aria-label', axis === 'columns' ? '좌우 분할 크기' : '상하 분할 크기'); divider.setAttribute('aria-valuemin', '0'); divider.setAttribute('aria-valuemax', '100'); divider.title = '드래그해 크기 조절 · 두 번 클릭하면 같은 크기로';
     let drag;
     divider.addEventListener('pointerdown', event => { if (event.button !== 0) return; event.preventDefault(); const rect = grid.getBoundingClientRect(); drag = { start: axis === 'columns' ? event.clientX : event.clientY, extent: axis === 'columns' ? rect.width : rect.height, tracks: [...state.splitTracks[axis]] }; divider.setPointerCapture(event.pointerId); });
@@ -1272,7 +1295,7 @@ async function closeTerminal(id, { confirm = true } = {}) {
 }
 async function closeTerminals(ids) {
   const records = ids.map(id => state.connections.get(id)).filter(Boolean); if (!records.length) return;
-  if (state.settings.confirmTabClose && records.some(c => ['connected', 'connecting'].includes(c.status)) && !(await message('탭 닫기', `${records.length}개 탭을 닫습니다.\n${records.map(c => c.name).join('\n')}`, { confirm: true,action:'탭 닫기' }))) return;
+  if (state.settings.confirmTabClose && records.some(c => ['connected', 'connecting'].includes(c.status)) && !(await message('탭 닫기', `${records.length}개 탭을 닫습니다. 연결된 탭은 연결을 끊고, 연결 시도는 취소합니다.\n${records.map(c => c.name).join('\n')}`, { confirm: true,action:'탭 닫기' }))) return;
   for (const c of records) await closeTerminal(c.id, { confirm: false });
 }
 function applyLogLoss(c, loss) {
@@ -1298,7 +1321,11 @@ function updateStatus() {
   if(c?.disconnectReason&&(!healthy))status+=` · ${c.disconnectReason}`;
   $('status-text').textContent=status;$('status-text').title=status;
   $('status-text').classList.toggle('hidden',healthy);$('status-dot').classList.toggle('hidden',healthy);$('status-detail').classList.toggle('hidden',healthy);$('status-dot').dataset.status=c?.status||'';
-  $('status-terminal').textContent=c?`${(c.profile.encoding||'utf-8').toUpperCase()} · ${c.terminal.cols} × ${c.terminal.rows}${c.logging?' · LOG':''}${c.logIncomplete?' · ⚠ 로그 불완전':''}${c.logJournalFailed?' · ⚠ 손실 기록 오류':''}`:'UTF-8';$('status-terminal').title=logNote;$('status-protocol').textContent=c?(c.protocol==='telnet'?'TELNET · 암호화 없음':'SSH2'):'';$('status-protocol').classList.toggle('telnet',c?.protocol==='telnet');$('status-protocol').classList.toggle('hidden',!c);$('status-protocol-divider').classList.toggle('hidden',!c||healthy);
+  const encoding=(c?.profile.encoding||'utf-8').toUpperCase();
+  $('status-terminal').classList.toggle('hidden',!c);
+  $('status-terminal').textContent=c?`${encoding==='UTF-8'?'':encoding+' · '}${c.terminal.cols} × ${c.terminal.rows}${c.logging?' · LOG':''}${c.logIncomplete?' · ⚠ 로그 불완전':''}${c.logJournalFailed?' · ⚠ 손실 기록 오류':''}`:'';
+  $('status-terminal').title=c?[`문자 표시 방식 · ${encoding}`,logNote].filter(Boolean).join('\n'):'';
+  $('status-protocol').textContent=c?(c.protocol==='telnet'?'TELNET · 암호화 없음':'SSH2'):'';$('status-protocol').classList.toggle('telnet',c?.protocol==='telnet');$('status-protocol').classList.toggle('hidden',!c);$('status-protocol-divider').classList.toggle('hidden',!c||healthy);
   // A narrow pane may shorten or hide the time column; say so instead of silently dropping it.
   const timeMode=c?.gutter?.timeMode,gutterNote={compact:'시간 시:분 표시 · 좁은 창',hidden:'시간 숨김 · 좁은 창'}[timeMode]||'';$('status-gutter').textContent=gutterNote;$('status-gutter').title=gutterNote?'터미널 영역이 넓어지면 시간 열을 원래대로 표시합니다.':'';$('status-gutter').classList.toggle('hidden',!gutterNote);
   const connected=c?.status==='connected';for(const id of ['toggle-log','send-command','command-input'])$(id).disabled=!connected;$('disconnect-active').disabled=!c||(!['connected','connecting'].includes(c.status)&&!c.reconnectTimer&&!c.reconnectOperation);$('reconnect-active').disabled=!c||c.reconnecting||c.reconnectOperation;$('toggle-files').disabled=!connected||c.protocol==='telnet';$('terminal-search').disabled=!c;$('toggle-split').disabled=state.connections.size<2;
@@ -1307,11 +1334,11 @@ function updateStatus() {
   syncCommandPrivacy();
   for(const id of ['connect-selected','tree-connect'])$(id).disabled=!state.selection.size&&!sessionById(state.selected);
   for(const id of ['edit-selected','tree-edit'])$(id).disabled=state.selection.size>1||!!sessionById(state.selected)?.sharedSourceId||state.selectedFolder.startsWith('@shared/')||(!sessionById(state.selected)&&!state.selectedFolder);
-  document.querySelectorAll('.snippet-card').forEach(node => node.setAttribute('aria-disabled', String(!connected))); syncMenuStates();
+  updateSnippetAvailability(); syncMenuStates();
 }
 const prompts=[]; let activePrompt=null;
 function nextPrompt() {
-  if(activePrompt || !prompts.length)return; activePrompt=prompts.shift(); const p=activePrompt; const body=$('prompt-body'); body.replaceChildren(); $('prompt-form').reset(); $('prompt-submit').textContent='확인';
+  if(activePrompt || !prompts.length)return; activePrompt=prompts.shift(); const p=activePrompt; const body=$('prompt-body'); body.replaceChildren();body.dataset.hostKey=String(p.kind==='host-key'||p.kind==='host-key-changed'); $('prompt-form').reset(); $('prompt-submit').textContent='확인';
   const field=(label,name,type='password')=>{const wrapper=el('label','',label), input=el('input'); input.name=name;input.type=type;input.autocomplete='off';input.required=true;
     if(type==='password'){const box=el('div','input-password-wrapper'),toggle=el('button','password-toggle-button');toggle.type='button';toggle.setAttribute('aria-label',passwordToggleLabel(label,false));box.append(input,toggle);wrapper.append(box);bindPasswordToggle(box);}
     else wrapper.append(input);
@@ -1321,10 +1348,12 @@ function nextPrompt() {
     $('prompt-eyebrow').textContent='SSH 호스트 키';
     $('prompt-title').textContent=changed?'저장된 호스트 키가 다릅니다':'처음 연결하는 서버입니다';
     body.append(el('p','',`${p.host}:${p.port}`));
+    const fingerprints=el('div','prompt-fingerprints');fingerprints.tabIndex=0;fingerprints.setAttribute('role','region');fingerprints.setAttribute('aria-label','호스트 키 지문');
     if(changed){
-      body.append(el('p','','서버 키가 변경되었습니다. 확인된 장비만 새 키로 덮어쓰세요.'),el('span','field-hint','저장된 키'),el('div','fingerprint previous-fingerprint',p.previousFingerprint),el('span','field-hint','새 키'));
+      body.append(el('p','','서버 키가 변경되었습니다. 확인된 장비만 새 키로 덮어쓰세요.'));
+      fingerprints.append(el('span','field-hint','저장된 키'),el('div','fingerprint previous-fingerprint',p.previousFingerprint),el('span','field-hint','새 키'));
     } else body.append(el('p','','이 서버의 키를 저장하고 연결할까요?'));
-    body.append(el('div','fingerprint new-fingerprint',p.fingerprint));
+    fingerprints.append(el('div','fingerprint new-fingerprint',p.fingerprint));body.append(fingerprints);
     $('prompt-submit').textContent=changed?'덮어쓰고 연결':'저장하고 연결';
   }
   else if(p.kind==='keyboard-interactive') { $('prompt-eyebrow').textContent='서버 인증';$('prompt-title').textContent=p.name||'서버 인증';if(p.session?.host)body.append(el('p','',sessionAddress(p.session)));if(p.instructions)body.append(el('p','',p.instructions));(p.prompts||[]).forEach((item,index)=>field(item.prompt,`answer-${index}`,item.echo?'text':'password')); }
@@ -1355,6 +1384,7 @@ function nextPrompt() {
 }
 $('prompt-dialog').addEventListener('keydown',event=>{
   if(!['host-key','host-key-changed'].includes(activePrompt?.kind)||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+  if(event.target.closest('.prompt-fingerprints')&&['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
   event.preventDefault();event.stopPropagation();
   const buttons=[$('prompt-cancel'),$('prompt-submit')],index=buttons.indexOf(document.activeElement);
   const next=event.key==='Home'?0:event.key==='End'?1:(Math.max(0,index)+(event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:1)+buttons.length)%buttons.length;
@@ -1518,13 +1548,13 @@ function fileActions(enabled){for(const id of ['remote-upload','remote-parent','
 async function loadFiles(remotePath) {
   const id=state.active,c=state.connections.get(id);if(!c||c.status!=='connected'||c.protocol==='telnet'){ fileActions(false);$('remote-files').replaceChildren(el('div','busy-indicator','SFTP는 SSH 세션에서 사용할 수 있습니다.'));return; }
   const generation=(c.filesGeneration||0)+1;c.filesGeneration=generation;c.filesLoading=true;c.filesReady=false;fileActions(false);remotePath=remotePath??c.remotePath??'.';
-  $('remote-path').value = remotePath; $('transfer-status').textContent = c.transferStatus || '파일을 두 번 클릭하면 다운로드합니다.';
-  $('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 읽고 있습니다…'));
-  let result;try{result=await api.listDirectory(id,remotePath);}catch(error){if(state.active!==id||c.filesGeneration!==generation)return;c.filesLoading=false;$('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 읽을 수 없습니다. 연결과 경로를 확인해 주세요.'));$('remote-refresh').disabled=false;$('remote-path-form').querySelector('input').disabled=false;$('remote-path-form').querySelector('button').disabled=false;throw error;}
+  $('remote-path').value = remotePath; $('transfer-status').textContent = c.transferStatus || '파일을 두 번 클릭하거나 Enter를 눌러 다운로드하세요.';
+  $('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 불러오는 중…'));
+  let result;try{result=await api.listDirectory(id,remotePath);}catch(error){if(state.active!==id||c.filesGeneration!==generation)return;c.filesLoading=false;$('remote-files').replaceChildren(el('div','busy-indicator','파일 목록을 불러오지 못했습니다. 연결과 경로를 확인해 주세요.'));$('remote-refresh').disabled=false;$('remote-path-form').querySelector('input').disabled=false;$('remote-path-form').querySelector('button').disabled=false;throw error;}
   if(state.active!==id||c.filesGeneration!==generation)return;c.remotePath=result.path;c.filesLoading=false;c.filesReady=true;c.remoteEntries=result.entries.filter(e=>!['.','..'].includes(e.name));c.fileSelected=null;fileActions(true);$('remote-path').value=result.path;renderRemoteFiles(c);
 }
 function remoteEntryPath(c,entry){return `${c.remotePath.replace(/\/$/,'')}/${entry.name}`;}
-function readyFiles(c=state.connections.get(state.active)){if(!c||state.active!==c.id||state.connections.get(c.id)!==c||c.status!=='connected'||c.protocol==='telnet'||!c.filesReady||c.filesLoading)throw new Error('현재 세션의 파일 목록을 먼저 읽어 주세요.');return c;}
+function readyFiles(c=state.connections.get(state.active)){if(!c||state.active!==c.id||state.connections.get(c.id)!==c||c.status!=='connected'||c.protocol==='telnet'||!c.filesReady||c.filesLoading)throw new Error('현재 세션의 파일 목록을 불러온 뒤 다시 시도하세요.');return c;}
 function captureFileView(c=state.connections.get(state.active)){return {c,id:c.id,directory:c.remotePath,generation:c.filesGeneration};}
 function currentFileView(view){const c=view.c;return !!(state.files&&state.active===view.id&&state.connections.get(view.id)===c&&c.id===view.id&&c.status==='connected'&&c.filesReady&&!c.filesLoading&&c.remotePath===view.directory&&c.filesGeneration===view.generation);}
 function updateFileSelection(){const c=state.connections.get(state.active),ready=c?.status==='connected'&&c.filesReady&&!c.filesLoading;for(const id of ['remote-rename','remote-remove','remote-properties'])if($(id))$(id).disabled=!ready||!c.fileSelected;}
@@ -1534,19 +1564,19 @@ function renderRemoteFiles(c){
   if(c.fileSelected&&!entries.some(entry=>entry.name===c.fileSelected.name))c.fileSelected=null;
   for(const entry of entries){const row=el('button',`remote-file ${entry.type}`);row.type='button';row.dataset.name=entry.name;row.setAttribute('aria-selected',String(c.fileSelected?.name===entry.name));row.classList.toggle('selected',c.fileSelected?.name===entry.name);row.innerHTML=icon(entry.type==='directory'?'folder':'file');row.append(el('span','remote-file-name',entry.name),el('span','remote-file-size',entry.type==='directory'?'':formatBytes(entry.size)));row.title=entry.name;
     const select=()=>{c.fileSelected=entry;files.querySelectorAll('.remote-file').forEach(node=>{const selected=node.dataset.name===entry.name;node.classList.toggle('selected',selected);node.setAttribute('aria-selected',String(selected));});updateFileSelection();};
-    row.addEventListener('click',select);row.addEventListener('dblclick',()=>openRemoteEntry(c,entry).catch(showError));
+    row.addEventListener('focus',select);row.addEventListener('click',select);row.addEventListener('dblclick',()=>openRemoteEntry(c,entry).catch(showError));
     row.addEventListener('contextmenu',event=>{event.preventDefault();select();showContextMenu(event,[['열기 / 다운로드',()=>openRemoteEntry(c,entry)],['이름 변경…',()=>openRemoteName('rename',c,entry)],['속성…',()=>showRemoteProperties(c,entry)],null,['파일 이름 복사',()=>api.writeClipboard(entry.name),false,{icon:'copy'}],['경로 복사',()=>api.writeClipboard(remoteEntryPath(c,entry)),false,{icon:'copy'}],['현재 폴더 경로 복사',()=>api.writeClipboard(c.remotePath),false,{icon:'copy'}],null,['삭제…',()=>removeRemoteEntry(c,entry),false,{icon:'close',danger:true}],null,['새 폴더…',()=>openRemoteName('mkdir',c)],['새로고침',()=>loadFiles(c.remotePath)]]);});files.append(row);
   }
-  if(!entries.length)files.append(el('div','busy-indicator',c.remoteEntries?.length?'조건에 맞는 파일이 없습니다.':'비어 있는 폴더입니다.'));
+  if(!entries.length)files.append(el('div','busy-indicator',c.remoteEntries?.length?'조건에 맞는 파일이 없습니다.':'폴더가 비어 있습니다.'));
   updateFileSelection();
 }
-async function openRemoteEntry(c,entry){readyFiles(c);const id=c.id,remote=remoteEntryPath(c,entry);if(entry.type==='directory'){await loadFiles(remote);return;}const result=await api.download(id,remote);if(result)toast('다운로드가 완료되었습니다.');}
+async function openRemoteEntry(c,entry){readyFiles(c);const id=c.id,remote=remoteEntryPath(c,entry);if(entry.type==='directory'){await loadFiles(remote);return;}const result=await api.download(id,remote);if(result)toast('다운로드를 완료했습니다.');}
 let remoteEdit;
 function openRemoteName(kind,c=state.connections.get(state.active),entry=c?.fileSelected){readyFiles(c);if(kind==='rename'&&!entry)return;remoteEdit={kind,c,id:c.id,directory:c.remotePath,generation:c.filesGeneration,entry,pending:false};$('remote-name-title').textContent=kind==='mkdir'?'새 원격 폴더':'원격 이름 변경';$('remote-name-input').value=kind==='rename'?entry.name:'';$('remote-name-error').textContent='';$('remote-name-form').querySelector('button[type=submit]').disabled=false;$('remote-name-dialog').showModal();$('remote-name-input').focus();$('remote-name-input').select();}
 function checkRemoteEdit(edit){readyFiles(edit.c);if(edit.c.id!==edit.id||edit.c.remotePath!==edit.directory||edit.c.filesGeneration!==edit.generation)throw new Error('확인 중 연결 또는 폴더가 변경되었습니다. 다시 선택해 주세요.');}
 async function removeRemoteEntry(c=state.connections.get(state.active),entry=c?.fileSelected){readyFiles(c);if(!entry)return;const edit=captureFileView(c);if(!await message('원격 항목 삭제',`${remoteEntryPath(c,entry)}\n\n${entry.type==='directory'?'비어 있는 폴더만 삭제합니다.':'이 항목을 삭제합니다.'}`,{confirm:true,danger:true,action:'삭제'}))return;checkRemoteEdit(edit);await api.removeRemote(c.id,remoteEntryPath(c,entry),entry);if(currentFileView(edit)&&!$('remote-name-dialog').open)await loadFiles(edit.directory);toast('삭제했습니다.');}
-async function showRemoteProperties(c=state.connections.get(state.active),entry=c?.fileSelected){readyFiles(c);if(!entry)return;const view=captureFileView(c),remote=remoteEntryPath(c,entry);let info;try{info=await api.remoteProperties(view.id,remote);}catch(error){if(currentFileView(view)&&!document.querySelector('dialog[open]'))throw error;return;}if(!currentFileView(view)||document.querySelector('dialog[open]'))return;await message('원격 항목 속성',`${remote}\n유형: ${info.type}\n크기: ${formatBytes(info.size)}\n권한: ${typeof info.mode==='number'?(info.mode&0o7777).toString(8):'—'}\n수정: ${info.mtime?new Date(info.mtime*1000).toLocaleString():'—'}`);}
-function renderTransfers(){const holder=$('transfer-jobs');if(!holder)return;holder.replaceChildren();const c=state.connections.get(state.active);for(const job of c?.transfers?.values()||[]){if(!['started','progress'].includes(job.status))continue;const row=el('div','transfer-job');row.append(el('span','',`${job.direction==='upload'?'↑':'↓'} ${job.remotePath.split('/').at(-1)} · ${job.total?Math.min(100,Math.round(job.transferred/job.total*100))+'%':'진행 중'}`));row.append(button('전송 취소','close','icon-button',()=>api.cancelTransfer(c.id,job.transferId)));holder.append(row);}}
+async function showRemoteProperties(c=state.connections.get(state.active),entry=c?.fileSelected){readyFiles(c);if(!entry)return;const view=captureFileView(c),remote=remoteEntryPath(c,entry);let info;try{info=await api.remoteProperties(view.id,remote);}catch(error){if(currentFileView(view)&&!document.querySelector('dialog[open]'))throw error;return;}if(!currentFileView(view)||document.querySelector('dialog[open]'))return;await message('원격 항목 속성',`${remote}\n유형: ${({file:'파일',directory:'폴더',symlink:'심볼릭 링크',other:'기타'})[info.type]||info.type}\n크기: ${formatBytes(info.size)}\n권한: ${typeof info.mode==='number'?(info.mode&0o7777).toString(8):'—'}\n수정: ${info.mtime?new Date(info.mtime*1000).toLocaleString():'—'}`);}
+function renderTransfers(){const holder=$('transfer-jobs');if(!holder)return;holder.replaceChildren();const c=state.connections.get(state.active);for(const job of c?.transfers?.values()||[]){if(!['started','progress'].includes(job.status))continue;const row=el('div','transfer-job');row.append(el('span','',`${job.direction==='upload'?'↑':'↓'} ${job.remotePath.split('/').at(-1)} · ${job.total?Math.min(100,Math.round(job.transferred/job.total*100))+'%':'진행 중'}`));row.append(button(`${job.remotePath.split('/').at(-1)||job.remotePath} 전송 취소`,'close','icon-button',()=>api.cancelTransfer(c.id,job.transferId)));holder.append(row);}}
 function initializeFileTools(){
   const tools=el('div','file-management-tools');for(const [id,label,iconName,action] of [['remote-mkdir','새 폴더','folder',()=>openRemoteName('mkdir')],['remote-rename','이름 변경','edit',()=>openRemoteName('rename')],['remote-remove','삭제','close',()=>removeRemoteEntry()],['remote-properties','속성','file',()=>showRemoteProperties()]]){const node=button(label,iconName,'icon-button',action);node.id=id;node.disabled=true;tools.append(node);}
   const hidden=button('숨김 파일 표시',null,'text-button',()=>{state.showHiddenFiles=!state.showHiddenFiles;hidden.setAttribute('aria-pressed',String(state.showHiddenFiles));const c=state.connections.get(state.active);if(c?.filesReady)renderRemoteFiles(c);});hidden.textContent='숨김';hidden.id='remote-hidden';hidden.setAttribute('aria-pressed','false');tools.append(hidden);$('remote-files').before(tools);
@@ -1571,7 +1601,7 @@ function findTerminal(previous = false, incremental = false) {
   const input = $('terminal-search-input'), text = input.value;
   if(!text){ c.search.clearDecorations();c.searchResult=null;$('search-result').textContent='';input.style.borderColor='';return; }
   const options = { regex: $('search-regex').getAttribute('aria-pressed') === 'true', caseSensitive: $('search-case').getAttribute('aria-pressed') === 'true', wholeWord: $('search-word').getAttribute('aria-pressed') === 'true', incremental, decorations: { matchBackground: '#72592a', matchOverviewRuler: '#aa8844', activeMatchBackground: '#3c6b91', activeMatchColorOverviewRuler: '#64a8db' } };
-  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='잘못된 정규식';input.style.borderColor='var(--danger)';return;}
+  if(options.regex)try{new RegExp(text);}catch{c.search.clearDecorations();$('search-result').textContent='검색 패턴을 고치거나 .* 버튼을 끄세요.';input.style.borderColor='var(--danger)';return;}
   let term=text;
   // SearchAddon's wholeWord path can stop at a non-word match on the same line.
   // Use zero-width boundaries so next/previous keep examining all candidates.
@@ -1583,7 +1613,27 @@ function findTerminal(previous = false, incremental = false) {
   const found = previous ? c.search.findPrevious(term,options) : c.search.findNext(term,options); input.style.borderColor = found ? '' : 'var(--danger)'; updateSearchResult(c);
 }
 function commandTargets(scope){return [...state.connections.values()].filter(c=>c.status==='connected'&&(scope==='all'||scope==='selected'&&c.commandSelected||scope==='active'&&c.id===state.active));}
-let commandInputSensitive=false, commandInputOwner=null, commandConfirmationTargets=null;
+function snippetScope(snippet){return snippet.target||'active';}
+function snippetScopeLabel(scope){return {active:'현재 세션',selected:'선택한 탭 그룹',all:'연결된 모든 세션'}[scope]||'사용할 수 없는 대상';}
+function snippetUnavailableReason(snippet){
+  const scope=snippetScope(snippet);
+  if(!['active','selected','all'].includes(scope))return '저장된 전송 대상을 확인해 주세요.';
+  if(state.emptyWorkspace)return '명령을 보내려면 연결된 탭을 선택하세요.';
+  const targets=commandTargets(scope);
+  if(!targets.length)return scope==='active'?'현재 탭이 연결되어 있지 않습니다.':scope==='selected'?'연결된 탭을 Ctrl+클릭해 그룹을 선택하세요.':'전송할 연결된 세션이 없습니다.';
+  if(scope!=='active'&&(isSensitiveConnection(state.connections.get(state.active))||commandInputSensitive||targets.some(isSensitiveConnection)))return '민감 입력 또는 인증 중에는 여러 세션에 전송할 수 없습니다.';
+  return '';
+}
+function updateSnippetAvailability(){
+  document.querySelectorAll('.snippet-card').forEach(card=>{
+    const snippet=state.snippets.find(item=>item.id===card.dataset.snippetId);
+    const reason=snippet?snippetUnavailableReason(snippet):'저장 명령을 찾을 수 없습니다.';
+    card.setAttribute('aria-disabled',String(!!reason));
+    card.title=card.dataset.baseTitle+(reason?'\n'+reason:'');
+    card.setAttribute('aria-label',card.dataset.baseLabel+(reason?' · '+reason:''));
+  });
+}
+let commandInputSensitive=false, commandInputOwner=null, commandConfirmationTargets=null, commandConfirmationBroadcast=false;
 function clearCommandInput(){ $('command-input').value='';commandInputSensitive=false;commandDraft='';commandHistoryIndex=-1;hideCommandSuggestions(); }
 function syncCommandPrivacy(){
   const input=$('command-input'),control=$('command-sensitive');if(!input||!control)return false;
@@ -1602,7 +1652,8 @@ function syncCommandPrivacy(){
   updateCommandTargetLabel();
   // A prompt can arrive while a normal broadcast confirmation is open. Remove
   // its preview and cancel it before any input is dispatched.
-  if(commandConfirmationTargets?.some(({record})=>isSensitiveConnection(record))){
+  if(commandConfirmationTargets && (commandConfirmationTargets.some(({record})=>isSensitiveConnection(record)) ||
+    (commandConfirmationBroadcast && (isSensitiveConnection(c)||commandInputSensitive)))){
     $('message-body').replaceChildren();resolveMessage(false);
   }
   return sensitive;
@@ -1617,8 +1668,9 @@ function updateCommandTargetLabel(){
   label.classList.toggle('hidden',!sensitive&&!broadcast);
   $('command-bar').classList.toggle('broadcast',broadcast);$('command-bar').classList.toggle('sensitive',sensitive);
   $('tabbar')?.setAttribute('data-broadcast',broadcast?scope:'');
+  updateSnippetAvailability();
 }
-async function sendCommand(command,forceAll=false,targetOverride=null,title='명령어 전송 확인',forceConfirm=false){
+async function sendCommand(command,forceAll=false,targetOverride=null,title='명령어 전송 확인',forceConfirm=false,targetLabel=''){
   if(state.commandSending)return;
   const sensitive=syncCommandPrivacy();command??=$('command-input').value;
   if(!sensitive&&!command.trim())return;
@@ -1632,12 +1684,15 @@ async function sendCommand(command,forceAll=false,targetOverride=null,title='명
   try {
     if(sensitive)clearCommandInput();
     if(forceConfirm||targets.length>1||scope!=='active'||/[\r\n]/.test(command)){
-      if(!sensitive)commandConfirmationTargets=approved;
-      const accepted=await message(title,`대상: ${targets.map(c=>c.name).join(', ')}\n${sensitive?'민감 입력을 전송합니다. 내용은 표시하거나 이력에 남기지 않습니다.':'아래 명령어를 전송하고 실행합니다.'}`,{confirm:true,...(sensitive?{}:{command})});
-      commandConfirmationTargets=null;if(!accepted)return;
+      if(!sensitive){commandConfirmationTargets=approved;commandConfirmationBroadcast=scope!=='active';}
+      const accepted=await message(title,`${targetLabel?`전송 범위: ${targetLabel}\n`:''}대상: ${targets.map(c=>c.name).join(', ')}\n${sensitive?'민감 입력을 전송합니다. 내용은 표시하거나 이력에 남기지 않습니다.':'아래 명령어를 전송하고 실행합니다.'}`,{confirm:true,...(sensitive?{}:{command})});
+      commandConfirmationTargets=null;commandConfirmationBroadcast=false;if(!accepted)return;
+      const currentTargets=commandTargets(scope);
+      if(currentTargets.length!==approved.length||currentTargets.some(c=>!approved.some(item=>item.record===c&&item.id===c.id)))throw new Error('확인 중 전송 대상이 변경되었습니다. 다시 확인해 주세요.');
     }
     if(approved.some(({record,id})=>state.connections.get(id)!==record||record.status!=='connected'))throw new Error('확인 중 연결 대상이 변경되었습니다. 다시 확인해서 전송해 주세요.');
-    if(!sensitive&&approved.some(({record})=>isSensitiveConnection(record)))throw new Error('확인 중 인증 입력이 감지되어 전송을 취소했습니다. 현재 세션에서 민감 입력으로 전송하세요.');
+    if(!sensitive&&(approved.some(({record})=>isSensitiveConnection(record)) ||
+      (scope!=='active'&&(isSensitiveConnection(state.connections.get(state.active))||commandInputSensitive))))throw new Error('확인 중 인증 입력이 감지되어 전송을 취소했습니다. 현재 세션에서 민감 입력으로 전송하세요.');
     const payload=(sensitive?command:command.replace(/\r\n|\n/g,'\r').replace(/\r+$/,''))+'\r';
     // Keep a detected prompt protected through failure or a server that has
     // not replied yet. Fresh output releases it when a normal prompt returns.
@@ -1646,7 +1701,7 @@ async function sendCommand(command,forceAll=false,targetOverride=null,title='명
     if(results.some(result=>result.status==='rejected'))throw new Error('일부 세션에 명령어를 전송하지 못했습니다. 대상별 연결 상태를 확인해 주세요.');
     if(!sensitive)for(const {record} of approved){record.commandHistory??=[];record.commandHistory=record.commandHistory.filter(item=>item!==command);record.commandHistory.unshift(command);record.commandHistory.length=Math.min(record.commandHistory.length,100);}
     clearCommandInput();if(!state.emptyWorkspace)state.connections.get(state.active)?.terminal.focus();
-  } finally { commandConfirmationTargets=null;state.commandSending=false;updateStatus(); }
+  } finally { commandConfirmationTargets=null;commandConfirmationBroadcast=false;state.commandSending=false;updateStatus(); }
 }
 let commandSuggestions=[],commandSuggestionIndex=-1,commandHistoryIndex=-1,commandDraft='';
 // IME composition state for the command bar. Enter that confirms a hangul
@@ -1692,14 +1747,16 @@ function renderSnippets() {
   const query=$('snippet-search').value.trim().toLocaleLowerCase(), folder=$('snippet-folder-filter').value;
   const folders=[...new Set(state.snippets.map(s=>s.folder||'').filter(Boolean))].sort();const selector=$('snippet-folder-filter');selector.replaceChildren(new Option('모든 폴더',''),...folders.map(folder=>new Option(folder,folder)));selector.value=folders.includes(folder)?folder:'';
   for (const snippet of state.snippets.filter(s=>(!folder||s.folder===folder||s.folder?.startsWith(folder+'/'))&&(!query||`${s.name} ${s.command} ${s.folder||''}`.toLocaleLowerCase().includes(query)))) {
-    const card = button(snippet.name, null, 'snippet-card', () => sendSnippet(snippet)); card.title = `${snippet.folder?snippet.folder+' / ':''}${snippet.name}\n${snippet.command}`; card.dataset.snippetId = snippet.id;
-    card.setAttribute('aria-label', `현재 세션에 전송: ${snippet.name}`); card.setAttribute('aria-disabled', String(state.emptyWorkspace || state.connections.get(state.active)?.status !== 'connected'));
+    const scope=snippetScope(snippet), target=snippetScopeLabel(scope);
+    const card = button(snippet.name, null, 'snippet-card', () => sendSnippet(snippet)); card.replaceChildren(el('span','snippet-name',snippet.name),el('span','snippet-target',target));card.dataset.baseTitle = `${snippet.folder?snippet.folder+' / ':''}${snippet.name}\n전송 대상: ${target}\n${snippet.command}`;card.dataset.baseLabel = `${snippet.name} · 전송 대상: ${target}`;card.dataset.snippetId = snippet.id;
     list.append(card);
   }
+  updateSnippetAvailability();
 }
-async function sendSnippet(snippet) { await sendCommand(snippet.command,false,snippet.target||'active','명령어 실행',true); }
+async function sendSnippet(snippet) { const scope=snippetScope(snippet),reason=snippetUnavailableReason(snippet);if(reason)throw new Error(reason);await sendCommand(snippet.command,false,scope,'명령어 실행',true,snippetScopeLabel(scope)); }
 function showSnippetMenu(event, snippet) {
-  showContextMenu(event, [['현재 세션에 전송', () => sendSnippet(snippet), state.emptyWorkspace || state.connections.get(state.active)?.status !== 'connected'], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어가 복사되었습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
+  const reason=snippetUnavailableReason(snippet);
+  showContextMenu(event, [[`${snippetScopeLabel(snippetScope(snippet))}에 전송`, () => sendSnippet(snippet), !!reason, {hint:reason}], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
 }
 function openSnippet(snippet=null){state.snippetsVisible=true;switchView('sessions');state.snippetId=snippet?.id||null;$('snippet-form').reset();formValue($('snippet-form'),'name',snippet?.name||'');formValue($('snippet-form'),'command',snippet?.command||'');formValue($('snippet-form'),'folder',snippet?.folder||'');formValue($('snippet-form'),'target',snippet?.target||'active');$('snippet-dialog').showModal();}
 let sessionDataBusy = false;
@@ -1710,7 +1767,7 @@ async function importSessions(kind) {
     const result = await api.importSessions(kind); if (!result) return; await refreshData();
     const count = result.added ?? result.sessions?.length ?? 0, skipped = result.skipped || [], warnings = result.warnings || [];
     setFeedback($('session-data-result'),`${count}개 세션을 가져왔습니다${skipped.length ? ` · ${skipped.length}개 건너뜀` : ''}`,'success');
-    await message('세션 가져오기 결과', `${count}개의 세션을 가져왔습니다.${skipped.length ? `\n${skipped.length}개 항목을 건너뛰었습니다.\n${skipped.slice(0,12).map((item, index) => `${item.name?.trim() || `항목 ${index + 1}`}: ${item.reason || item.protocol || '가져올 수 없습니다.'}`).join('\n')}` : ''}${warnings.length ? `\n\n${warnings.join('\n')}` : ''}`);
+    await message('세션 가져오기 결과', `${count}개 세션을 가져왔습니다.${skipped.length ? `\n${skipped.length}개 항목을 건너뛰었습니다.\n${skipped.slice(0,12).map((item, index) => `${item.name?.trim() || `항목 ${index + 1}`}: ${item.reason || item.protocol || '가져올 수 없습니다.'}`).join('\n')}` : ''}${warnings.length ? `\n\n${warnings.join('\n')}` : ''}`);
   } finally { setSessionDataBusy(false); }
 }
 async function exportSessions() {
@@ -1719,9 +1776,13 @@ async function exportSessions() {
   finally { setSessionDataBusy(false); }
 }
 function csvFeedback(text,state='info'){setFeedback($('csv-result'),text,state);}
-function csvError(error){const result=errorFeedback(error);console.error(result.diagnostic);csvFeedback(result.message,'error');}
+function csvError(error,options){const result=errorFeedback(error,options);console.error(result.diagnostic);csvFeedback(result.message,'error');}
 let csvPlan = null;
 function clearCsvPreview(){csvPlan=null;$('csv-preview').classList.add('hidden');$('csv-preview-rows').replaceChildren();}
+function csvOptions(){const value=$('csv-folder-count').value;return {folderCount:value==='auto'?'auto':Number(value),header:$('csv-header').checked,hasId:$('csv-has-id').checked};}
+function syncCsvManualOptions(){const automatic=$('csv-folder-count').value==='auto';$('csv-header').disabled=automatic;$('csv-has-id').disabled=automatic;}
+$('csv-folder-count').addEventListener('change',syncCsvManualOptions);syncCsvManualOptions();
+for(const id of ['csv-folder-count','csv-header','csv-has-id'])$(id).addEventListener('change',()=>{if(csvPlan){clearCsvPreview();csvFeedback('설정이 변경되었습니다. CSV를 다시 선택해 미리보세요.');}});
 listen('save-sample-csv',async()=>{
   if(sessionDataBusy)return;setSessionDataBusy(true);
   try{if(await api.saveSampleCsv())csvFeedback('예시 CSV를 저장했습니다.','success');else csvFeedback('저장을 취소했습니다.');}
@@ -1730,14 +1791,15 @@ listen('save-sample-csv',async()=>{
 });
 listen('import-csv',async()=>{
   if(sessionDataBusy)return;setSessionDataBusy(true);clearCsvPreview();
+  const options=csvOptions();
   try{
-    const value=$('csv-folder-count').value;
-    const plan=await api.previewCsv({folderCount:value==='auto'?'auto':Number(value),header:$('csv-header').checked,hasId:$('csv-has-id').checked});
+    const plan=await api.previewCsv(options);
     if(!plan){csvFeedback('가져오기를 취소했습니다.');return;}csvPlan=plan;
+    if(JSON.stringify(options)!==JSON.stringify(csvOptions())){clearCsvPreview();await api.applyCsv({token:plan.token,confirm:false});csvFeedback('설정이 변경되었습니다. CSV를 다시 선택해 미리보세요.');return;}
     $('csv-preview-summary').textContent=`${plan.mapping} · ${plan.sessions.length}개 추가 예정(최대 100개 표시, 기존 세션 유지·새로 추가)`;
     for(const s of plan.sessions.slice(0,100)){const tr=document.createElement('tr');for(const key of ['folder','name','host','protocol','port']){const td=document.createElement('td');td.textContent=String(s[key]);tr.append(td);}$('csv-preview-rows').append(tr);}
     $('csv-preview').classList.remove('hidden');csvFeedback('미리보기를 확인한 뒤 추가하세요.');
-  }catch(e){csvError(e);}
+  }catch(e){csvError(e,options);if(JSON.stringify(options)!==JSON.stringify(csvOptions()))csvFeedback('설정이 변경되었습니다. CSV를 다시 선택해 미리보세요.');}
   finally{setSessionDataBusy(false);}
 });
 listen('csv-cancel',async()=>{if(!csvPlan||sessionDataBusy)return;setSessionDataBusy(true);const token=csvPlan.token;clearCsvPreview();try{await api.applyCsv({token,confirm:false});csvFeedback('가져오기를 취소했습니다.');}catch(e){csvError(e);}finally{setSessionDataBusy(false);}});
@@ -1766,9 +1828,9 @@ function renderSharedSources(){
     const credential=button('이 PC의 공통 계정','lock','icon-button shared-operation',()=>advanced.openSharedCredential(source));
     refresh.disabled=remove.disabled=credential.disabled=sharedBusy;row.append(details,credential,refresh,remove);list.append(row);
   }
-  if(!state.sharedSources.length)list.append(el('p','field-hint','등록한 공유 목록이 없습니다.'));
+  if(!state.sharedSources.length)list.append(el('p','field-hint','등록된 공유 목록이 없습니다.'));
 }
-async function refreshSharedSource(id){return sharedOperation(async()=>{await api.refreshSharedSource(id);await refreshData();$('shared-result').textContent='공유 목록을 새로 읽었습니다.';});}
+async function refreshSharedSource(id){return sharedOperation(async()=>{await api.refreshSharedSource(id);await refreshData();$('shared-result').textContent='공유 목록을 새로고침했습니다.';});}
 function sharedSourceActions(id){return [['공유 목록 새로고침',()=>refreshSharedSource(id),sharedBusy,{icon:'refresh'}],['공유 세션 관리…',openSharedSettings,false,{icon:'settings'}]];}
 function showSharedProfile(s){return message('공유 세션 정보',`${s.name}\n${sessionAddress(s)}\n목록: ${s.sharedSourceName||'공유 세션'}\n폴더: ${s.folder||'—'}\n\n읽기 전용입니다. 목록 변경은 관리자가 게시합니다.`);}
 
@@ -1789,7 +1851,7 @@ function captureWorkspace() {
   if(snapshot){workspace.dockLayout=snapshot;const visible=dockIds(state.dockLayout).map(id=>records.findIndex(c=>c.id===id)).filter(i=>i>=0);if(!visible.includes(workspace.activeIndex))workspace.activeIndex=visible[0];}return workspace;
 }
 async function saveWorkspace(){const workspace=captureWorkspace();clearTimeout(layoutTimer);await layoutPersistence.save({workspace,splitDirection:state.splitDirection,splitColumns:[...state.splitTracks.columns],splitRows:[...state.splitTracks.rows]});state.savedWorkspace=workspace;lastSaved='';lastAttempt=null;persistLayout();toast('탭 순서와 분할 배치를 작업공간에 저장했습니다.');}
-async function restoreWorkspace(){if(state.restoringWorkspace)return;const workspace=state.savedWorkspace;if(!workspace?.sessionIds?.length)throw new Error('저장한 작업공간이 없습니다.');const sessions=workspace.sessionIds.map((id,index)=>({profile:sessionById(id),index})).filter(item=>item.profile);if(!sessions.length)throw new Error('작업공간에 저장한 세션이 삭제되었습니다.');state.restoringWorkspace=true;try{const opened=[];for(const {profile:session,index} of sessions){const before=new Set(state.connections.keys());await connectSession(session.id);const record=[...state.connections.values()].at(-1);if(record?.sessionId===session.id&&!before.has(record.id))opened.push({id:record.id,index});}state.dockLayout=restoreDock(workspace.dockLayout,Object.fromEntries(opened.map(item=>[item.index,item.id])));state.split=workspace.dockLayout?dockIds(state.dockLayout).length>1:workspace.split;state.splitDirection=workspace.splitDirection;state.splitTracks={columns:[...workspace.splitColumns],rows:[...workspace.splitRows]};if(opened.length)activateTerminal((opened.find(item=>item.index===workspace.activeIndex)||opened[Math.min(workspace.activeIndex,opened.length-1)]).id);if(sessions.length!==workspace.sessionIds.length)toast('삭제된 세션을 제외하고 작업공간을 열었습니다.');}finally{state.restoringWorkspace=false;}}
+async function restoreWorkspace(workspace=state.savedWorkspace){if(state.restoringWorkspace)return;if(!workspace?.sessionIds?.length)throw new Error('저장한 작업공간이 없습니다.');const sessions=workspace.sessionIds.map((id,index)=>({profile:sessionById(id),index})).filter(item=>item.profile);if(!sessions.length)throw new Error('작업공간에 저장한 세션이 삭제되었습니다.');state.restoringWorkspace=true;try{const opened=[];for(const {profile:session,index} of sessions){const before=new Set(state.connections.keys());await connectSession(session.id);const record=[...state.connections.values()].at(-1);if(record?.sessionId===session.id&&!before.has(record.id))opened.push({id:record.id,index});}state.dockLayout=restoreDock(workspace.dockLayout,Object.fromEntries(opened.map(item=>[item.index,item.id])));state.split=workspace.dockLayout?dockIds(state.dockLayout).length>1:workspace.split;state.splitDirection=workspace.splitDirection;state.splitTracks={columns:[...workspace.splitColumns],rows:[...workspace.splitRows]};if(opened.length)activateTerminal((opened.find(item=>item.index===workspace.activeIndex)||opened[Math.min(workspace.activeIndex,opened.length-1)]).id);if(sessions.length!==workspace.sessionIds.length)toast('삭제된 세션을 제외하고 작업공간을 열었습니다.');}finally{state.restoringWorkspace=false;}}
 function toggleSidebar(){document.body.classList.toggle('sidebar-hidden');scheduleFit();persistLayout();}
 const retiredConnectionIds = new Set();
 function retireConnection(id) { retiredConnectionIds.add(id); const early=state.eventBuffer.get(id); if(early){state.earlyBufferBytes=Math.max(0,(state.earlyBufferBytes||0)-early.bytes);} state.eventBuffer.delete(id); if (retiredConnectionIds.size > 2048) retiredConnectionIds.delete(retiredConnectionIds.values().next().value); }
@@ -1906,7 +1968,7 @@ function setSplit(direction) {
   else layoutTerminals();
 }
 function splitActions(c) {
-  return [['세로 탭 분할 (좌우)', 'columns'], ['가로 탭 분할 (위아래)', 'rows'], ['일반 탭 보기', 'off']].map(([label, direction]) => [
+  return [['탭 좌우 분할', 'columns'], ['탭 상하 분할', 'rows'], ['일반 탭 보기', 'off']].map(([label, direction]) => [
     label, () => { if (c) { checkTerminal(c); activateTerminal(c.id, false); } setSplit(direction); },
     direction !== 'off' && state.connections.size < 2,
     { icon: direction === 'off' ? 'terminal' : direction === 'rows' ? 'splitRows' : 'split', checked: direction === 'off' ? !state.split : state.split && !state.dockLayout && state.splitDirection === direction }
@@ -1953,7 +2015,7 @@ function showTerminalMenu(event,c){
     ['터미널 찾기…',()=>{checkTerminal(c);activateTerminal(c.id,false);openTerminalSearch();},false,{icon:'search',shortcut:shortcutHint('terminal-search')}],null,
     ['맨 위로',()=>{t.scrollToTop();t.focus();},false],['최신 출력으로',()=>{t.scrollToBottom();t.focus();},false],
     ['화면 지우기',()=>{c.semantic.clear();c.gutter.clear();t.write('\x1b[2J\x1b[H');c.semantic.schedule();t.focus();},false],
-    ['모두 지우기',()=>{c.semantic.clear();c.gutter.clear();t.write('\x1b[2J\x1b[3J\x1b[H');t.clear();c.semantic.schedule();t.focus();},false],null,
+    ['화면·스크롤 기록 지우기',()=>{c.semantic.clear();c.gutter.clear();t.write('\x1b[2J\x1b[3J\x1b[H');t.clear();c.semantic.schedule();t.focus();},false],null,
     ['시간 표시',()=>toggleTerminalDisplay(c,'terminalTimestamps'),false,{checked:c.gutter.timestamps}],
     ['줄 번호 표시',()=>toggleTerminalDisplay(c,'terminalLineNumbers'),false,{checked:c.gutter.lineNumbers}],null,
     [c.logging?'로그 저장 중지':'로그 저장 시작',()=>toggleConnectionLog(c),!connected,{icon:'file'}],
@@ -1991,7 +2053,7 @@ function showTabMenu(event, c) {
     ['모든 탭 닫기', () => closeTerminals([...state.connections.keys()])]
   ]);
 }
-const menuCommands={exit:()=>api.windowAction('close'),'toggle-sidebar':toggleSidebar,'toggle-command':()=>{state.commandVisible=!state.commandVisible;switchView('sessions');},'copy-terminal':()=>{const selection=state.connections.get(state.active)?.terminal.getSelection();if(selection)return api.writeClipboard(selection);},'paste-terminal':async()=>{const c=state.connections.get(state.active);if(c)await pasteClipboard(c);},shortcuts:openShortcutSettings,about:()=>message('SessionDock',`SessionDock ${$('app-version').textContent}\n독립형 SSH2 / Telnet 터미널\n\nSSH: 비밀번호 · 개인키 · 에이전트 · 점프 서버 · SFTP\nTelnet: 옵션 협상 · 터미널 크기 · 로컬 에코 · 세션 로그`)};
+const menuCommands={exit:()=>api.windowAction('close'),'toggle-sidebar':toggleSidebar,'toggle-command':()=>{state.commandVisible=!state.commandVisible;switchView('sessions');},'copy-terminal':()=>{const selection=state.connections.get(state.active)?.terminal.getSelection();if(selection)return api.writeClipboard(selection);},'paste-terminal':async()=>{const c=state.connections.get(state.active);if(c)await pasteClipboard(c);},shortcuts:openShortcutSettings,about:()=>message('SessionDock',`SessionDock ${$('app-version').textContent}\n독립형 SSH2 / Telnet 터미널\n\nSSH: 비밀번호 · 개인키 · 에이전트 · 점프 서버 · SFTP\nTelnet: 옵션 협상 · 터미널 크기 · 입력한 글자 표시 · 세션 로그`)};
 Object.assign(menuCommands, { 'new-folder': () => openFolder(state.selectedFolder) });
 Object.assign(menuCommands,{'save-workspace':saveWorkspace,'restore-workspace':restoreWorkspace,'clear-command-history':()=>{const c=state.connections.get(state.active);if(c)c.commandHistory=[];commandHistoryIndex=-1;hideCommandSuggestions();toast('현재 탭의 명령 이력을 지웠습니다.');}});
 function syncMenuStates() {
@@ -2018,7 +2080,9 @@ Object.assign(menuCommands, { 'quick-connect':focusConnectionBar, 'split-columns
 // within one, Esc closes to its title and a second Esc returns to the work area.
 let focusBeforeMenus=null;
 document.addEventListener('focusin',event=>{if(!event.target.closest('.menubar,#context-menu'))focusBeforeMenus=event.target;});
-function openMenu(trigger,focus='first'){closeMenus();syncMenuStates();trigger.setAttribute('aria-expanded','true');const popup=trigger.nextElementSibling;popup.classList.remove('hidden');const items=[...popup.querySelectorAll('button:not(:disabled)')];(focus==='last'?items.at(-1):items[0])?.focus();}
+function fitMenu(popup){popup.style.left='';const rect=popup.getBoundingClientRect();popup.style.left=`${Math.min(0,innerWidth-rect.right-4)}px`;}
+window.addEventListener('resize',()=>{const popup=document.querySelector('.menu-popup:not(.hidden)');if(popup)fitMenu(popup);});
+function openMenu(trigger,focus='first'){closeMenus();syncMenuStates();trigger.setAttribute('aria-expanded','true');const popup=trigger.nextElementSibling;popup.classList.remove('hidden');fitMenu(popup);const items=[...popup.querySelectorAll('button:not(:disabled)')];(focus==='last'?items.at(-1):items[0])?.focus();}
 function returnFromMenus(){const target=focusBeforeMenus?.isConnected&&focusBeforeMenus.checkVisibility()&&!focusBeforeMenus.closest('[inert],dialog:not([open])')?focusBeforeMenus:state.connections.get(state.active)?.terminal;target?.focus();}
 document.querySelectorAll('.menu-trigger').forEach(trigger=>{trigger.setAttribute('aria-haspopup','menu');trigger.nextElementSibling.setAttribute('role','menu');trigger.addEventListener('click',()=>{const opened=trigger.getAttribute('aria-expanded')==='true';closeMenus();if(!opened)openMenu(trigger);});trigger.addEventListener('mouseenter',()=>{if(document.querySelector('.menu-trigger[aria-expanded=true]')&&trigger.getAttribute('aria-expanded')!=='true'){openMenu(trigger,null);trigger.focus({preventScroll:true});}});});
 document.querySelectorAll('.menu-popup button').forEach(item=>{if(!item.getAttribute('role'))item.setAttribute('role','menuitem');item.addEventListener('mousemove',()=>{if(!item.disabled&&document.activeElement!==item)item.focus({preventScroll:true});});});
@@ -2103,7 +2167,7 @@ new ResizeObserver(() => {
 new MutationObserver(persistLayout).observe(document.documentElement,{attributes:true,attributeFilter:['style']});
 $('session-list').addEventListener('scroll',scheduleTreeViewport,{passive:true});
 $('session-list').addEventListener('focusin',event=>{const key=event.target.closest('[data-tree-key]')?.dataset.treeKey;if(key&&key!==state.treeFocusKey){state.treeFocusKey=key;syncTreeTabStops();}});
-new ResizeObserver(scheduleTreeViewport).observe($('session-list'));
+let treeResizeFrame=0;new ResizeObserver(()=>{scheduleTreeViewport();if(treeResizeFrame)return;treeResizeFrame=requestAnimationFrame(()=>{treeResizeFrame=0;const list=$('session-list'),focused=document.activeElement?.closest('[data-tree-key]');if(focused&&list.contains(focused))focusTreeItem(focused.dataset.treeKey);});}).observe($('session-list'));
 $('tabs').addEventListener('wheel', event => { if (!event.ctrlKey && $('tabs').scrollWidth > $('tabs').clientWidth) { event.preventDefault(); $('tabs').scrollLeft += event.deltaY || event.deltaX; } }, { passive: false });
 listen('tab-scroll-left', () => $('tabs').scrollBy({ left: -240, behavior: 'smooth' })); listen('tab-scroll-right', () => $('tabs').scrollBy({ left: 240, behavior: 'smooth' }));
 listen('tab-list', event => showContextMenu(event, [...state.connections.values()].map(c => [`${c.status === 'connected' ? '●' : '○'} ${c.name}`, () => activateTerminal(c.id)])));
@@ -2147,7 +2211,8 @@ resizer.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight'].include
 $('session-protocol').addEventListener('change',()=>{sessionPortChoice.explicitProtocol=true;sessionPortChoice.undoProtocol=null;$('session-port-hint').classList.add('hidden');updateProtocolFields(true);sessionPortChoice.previousPort=$('session-form').elements.port.value;});$('session-form').elements.port.addEventListener('change',updateProtocolFromPort);
 listen('session-port-undo',()=>{if(!sessionPortChoice.undoProtocol)return;const form=$('session-form');form.elements.protocol.value=sessionPortChoice.undoProtocol;sessionPortChoice.explicitProtocol=true;sessionPortChoice.undoProtocol=null;updateProtocolFields();form.elements.telnetEnter.value=sessionPortChoice.undoTelnetEnter;sessionPortChoice.undoTelnetEnter=null;$('session-port-hint').classList.add('hidden');});$('command-target').addEventListener('change',updateCommandTargetLabel);
 for(const id of ['new-session','toolbar-new'])listen(id,()=>openSession());listen('quick-options',()=>openSession(null,true));listen('import-securecrt',()=>importSessions('securecrt'));listen('import-windterm',()=>importSessions('windterm'));listen('import-putty',()=>importSessions('putty'));listen('import-putty-file',()=>importSessions('putty-file'));listen('import-file',()=>importSessions('file'));listen('export-sessions',exportSessions);
-listen('nav-sessions',()=>switchView('sessions'));listen('nav-snippets',()=>switchView('snippets'));listen('open-logs',()=>api.showLogs());listen('open-data-folder',()=>api.showData());listen('open-settings',openSettings);
+async function openLogs(){try{if(await api.showLogs())throw new Error();}catch{throw new Error('로그 폴더를 열지 못했습니다. 폴더와 연결 상태를 확인해 주세요.');}}
+listen('nav-sessions',()=>switchView('sessions'));listen('nav-snippets',()=>switchView('snippets'));listen('open-logs',openLogs);listen('open-data-folder',()=>api.showData());listen('open-settings',openSettings);
 listen('create-desktop-shortcut', async () => {
   const button = $('create-desktop-shortcut');
   if (button?.disabled) return;
@@ -2182,7 +2247,7 @@ $('settings-form').elements.logFilenameTemplate.addEventListener('input',()=>{$(
 $('log-template-preset').addEventListener('change',()=>{if($('log-template-preset').value){formValue($('settings-form'),'logFilenameTemplate',$('log-template-preset').value);updateLogPreview();updateSettingsFooter();}});
 listen('global-font-defaults',()=>{for(const [key,value] of Object.entries({fontFamily:APPEARANCE_DEFAULTS.fontFamily,fontWeight:'normal',fontSize:14,lineHeight:1,letterSpacing:0}))formValue($('settings-form'),key,value);updateColorPreview();updateSettingsFooter();});
 listen('session-font-defaults',()=>{for(const [key,value] of Object.entries({fontFamily:'',fontWeight:'',fontSize:0,lineHeight:0,letterSpacing:-1}))formValue($('session-form'),key,value);updateTerminalPreview();});
-listen('browse-log-directory',async()=>{const directory=await api.chooseLogDirectory();if(directory){formValue($('settings-form'),'logDirectory',directory);updateLogPreview();updateSettingsFooter();}});listen('settings-open-logs',()=>api.showLogs());
+listen('browse-log-directory',async()=>{const directory=await api.chooseLogDirectory();if(directory){formValue($('settings-form'),'logDirectory',directory);updateLogPreview();updateSettingsFooter();}});listen('settings-open-logs',async()=>{const error=$('settings-open-logs-error');error.textContent='';try{await openLogs();}catch(failure){error.textContent=failure.message;const panel=error.closest('.session-options-body'),box=error.getBoundingClientRect(),view=panel.getBoundingClientRect();if(box.bottom>view.bottom)panel.scrollTop+=box.bottom-view.bottom+4;else if(box.top<view.top)panel.scrollTop-=view.top-box.top+4;}});
 let settingsUpdateOffer = null;
 async function refreshUpdateStatus(){showSettingsUpdateOffer(await api.updateStatus(),'현재 버전 '+$('app-version').textContent);}
 function syncUpdateSourceFields() {
@@ -2209,7 +2274,6 @@ listen('update-open-website',()=>api.openUpdateWebsite());
 listen('browse-update-directory',async()=>{if(!$('update-local-folder').checked)return;const directory=await api.chooseUpdateDirectory();if(directory && $('update-local-folder').checked){formValue($('settings-form'),'updateDirectory',directory);updateSettingsFooter();}});
 listen('update-check',async()=>{if($('update-check').disabled)return;try{requireAppliedUpdateSettings();$('update-check').disabled=true;showSettingsUpdateOffer({},'확인 중…');showSettingsUpdateOffer(await api.checkUpdate(),'새 업데이트가 없습니다.');}catch(error){$('update-result').textContent=updateErrorText(error);}finally{$('update-check').disabled=false;}});
 listen('update-install',async()=>{if($('update-install').disabled)return;let started=false;try{requireAppliedUpdateSettings();if(!settingsUpdateOffer)return;$('update-install').disabled=true;$('update-check').disabled=true;$('update-result').textContent='업데이트 파일 준비 중…';started=await prepareAndInstallUpdate(settingsUpdateOffer);if(!started)$('update-result').textContent='업데이트 설치를 취소했습니다.';}catch(error){$('update-result').textContent=updateErrorText(error);}finally{if(!started){$('update-install').disabled=false;$('update-check').disabled=false;}}});
-function updateErrorText(error) { return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''); }
 $('session-search').addEventListener('input',e=>{state.search=e.target.value;renderSessions();});
 // ↓ from the search box enters the result tree at the first match.
 $('session-search').addEventListener('keydown',event=>{if(event.key!=='ArrowDown'||event.isComposing)return;const items=treeView?.items||[],first=items.find(item=>item.kind==='session')||items[0];if(!first)return;event.preventDefault();moveTreeFocus(first);});for(const filter of ['all','favorite','online'])listen(`filter-${filter}`,()=>{state.filter=filter;renderSessions();});
@@ -2226,9 +2290,9 @@ $('empty-workspace').addEventListener('contextmenu',event=>{event.preventDefault
 // from the terminal or toolbar return to the active terminal as before.
 function leaveContextMenu(){hideContextMenu();const opener=contextMenuOpener;contextMenuOpener=null;if(opener?.isConnected)opener.focus({preventScroll:true});else state.connections.get(state.active)?.terminal.focus();}
 document.addEventListener('keydown',event=>{const menu=$('context-menu');if(menu.classList.contains('hidden'))return;if(event.key==='Escape'||event.key==='Tab'){event.preventDefault();leaveContextMenu();}else if(['ArrowUp','ArrowDown','Home','End'].includes(event.key)){event.preventDefault();const items=[...menu.querySelectorAll('button:not(:disabled)')],index=items.indexOf(document.activeElement);items[event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}});
-$('settings-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.target,submit=form.querySelector('button[type=submit]');submit.disabled=true;$('settings-form-error').textContent='';try{const values=Object.fromEntries(new FormData(form));for(const key of ['fontSize','lineHeight','letterSpacing','scrollback','terminalTransparency'])values[key]=Number(values[key]);for(const key of ['scrollOnOutput','scrollOnKeypress','visualBell','logEnabled','logTimestamps','logRotateDaily','updateCheckOnStartup','updateFromLocalFolder','semanticColoring','terminalLineNumbers','terminalTimestamps',...BOOLEAN_INTERACTION_KEYS])values[key]=form.elements[key].checked;values.shortcuts=getShortcutSettings().getValue();state.settings=await layoutPersistence.saveSettings(values);applySettings();updateConnectionBar();$('settings-dialog').close();toast(transparencyRestartPending(state.settings.terminalTransparency,state.runtimeTransparent)?'창 투명도 모드는 다음 실행에 적용됩니다.':'설정이 적용되었습니다.');}catch(error){const notice=$('settings-form-error');notice.textContent=error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');if(error.code==='ERR_SHORTCUTS'||/단축키|키 조합|키 매핑|예약키|접두사/.test(error.message)){showSettingsPage('shortcuts');getShortcutSettings().showError({message:notice.textContent,actionIds:error.actionIds});getShortcutSettings().focusError();}else{notice.scrollIntoView({block:'nearest'});notice.focus({preventScroll:true});}}finally{submit.disabled=false;}});
+$('settings-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.target,submit=form.querySelector('button[type=submit]');submit.disabled=true;$('settings-form-error').textContent='';try{const values=Object.fromEntries(new FormData(form));for(const key of ['fontSize','lineHeight','letterSpacing','scrollback','terminalTransparency'])values[key]=Number(values[key]);for(const key of ['scrollOnOutput','scrollOnKeypress','visualBell','logEnabled','batchAutoSave','logTimestamps','logRotateDaily','updateCheckOnStartup','updateFromLocalFolder','semanticColoring','terminalLineNumbers','terminalTimestamps',...BOOLEAN_INTERACTION_KEYS])values[key]=form.elements[key].checked;values.shortcuts=getShortcutSettings().getValue();state.settings=await layoutPersistence.saveSettings(values);applySettings();updateConnectionBar();$('settings-dialog').close();toast(transparencyRestartPending(state.settings.terminalTransparency,state.runtimeTransparent)?'창 투명도 모드는 다음 실행에 적용됩니다.':'설정을 적용했습니다.');}catch(error){const notice=$('settings-form-error');notice.textContent=error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');if(error.code==='ERR_SHORTCUTS'||/단축키|키 조합|키 매핑|예약키|접두사/.test(error.message)){showSettingsPage('shortcuts');getShortcutSettings().showError({message:notice.textContent,actionIds:error.actionIds});getShortcutSettings().focusError();}else{notice.scrollIntoView({block:'nearest'});notice.focus({preventScroll:true});}}finally{submit.disabled=false;}});
 listen('toggle-split',showSplitMenu);listen('toggle-files',toggleFiles);listen('close-files',()=>{state.files=false;layoutTerminals();});listen('remote-refresh',()=>loadFiles());listen('remote-parent',()=>loadFiles((state.connections.get(state.active)?.remotePath||'/').replace(/\/?[^/]+\/?$/,'')||'/'));listen('remote-upload',async()=>{const c=state.connections.get(state.active);if(!c||c.filesLoading||!c.filesReady)throw new Error('현재 세션의 파일 목록을 읽은 뒤 업로드해 주세요.');const view=captureFileView(c);let result;try{result=await api.upload(view.id,view.directory);}catch(error){if(!currentFileView(view))return;throw error;}if(result){toast(result.cancelled?`전송 취소 · ${result.count}개 파일 완료`:`${result.count}개 파일 업로드 완료`);if(currentFileView(view)&&!$('remote-name-dialog').open){$('transfer-status').textContent=result.cancelled?'전송을 취소했습니다.':'업로드 완료';await loadFiles(view.directory);}}});$('remote-path-form').addEventListener('submit',event=>{event.preventDefault();loadFiles($('remote-path').value).catch(showError);});
-listen('terminal-search',()=>openTerminalSearch());listen('close-terminal-search',()=>{$('terminal-search-box').classList.add('hidden');for(const c of state.connections.values()){c.search.clearDecorations();if(c.searchResult)c.terminal.clearSelection();c.searchResult=null;}$('search-result').textContent='';if(!state.emptyWorkspace)state.connections.get(state.active)?.terminal.focus();});listen('find-previous',()=>findTerminal(true));listen('find-next',()=>findTerminal());$('terminal-search-input').addEventListener('input',()=>findTerminal(false,true));$('terminal-search-input').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();findTerminal(event.shiftKey);}else if(event.key==='Escape')$('close-terminal-search').click();});
+listen('terminal-search',()=>openTerminalSearch());listen('close-terminal-search',()=>{$('terminal-search-box').classList.add('hidden');for(const c of state.connections.values()){c.search.clearDecorations();if(c.searchResult)c.terminal.clearSelection();c.searchResult=null;}$('search-result').textContent='';if(!state.emptyWorkspace)state.connections.get(state.active)?.terminal.focus();});listen('find-previous',()=>findTerminal(true));listen('find-next',()=>findTerminal());$('terminal-search-input').addEventListener('input',()=>findTerminal(false,true));$('terminal-search-input').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();findTerminal(event.shiftKey);}});$('terminal-search-box').addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();$('close-terminal-search').click();}});
 for(const id of ['search-case','search-word','search-regex'])listen(id,()=>{const node=$(id);node.setAttribute('aria-pressed',String(node.getAttribute('aria-pressed')!=='true'));state.connections.get(state.active)?.search.clearDecorations();findTerminal(false,true);});
 listen('toggle-log',()=>toggleConnectionLog(state.connections.get(state.active)));
 initializeCommandHistory();listen('send-command',()=>sendCommand());$('command-input').addEventListener('keydown',event=>{
@@ -2237,7 +2301,7 @@ initializeCommandHistory();listen('send-command',()=>sendCommand());$('command-i
   // operator is only committing hangul. Block the default action so the key
   // cannot fall through to the send button either.
   if(commandCompositionGuard(event)){event.preventDefault();return;}
-  if(event.defaultPrevented)return;event.preventDefault();sendCommand().catch(showError);});listen('new-snippet',()=>openSnippet());$('snippet-form').addEventListener('submit',async event=>{event.preventDefault();try{const values=Object.fromEntries(new FormData(event.target));if(state.snippetId)values.id=state.snippetId;await api.saveSnippet(values);$('snippet-dialog').close();await refreshData();toast('명령어가 저장되었습니다.');}catch(error){showError(error);}});
+  if(event.defaultPrevented)return;event.preventDefault();sendCommand().catch(showError);});listen('new-snippet',()=>openSnippet());$('snippet-form').addEventListener('submit',async event=>{event.preventDefault();try{const values=Object.fromEntries(new FormData(event.target));if(state.snippetId)values.id=state.snippetId;await api.saveSnippet(values);$('snippet-dialog').close();await refreshData();toast('명령어를 저장했습니다.');}catch(error){showError(error);}});
 listen('message-ok',()=>resolveMessage(true));listen('message-cancel',()=>resolveMessage(false));$('message-dialog').addEventListener('cancel',()=>{messageResolve?.(false);messageResolve=null;});$('prompt-form').addEventListener('submit',event=>{event.preventDefault();answerPrompt().catch(showError);});listen('prompt-cancel',()=>answerPrompt(true));$('prompt-dialog').addEventListener('cancel',event=>{event.preventDefault();answerPrompt(true).catch(showError);});
 function installPromptStateUpdates(){
   const refresh=()=>renderTabs();
@@ -2258,7 +2322,7 @@ document.addEventListener('keydown',event=>{
   if(event.altKey&&!event.ctrlKey&&!event.shiftKey&&mnemonic>=0){event.preventDefault();if(!event.repeat)document.querySelectorAll('.menu-trigger')[mnemonic]?.click();}
 });let operationsUI,advancedUI,batchUI;
 function getBatchUI(){return batchUI??=installBatchUI({api,toast,showError});}
-function getOperationsUI(){if(!operationsUI){operationsUI=installOperationsUI({api,state,layoutPersistence,refreshData,message,toast,showError,captureWorkspace,restoreWorkspace:async workspace=>{state.savedWorkspace=workspace;await restoreWorkspace();}});document.getElementById('credentials-dialog').addEventListener('close',()=>refreshData().catch(showError));}return operationsUI;}
+function getOperationsUI(){if(!operationsUI){operationsUI=installOperationsUI({api,state,layoutPersistence,refreshData,message,toast,showError,captureWorkspace,restoreWorkspace:async workspace=>{await restoreWorkspace(workspace);}});document.getElementById('credentials-dialog').addEventListener('close',()=>refreshData().catch(showError));}return operationsUI;}
 function getAdvancedUI(){return advancedUI??=installAdvancedTerminalUI({api,state,refreshData,message,toast,showError});}
 const operations={openCredentials:(...a)=>getOperationsUI().openCredentials(...a),openBulk:(...a)=>getOperationsUI().openBulk(...a),openWorkspaces:(...a)=>getOperationsUI().openWorkspaces(...a)};
 const advanced={openKeymap:(...a)=>getAdvancedUI().openKeymap(...a),openAutomation:(...a)=>getAdvancedUI().openAutomation(...a),openPython:(...a)=>getAdvancedUI().openPython(...a),cancelActive:(...a)=>getAdvancedUI().cancelActive(...a),openSharedCredential:(...a)=>getAdvancedUI().openSharedCredential(...a),onEvent:event=>getAdvancedUI().onEvent(event)};
@@ -2273,7 +2337,7 @@ async function showUpdateResult() {
   do {
     const result = await api.updateResult();
     if (result) {
-      toast(result.ok ? '버전 ' + result.version + ' 업데이트가 완료되었습니다.' + (result.cleanupError ? ' 임시 파일 정리를 다시 시도합니다.' : '') : '업데이트 실패: ' + String(result.error || '다시 확인해 주세요.'), !result.ok);
+      toast(result.ok ? '버전 ' + result.version + ' 업데이트가 완료되었습니다.' + (result.cleanupError ? ' 임시 파일 정리를 다시 시도합니다.' : '') : '업데이트 실패: ' + updateErrorText(result.error || '다시 확인해 주세요.'), !result.ok);
       await api.acknowledgeUpdateResult(result.resultId);
       return;
     }

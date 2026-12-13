@@ -26,7 +26,7 @@ const EXPECTED_BUTTONS = [
     id: 'import-putty',
     icon: 'server',
     strong: 'PuTTY 레지스트리 가져오기 (이 PC)',
-    p: '이 PC 레지스트리에 저장된 PuTTY 세션을 바로 불러옵니다.',
+    p: '이 PC에 저장된 PuTTY 세션을 불러옵니다.',
     route: 'putty',
   },
   {
@@ -82,7 +82,7 @@ test('import buttons expose exact approved strong/p microcopy, order and DOM att
   }
 });
 
-test('export, CSV controls, routes, preload/main IPC and 0.1.9 metadata remain intact', () => {
+test('export, CSV controls, routes, preload/main IPC and 0.2.0 metadata remain intact', () => {
   const html = read('src/renderer/index.html');
   const app = read('src/renderer/app.js');
   const preload = read('src/preload.cjs');
@@ -113,9 +113,9 @@ test('export, CSV controls, routes, preload/main IPC and 0.1.9 metadata remain i
   for (const route of ['securecrt', 'putty', 'putty-file', 'windterm', 'file']) {
     assert.ok(main.includes(`'${route}'`), `main missing import kind ${route}`);
   }
-  assert.equal(pkg.version, '0.1.9');
+  assert.equal(pkg.version, '0.2.0');
   assert.equal(
     pkg.sessionDockReleaseNotes,
-    '공식 웹 업데이트와 공유 세션 게시를 추가했습니다.\n장비 비밀번호는 저장하지 않고 연결할 때마다 입력합니다.'
+    '일괄 실행에서 실패 장비만 다시 승인해 실행하고 전체 결과를 TXT로 자동 저장할 수 있습니다.\n세션 검색 성능과 SFTP 키보드 조작, 작은 창에서의 사용성을 개선했습니다.'
   );
 });

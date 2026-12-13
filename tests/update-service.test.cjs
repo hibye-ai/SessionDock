@@ -5,9 +5,30 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
-const { UpdateService, compareVersions, runWorker } = require('../src/lib/update-service.cjs');
+const { UpdateService, compareVersions, runWorker, normalizeUpdateFolder } = require('../src/lib/update-service.cjs');
 const { SessionStore } = require('../src/lib/session-store.cjs');
 const { writeArchiveManifest } = require('./unsigned-release-fixture.cjs');
+
+test('folder normalization exposes only known safe failure messages', async () => {
+  const cases = [
+    [Object.assign(new Error('C:\\private\\secret'), {code:'EACCES'}), /접근 권한/],
+    [new Error('[WinError 32] C:\\private\\secret'), /다른 앱/],
+    [Object.assign(new Error('private'), {code:'ENOSPC'}), /디스크 공간/],
+    [new Error('업데이트 폴더가 올바르지 않습니다.'), /업데이트 폴더가 올바르지/],
+    [new Error('업데이트 작업 시간이 초과되었습니다.'), /시간이 초과/],
+    [new Error('unknown C:\\private\\secret'), /업데이트 폴더를 확인하지 못했습니다/],
+  ];
+  for (const [original, expected] of cases) {
+    await assert.rejects(normalizeUpdateFolder(async (...args) => {
+      assert.deepEqual(args, ['python','helper','normalize',{folder:'C:\\example'},10000]);
+      throw original;
+    }, 'python','helper','C:\\example'), error => {
+      assert.match(error.message, expected); assert.doesNotMatch(error.message, /private|secret/);
+      assert.equal(error.cause, original); return true;
+    });
+  }
+  assert.deepEqual(await normalizeUpdateFolder(async () => ({folder:'C:\\example'}), 'p','h','C:\\example'), {folder:'C:\\example'});
+});
 
 
 function prepareRuntime(runtime) {

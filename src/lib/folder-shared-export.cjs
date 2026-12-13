@@ -138,7 +138,7 @@ function buildFolderSharedExport(store, folderPath) {
     bytes = Buffer.from(`${JSON.stringify(catalog)}\n`, 'utf8');
   }
   if (bytes.length > MAX_SHARED_BYTES) {
-    throw failure('파일 크기 한도(20 MiB)를 넘었습니다.', 'ERR_SHARED_SIZE');
+    throw failure('공유할 파일이 너무 큽니다. 세션 수를 줄여 다시 게시하세요.', 'ERR_SHARED_SIZE');
   }
   const revision = createHash('sha256')
     .update(JSON.stringify([target, subtreeFolders, catalogFolders, sessions]))
@@ -194,7 +194,7 @@ async function inspectJsonDestination(filename, protectedFiles = []) {
 
 function validateBytes(bytes) {
   if (!Buffer.isBuffer(bytes) || bytes.length > MAX_SHARED_BYTES) {
-    throw failure('파일 크기 한도(20 MiB)를 넘었습니다.', 'ERR_SHARED_SIZE');
+    throw failure('공유할 파일이 너무 큽니다. 세션 수를 줄여 다시 게시하세요.', 'ERR_SHARED_SIZE');
   }
 }
 
