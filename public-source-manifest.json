@@ -249,6 +249,10 @@
       "sha256": "b15f4653bfe861ad800d328a70407d44c8d08048a44599895b4653f1435e337e"
     },
     {
+      "path": "src/lib/batch-autosave.cjs",
+      "sha256": "bef7ee37a66bb3b9769985f2379c37176a3f406297f9dc43760e4c74dee4e2a6"
+    },
+    {
       "path": "src/lib/batch-export-async.cjs",
       "sha256": "80961318297887d33d40b540520b241491ba245e46fe19aa0e410f1e98cc8ea7"
     },
@@ -265,12 +269,16 @@
       "sha256": "8d801176bf3ab18d776749e93e1ec6292462bd789e963cb7ac8a3c8327ee651b"
     },
     {
+      "path": "src/lib/batch-retry.cjs",
+      "sha256": "a49190af7608f2b6b24bbd4b6d4bae8040b92d5ecadcdf2d174b2da019c414d4"
+    },
+    {
       "path": "src/lib/batch-search.cjs",
       "sha256": "7e258e57c75b7fecb5dc7398847eed3763e0b2386e2d7ffb516d66383908c100"
     },
     {
       "path": "src/lib/batch-service.cjs",
-      "sha256": "d9e34b068105a53529d5b621422c68483e346a14ec52e59f35f3c223dc0a7045"
+      "sha256": "1425303856d650157fcc5a34e8655d9850eae845eff47bfd3ac6a2fd30ad7f35"
     },
     {
       "path": "src/lib/batch-terminal.cjs",
@@ -369,7 +377,7 @@
     },
     {
       "path": "src/lib/session-store.cjs",
-      "sha256": "c4bb79d3e341f8e8fec02fcb884fdd1f49544a6d51c5b2972dc4dd745ec16cb2"
+      "sha256": "4c8a6864e2fa34f5c6696bfb6084cba6a028d96cc1b24d630c2f381ae6f7211e"
     },
     {
       "path": "src/lib/session-table-ipc.cjs",
@@ -485,11 +493,11 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "2854941d61b8e43d5f7b4713f65c497a36eb054b531c97fc39a19d1b2b72fb38"
+      "sha256": "9f0464b5878b3ea16abcfe9777aa129b07b171344d3d10751b1164a16dfedaf5"
     },
     {
       "path": "src/preload.cjs",
-      "sha256": "d90d50209c0f537892f7d55fb8ad26cd7bfa7b77f3ac9368eb7ae40a22fca620"
+      "sha256": "f2fd693aa2743413e6ec8b3f93bc28d7e709f2b1e60e9b1cb3d01b24563b518c"
     },
     {
       "path": "src/renderer/advanced-terminal-ui.js",
@@ -501,7 +509,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "1da67a6f276f311025b9726e7fc737f33171d945e35ace7784cabe8cafa33b1b"
+      "sha256": "bb410651f02dfcfe7a6ff6b3f7c8d71fba58b4d5bf8c483bd8920d62282b8e67"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -509,11 +517,11 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "8badddb32d914be4fc56860c5ca4055588a07d4d7d1fb91957fd3c4ebb9f6d19"
+      "sha256": "425af9616601940225285106fafae4069278355ae6e77bdc8a252a3889242d4b"
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "9f785a90249ee5079c93e749bc08afab84f57979fe277f240e2c1883ff8f2b9d"
+      "sha256": "e8f3e99e024aa34598506741d21bc3caa9de9a10eef6abfa3893de0d1bd15d27"
     },
     {
       "path": "src/renderer/command-privacy.cjs",
@@ -545,7 +553,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "cac07bd894792c2447b145c4514256aee5fcd2235c2987cf427766094c5386a0",
+      "sha256": "77b0c03474997f8dc9773e628d5a24f1e78f0f64236787c05374cba8464ca88b",
       "reviewedFindings": [
         {
           "category": "privateIPv4",
@@ -651,8 +659,16 @@
       "sha256": "c9ef8095bbe4fdce418d22a6f60ec2a7873778260b45f422c3e198cf05bba04e"
     },
     {
+      "path": "tests/batch-autosave.test.cjs",
+      "sha256": "eaf18b7d491f3e3405dacbfea37984b6f18db0e2cbc00dd2e7d9a1d98c966e09"
+    },
+    {
       "path": "tests/batch-export-feedback.test.cjs",
       "sha256": "22b8c401c2911ae1a658b1ba5e4a78bbc14819dde962b47c66a0dd49e2c55058"
+    },
+    {
+      "path": "tests/batch-retry.test.cjs",
+      "sha256": "24db1a2e0540f1bd96b7ac4464b04b4388defab7b7baab980fead1971330673d"
     },
     {
       "path": "tests/batch-timing.test.cjs",
