@@ -13,7 +13,7 @@ test('retry requires an explicit decision, new approval and fresh password',asyn
   await page.setContent('<html><body></body></html>');
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   await page.evaluate(async()=>{
-    const summary={id:'mixed',active:false,counts:{success:1,error:1},total:2,autoSave:{status:'saved',path:'/tmp/example.txt'}};
+    const summary={id:'mixed',active:false,counts:{success:1,error:2},total:3,autoSave:{status:'saved',path:'/tmp/example.txt'}};
     const group={name:'장비',index:0,protocol:'ssh',commands:['first','second','last']};
     const row={id:'1',host:'127.0.0.1',port:2222,groupIndex:0,commandIndex:2};
     window.starts=[];window.historyChecks=[];
@@ -24,7 +24,7 @@ test('retry requires an explicit decision, new approval and fresh password',asyn
       openBatchResults:async(...args)=>{historyChecks.push(args);return false;},
       previewBatch:async input=>{
         historyChecks.push(input);
-        if(!input.choices)return {groups:[group],rows:[row]};
+        if(!input.choices)return {groups:[group,{...group,index:1,enableCommand:'enable'}],rows:[row,{...row,id:'2',groupIndex:1,commandIndex:0,enablePending:true}]};
         return {token:'fresh',deviceCount:1,commandCount:1,concurrency:1,needsPassword:true,
           groups:[{...group,targets:[row],commands:['last']}]};
       },
@@ -45,10 +45,14 @@ test('retry requires an explicit decision, new approval and fresh password',asyn
   await click('failed');
   await click('retry-preview');
   assert.match(await page.innerText('#batch-retry-error'),/선택/);
-  await page.selectOption('#batch-retry-body select','skip');
+  assert.match(await page.innerText('#batch-retry-body'),/권한 전환.*건너뛸 수 없습니다/);
+  assert.equal(await page.locator('select[data-id="2"] option[value="skip"]').count(),0);
+  await page.selectOption('select[data-id="2"]','exclude');
+  await page.selectOption('select[data-id="1"]','skip');
   await click('retry-preview');
   assert.deepEqual(await page.evaluate(()=>historyChecks),[['mixed'],{retryJobId:'mixed'},
-    {retryJobId:'mixed',choices:[{id:'1',action:'skip'}],keys:[]}]);
+    {retryJobId:'mixed',choices:[{id:'1',action:'skip'},{id:'2',action:'exclude'}],keys:[]}]);
+  assert.match(await page.innerText('#batch-retry-title'),/승인 대상 1대/);
   assert.equal(await page.innerText('#batch-retry-body pre'),'last');
   assert.match(await page.innerText('#batch-retry-body'),/TXT 파일에 남습니다/);
   assert.equal(await page.isDisabled('#batch-retry-run'),true);
@@ -58,7 +62,10 @@ test('retry requires an explicit decision, new approval and fresh password',asyn
   await click('password-cancel');
   assert.deepEqual(await page.evaluate(()=>starts),[]);
   await click('failed');
-  await page.selectOption('#batch-retry-body select','skip');
+  assert.match(await page.innerText('#batch-retry-body'),/권한 전환.*건너뛸 수 없습니다/);
+  assert.equal(await page.locator('select[data-id="2"] option[value="skip"]').count(),0);
+  await page.selectOption('select[data-id="2"]','exclude');
+  await page.selectOption('select[data-id="1"]','skip');
   await click('retry-preview');
   await page.check('#batch-retry-confirm');
   await page.locator('#batch-retry-run').evaluate(el=>{el.click();el.click();});
@@ -70,6 +77,10 @@ test('retry requires an explicit decision, new approval and fresh password',asyn
   assert.equal(await page.isHidden('#batch-open-results'),true);
   assert.equal(await page.getAttribute('#batch-auto','title'),'/tmp/new');
   assert.match(await page.innerText('#batch-auto'),/자동 저장에 실패.*검색·필터/);
+  assert.match(await page.innerText('#batch-auto'),/해제.*TXT 저장/);
+  await page.uncheck('#batch-export-filter');
+  await click('export-txt');
+  assert.deepEqual(await page.evaluate(()=>manual),{jobId:'done',format:'txt'});
   await page.evaluate(()=>ui.onEvent({type:'batch',summary:{id:'off',total:1,counts:{success:1}}}));
   assert.equal(await page.getAttribute('#batch-auto','title'),'');
   assert.equal(await page.getAttribute('#batch-open-results','title'),'');

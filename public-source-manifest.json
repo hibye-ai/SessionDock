@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "publicationApproved": false,
-  "scope": "SessionDock 0.1.9 public source snapshot and Windows build inputs.",
+  "scope": "SessionDock 0.2.0 public source snapshot and Windows build inputs.",
   "files": [
     {
       "path": ".gitattributes",
@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "ff6fe81d9db6d1676b16efe592a758dd1ded2bd395b2096c13896e5a0d268e21"
+      "sha256": "2e7d27f1792318154dc4f28a196222982b1b1f9b404b86fc9a7767db8951e6b5"
     },
     {
       "path": "assets/automation/python_bridge.py",
@@ -101,11 +101,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "48a4a8c8f1ca8a74c2f3edf103f4cbe87907f1d2a77bc7d78bc1b005f8915c8f"
+      "sha256": "25cab20fe709faa392f3ed0a53b97b3e6aa4e1c329c7377185b32f71a2afc1cc"
     },
     {
       "path": "package.json",
-      "sha256": "f7b24260ed8137057f3450d2ad43d5b03fccbf95fb95d64f372ff240f3114b9d"
+      "sha256": "93d72de8f4f6628e3beada2e1972c7815b11fbc0a0eae501b4a57fa81804846e"
     },
     {
       "path": "scripts/after-pack.cjs",
@@ -211,6 +211,10 @@
     {
       "path": "scripts/verify-package.cjs",
       "sha256": "a7563ed52ec5275cd0ba6852cacbb6755810850178bb07c4bcafbec4ca7c87a9"
+    },
+    {
+      "path": "scripts/verify-python-runtime.cjs",
+      "sha256": "43cd943db06b7004c69997f159cecfe8235da2bae6bc1eb3392f6f6fee03e524"
     },
     {
       "path": "scripts/verify-release-signature.cjs",
@@ -517,7 +521,7 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "425af9616601940225285106fafae4069278355ae6e77bdc8a252a3889242d4b"
+      "sha256": "1dbedbb4862c10913e608f5f131960c83ed20ae4c7d2c9b05e86ea1ac7b1eb05"
     },
     {
       "path": "src/renderer/batch.css",
@@ -675,8 +679,59 @@
       "sha256": "e1f29bbce5d581843c73dcb63c2f6f69acf2c245ebdaea41dd5fb3931fd58980"
     },
     {
+      "path": "tests/browser/batch-layout.test.cjs",
+      "sha256": "8fde602db2d78d5fa7848825981d4119fd2255f8279ab33cde2ec31e15276792"
+    },
+    {
+      "path": "tests/browser/batch-password.test.cjs",
+      "sha256": "0154ba78cb2b2ab0a1c213ecf8e65cea5d1ee7febeb4d4dcb840e275450f1099",
+      "reviewedFindings": [
+        {
+          "category": "credentialLiteral",
+          "count": 1,
+          "reason": "Synthetic password assertion for the isolated browser fixture."
+        }
+      ]
+    },
+    {
+      "path": "tests/browser/batch-retry.test.cjs",
+      "sha256": "26a73cc5cd3b9a615e7b2a606e799a23f04accbcf78c753be7488aa7b616f672"
+    },
+    {
+      "path": "tests/browser/batch-timing.test.cjs",
+      "sha256": "d10c0da1e38f98b3251b6725b1e02ce24ce96b7ad7adf3d3aba391fcdc1f0d47"
+    },
+    {
+      "path": "tests/browser/folder-publish.test.cjs",
+      "sha256": "d5672356a1e9eabd6df15076fe6aa9deac7039dc984b8a89a5375914e3ce85ff"
+    },
+    {
+      "path": "tests/browser/quick-address-width.test.cjs",
+      "sha256": "b6993fc89c20d49be4d131239fb910ea85e12a17ccbe8254e092840a517329af"
+    },
+    {
+      "path": "tests/browser/session-folder-picker.test.cjs",
+      "sha256": "3e1ed07fc326221b10e44d4ee5e725f0789b5d0ac8421bfb6393485de4168049"
+    },
+    {
+      "path": "tests/browser/sftp-keyboard.test.cjs",
+      "sha256": "9b84ba563928bf9339ad0e3668da99dbbdc92901495a30f732310705cf524fa4"
+    },
+    {
+      "path": "tests/browser/sidebar-compact.test.cjs",
+      "sha256": "bc1337e37d634308997404892081d85e94564cf827cc4e6dd0f5204665cadd93"
+    },
+    {
+      "path": "tests/browser/snippet-targets.test.cjs",
+      "sha256": "9ca3999d2aa468789d9778a58de2d99004b041c5c8a1e6d29c21b367b1461265"
+    },
+    {
+      "path": "tests/browser/ssh-password-prompt.test.cjs",
+      "sha256": "cf7f5cde9ad66a32aac9aef48a4848ea264bf39e215ae1284055df09c78e99ff"
+    },
+    {
       "path": "tests/dependency-security.test.cjs",
-      "sha256": "e24c9dd9e9c89271c3ea73d70a4c4a9c8852d2c41c11cebd1b1f298db5a75ffa"
+      "sha256": "2af1fb8339c68e0c7595c818bdee21a1d3ccf1b5a522598d857e996b19640001"
     },
     {
       "path": "tests/device-password-batch.test.cjs",
@@ -698,12 +753,20 @@
       "sha256": "d4df366b9c4e254e0d8af62444dd6efb58c936ff9e4e03fda5bcf32f39950376"
     },
     {
+      "path": "tests/folder-shared-overwrite.test.cjs",
+      "sha256": "17e4d29f0b799b91638f875a37856d253daf0887e5cc2a82e16e8b108886e196"
+    },
+    {
       "path": "tests/native-error-feedback.test.cjs",
       "sha256": "9d7437da2f096b8df97d3a7323da5032aded45edc26bc27f799385745b7b02a3"
     },
     {
+      "path": "tests/python-runtime.cjs",
+      "sha256": "ab4e6fe9e8f408f03ec72c2ff035580870ecdb13ef7c17019767ab6437a7ae6e"
+    },
+    {
       "path": "tests/release-config.test.cjs",
-      "sha256": "17f6cebf40dc65da168b05380b698c092dbd38cc3a38a9e67e94abf4ac6b59a3"
+      "sha256": "62323503b5d4fe026977507ad8f886b04d32f0f3b6cb86c900a5ba2896a69b6c"
     },
     {
       "path": "tests/session-data-feedback.test.cjs",
@@ -715,11 +778,11 @@
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
-      "sha256": "8bbb77b9bed3cbc90e411222d9195c2fbff94038ee125af6e9fe7be04c247fb0"
+      "sha256": "a2da13d125beaec98b1061394fbbcc5ab0ff4d7530f5c7ea08d5ccab53bbbc55"
     },
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",
-      "sha256": "61a45df13bd45a84c18377e47b8ce7503e9e97b25df368037c1b89d4cd024207"
+      "sha256": "f2835f4178cd463ee522b3c048ef7283d38aa8c96c3bf75cffc1efb5f47daa16"
     },
     {
       "path": "tests/telnet-service.test.cjs",

@@ -146,7 +146,7 @@ export function installBatchUI({api,toast,showError}){
     notice.textContent=!summary?'':!saved?'결과 자동 저장 꺼짐 · 설정 → 로그 저장에서 켤 수 있습니다.':
       openFailed?'TXT는 저장했지만 폴더를 열지 못했습니다.':
       saved.status==='saved'?'전체 결과를 TXT로 저장했습니다.':
-      saved.status==='failed'?'자동 저장에 실패했습니다. TXT 저장을 눌러 직접 저장하세요. 전체를 저장하려면 ‘검색·필터 결과만 저장’을 해제하세요.':
+      saved.status==='failed'?'자동 저장에 실패했습니다. 전체를 저장하려면 ‘검색·필터 결과만 저장’을 해제한 뒤 TXT 저장을 누르세요.':
       running?'종료 시 전체 결과를 TXT로 저장합니다.':'전체 결과를 TXT로 저장 중입니다.';
     // A finished job with failures offers the correction path explicitly. The
     // secrets are cleared when a job starts, so a re-run needs them re-entered on
@@ -332,7 +332,7 @@ export function installBatchUI({api,toast,showError}){
     if(!dialog.open||at!==previewRevision||summary?.id!==id){clearRetry();return;}
     $('batch-retry-title').textContent=`실패 장비만 재실행 · 전체 실패 ${data.rows.length}대`;
     retryBody.append(node('strong','','검색·필터·페이지와 관계없이 마지막 작업의 실패 장비만 표시합니다.'),
-      node('p','','미확인 명령은 이미 실행됐을 수 있습니다. 장비 상태를 확인하고 선택하세요. 건너뛰면 다음 명령부터 보냅니다.'));
+      node('p','','미확인 명령은 이미 실행됐을 수 있습니다. 장비 상태를 확인하고 선택하세요. 일반 명령을 건너뛰면 다음 명령부터 보냅니다.'));
     const byIndex=new Map(data.groups.map(g=>[g.index,g]));
     for(const g of data.groups)if(g.key){
       const label=node('label','',g.name+' 개인키 암호 '),key=node('input');
@@ -349,7 +349,8 @@ export function installBatchUI({api,toast,showError}){
         section.append(node('strong','batch-uncertain',r.enablePending?'권한 전환 미확인 · '+g.enableCommand:
           `${r.commandIndex}번째 명령 수신·완료 미확인 · ${g.commands[r.commandIndex-1]}`));
         choice.append(new Option('장비 확인 후 선택…',''),new Option('미확인 명령부터 다시 전송','resend'));
-        if(!r.enablePending)choice.append(new Option(r.commandIndex===g.commands.length?'건너뛰기 · 남은 명령 없음':'건너뛰고 다음 명령부터 전송','skip'));
+        if(r.enablePending)section.append(node('p','field-hint','별도 권한 전환은 건너뛸 수 없습니다. 다시 전송하거나 장비를 제외하세요.'));
+        else choice.append(new Option(r.commandIndex===g.commands.length?'건너뛰기 · 남은 명령 없음':'건너뛰고 다음 명령부터 전송','skip'));
       }else choice.append(new Option('전체 명령 전송','include'));
       choice.append(new Option('장비 제외','exclude'));
       const left=g.commands.slice(r.commandIndex);
@@ -371,6 +372,7 @@ export function installBatchUI({api,toast,showError}){
     try{
       const plan=await api.previewBatch({retryJobId,choices,keys});
       if(!retry.open||at!==previewRevision||summary?.id!==retryJobId)return;
+      $('batch-retry-title').textContent=`실패 장비만 재실행 · 승인 대상 ${plan.deviceCount}대`;
       retryToken=plan.token;needsPassword=plan.needsPassword;
       retryBody.replaceChildren(node('strong','',`새 계획 · 대상 ${plan.deviceCount}대 · 명령 ${plan.commandCount}회 · 동시 ${plan.concurrency}대`));
       for(const g of plan.groups){
