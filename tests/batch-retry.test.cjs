@@ -126,6 +126,23 @@ test('retry keeps only proven initial session steps, preserving source, order an
   assert.throws(()=>normalized(Array(200).fill(ordinary),{useEnable:true}),/200/);
 });
 
+test('only one matching transition in the initial block is supplied by the option',()=>{
+  for(const [list,options,expected] of [
+    [[paging,'enable',ordinary],{},[paging,ordinary]],
+    [['enable',ordinary],{pagingMode:'cisco'},[paging,ordinary]],
+    [[paging,'EN',ordinary],{pagingMode:'cisco'},[paging,ordinary]],
+    [[paging,'enable','enable',ordinary],{},[paging,'enable',ordinary]],
+    [[paging,'enable 5',ordinary],{},[paging,'enable 5',ordinary]],
+    [[paging,'enable 5','enable',ordinary],{},[paging,'enable 5','enable',ordinary]],
+    [[paging,'show clock','enable',ordinary],{},[paging,'show clock','enable',ordinary]],
+    [[paging,'super',ordinary],{enableCommand:'super'},[paging,ordinary]]
+  ]){
+    const {groups:[group]}=normalized(list,{useEnable:true,...options});
+    assert.deepEqual(group.commands,expected);
+    if(!list.includes('show clock'))assert.deepEqual(failedAt(group,group.commands.length)('resend').commands,expected);
+  }
+});
+
 test('uncertain preparation cannot be skipped, guessed, or replayed alone after a mode change',()=>{
   const group=normalized(['enable',paging,ordinary]).groups[0];
   const second=failedAt(group,2,1);
@@ -152,7 +169,7 @@ for(const protocol of ['ssh','telnet'])test(protocol+' reconnect restores setup 
   t.after(async()=>{await service.close();await peer.close();});
   const before='echo enable',after='show version';
   const plan=service.preview({groups:[{protocol,name:'lab',username:peer.username,targets:peer.host+':'+peer.port,
-    commands:['enable',paging,before,ordinary,after].join('\n'),useEnable:protocol==='telnet',
+    commands:[...(protocol==='telnet'?[paging,'enable']:['enable',paging]),before,ordinary,after].join('\n'),useEnable:protocol==='telnet',
     pagingMode:'cisco',quietMs:150,timeoutMs:2500,responseTimeoutMs:1200}]});
   async function run(plan){
     const {id}=service.start(plan.token,{password:peer.password});

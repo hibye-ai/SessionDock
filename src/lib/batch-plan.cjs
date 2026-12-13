@@ -121,17 +121,19 @@ function normalizePlan(input,resolveCredential,options={}){
     const enableCommand=legacyEnable?text(source.enableCommand??'','권한 전환 명령',256):source.useEnable?text(source.enableCommand||'enable','권한 전환 명령',256):'';
     // A separate transition supplies the first identical list step. Keep
     // further user repetitions, including their original plan ordinals.
-    const first=Number(inserted),transition=enableCommand.trim();
-    const covered=transition!==''&&commands.length>first+1&&
-      (transition===commands[first]||/^en(?:able)?$/i.test(transition)&&/^en(?:able)?$/i.test(commands[first]));
-    const setup=[];
+    const transition=enableCommand.trim(),setup=[];
+    let covered=-1;
     for(const [ordinal,command] of commands.entries()){
-      if(covered&&ordinal===first)continue;
+      if(covered<0&&transition&&commands.length>1&&!setup.some(step=>step.kind==='enable')&&
+          (transition===command||/^en(?:able)?$/i.test(transition)&&/^en(?:able)?$/i.test(command))){
+        covered=ordinal;
+        continue;
+      }
       const kind=setupKind(command);
       if(!kind)break;
       setup.push({kind,ordinal:ordinal+1,source:inserted&&ordinal===0?'auto':'list'});
     }
-    if(covered)commands.splice(first,1);
+    if(covered>=0)commands.splice(covered,1);
     const group={index,name,profile,setup,passphrase:deferred?'':passphrase,credentialId,commands,pagingMode,prompt:text(source.prompt??'','완료 문구',200),
       enableCommand,
       timeoutMs:integer(source.timeoutMs??30000,1000,300000,'명령 대기 시간'),quietMs:integer(source.quietMs??1000,100,10000,'응답 안정화 시간'),
