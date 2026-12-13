@@ -309,6 +309,7 @@ export function installBatchUI({api,toast,showError}){
     <button id="batch-retry-run" class="primary-button small" hidden>승인 후 실행</button></div></div>`;
   document.body.append(retry);
   const retryBody=$('batch-retry-body'),review=$('batch-retry-preview'),approve=$('batch-retry-run');
+  retryBody.addEventListener('change',()=>{$('batch-retry-error').textContent='';});
   let retryJobId,retryToken;
   const endpoint=t=>(t.host.includes(':')?'['+t.host+']':t.host)+':'+t.port;
   function clearRetry(){
@@ -348,6 +349,12 @@ export function installBatchUI({api,toast,showError}){
       const step=r.commandIndex+Number(!!g.enableCommand);
       if(r.blocked){
         section.append(node('strong','batch-uncertain','연결 설정이 도중에 변경되어 제외합니다. 설정을 검토한 뒤 새 작업을 만들어 주세요.'));
+      }else if(r.restartRequired){
+        const original=[g.enableCommand,...g.originalCommands].filter(Boolean);
+        section.append(node('strong','batch-uncertain','중간에 연결 설정이 있어 부분 재실행할 수 없습니다. 전체 재실행 시 이미 완료한 명령도 다시 보냅니다.'),
+          node('p','','수신·완료 미확인 · '+g.commands[r.commandIndex-1]),
+          node('pre','','이 장비의 전체 명령\n'+original.join('\n')));
+        choice.append(new Option('장비 확인 후 선택…',''),new Option('이 장비의 전체 재실행 검토','restart'));
       }else if(pending){
         section.append(node('strong','batch-uncertain',r.enablePending?'권한 전환 미확인 · '+g.enableCommand:
           `${step}번째 명령 수신·완료 미확인 · ${g.commands[r.commandIndex-1]}`));
@@ -355,11 +362,13 @@ export function installBatchUI({api,toast,showError}){
         if(r.enablePending)section.append(node('p','field-hint','별도 권한 전환은 건너뛸 수 없습니다. 다시 전송하거나 장비를 제외하세요.'));
         else if(r.changePending)section.append(node('p','field-hint','설정 변경은 건너뛸 수 없습니다. 다시 전송하거나 장비를 제외하세요.'));
         else if(r.setupPending)section.append(node('p','field-hint','연결 준비는 건너뛸 수 없습니다. 다시 전송하거나 장비를 제외하세요.'));
+        else if(r.beforeSetup)section.append(node('p','field-hint','다음 연결 설정이 앞당겨지므로 건너뛸 수 없습니다.'));
         else choice.append(new Option(r.commandIndex===g.commands.length?'건너뛰기 · 남은 명령 없음':'건너뛰고 다음 명령부터 전송','skip'));
       }else choice.append(new Option('전체 명령 전송','include'));
       choice.append(new Option('장비 제외','exclude'));
       const left=g.commands.slice(r.commandIndex);
-      section.append(node('pre','',(pending?'후속 명령':'미전송 명령')+' · '+(left.join('\n')||'없음')),choice);
+      if(!r.restartRequired)section.append(node('pre','',(pending?'후속 명령':'미전송 명령')+' · '+(left.join('\n')||'없음')));
+      section.append(choice);
       retryBody.append(section);
     }
     retry.showModal();retryBody.scrollTop=0;
@@ -384,9 +393,10 @@ export function installBatchUI({api,toast,showError}){
         const section=node('section','batch-plan-group');
         section.append(node('strong','',g.name+' · '+g.protocol.toUpperCase()+' · '+(g.username||'로그인 없음')),
           node('p','',g.targets.map(t=>{
-            const label={include:'전체 전송',resend:'미확인 명령부터 재전송',skip:'미확인 건너뜀'}[t.action];
+            const label={include:'전체 전송',restart:'원본 전체 재실행',resend:'미확인 명령부터 재전송',skip:'미확인 건너뜀'}[t.action];
             return endpoint(t)+(label?' · '+label:'');
           }).join('\n')));
+        if(g.targets.some(t=>t.action==='restart'))section.append(node('p','batch-uncertain','완료한 명령도 다시 보냅니다. 중복 실행 위험을 확인하세요.'));
         const setup=g.setup||[],preparation=setup.map((s,i)=>g.commands[i]+(s.source==='auto'?' (자동)':' (목록)'));
         if(g.enableCommand)preparation.unshift(g.enableCommand+' (관리자 전환)');
         if(preparation.length)section.append(node('strong','',`새 연결 준비 · 장비당 ${preparation.length}회`),

@@ -198,3 +198,57 @@ for(const protocol of ['ssh','telnet'])test(protocol+' reconnect restores setup 
     ['enable',paging,before,ordinary],['enable',paging],['enable',paging,ordinary,after]
   ]);
 });
+
+test('reaching an inline session change requires explicit review of the whole original list',()=>{
+  for(const step of ['enable','EN','en 0','Enable 15',paging,'Ter Len 0',huawei]){
+    const group=normalized(['show clock',step,ordinary]).groups[0];
+    assert.throws(()=>failedAt(group,1)('skip'));
+    assert.deepEqual(failedAt(group,1)('resend').commands,group.commands);
+    for(const index of [2,3]){
+      const retry=failedAt(group,index);
+      for(const action of ['resend','skip','include','exclude'])assert.throws(()=>retry(action));
+      assert.deepEqual(retry('restart').commands,group.commands);
+    }
+  }
+  for(const text of ['echo enable','enable 16','show terminal length 0','echo screen-length 0 temporary']){
+    const group=normalized(['show clock',text,ordinary]).groups[0];
+    assert.deepEqual(failedAt(group,3)('resend').commands,[ordinary]);
+    assert.throws(()=>failedAt(group,3)('restart'));
+  }
+  const conflict=normalized(['enable','show clock','disable','en 5',ordinary]).groups[0];
+  assert.throws(()=>failedAt(conflict,5)('restart'));
+});
+
+test('repeated retry restores original order only on fresh approval for the chosen failed endpoint',async t=>{
+  const service=new BatchService();
+  t.after(()=>service.close());
+  const commands=['show clock','show version','enable',ordinary],sent=[];
+  service.runRow=async(job,row,g)=>{
+    sent.push([row.port,...g.commands]);
+    row.commandIndex=job.rows.length===3?2:g.commands.length;
+    service.setStatus(job,row,row.port===3002||sent.length===6?'success':'error');
+  };
+  async function start(plan){
+    service.start(plan.token,{password:''});
+    await service.job.finished;
+  }
+  await start(service.preview({groups:[{name:'lab',username:'qa',commands:commands.join('\n'),
+    targets:'127.0.0.1:3000\n127.0.0.1:3001\n127.0.0.1:3002'}]}));
+  const preview=(...actions)=>service.preview({retryJobId:service.job.id,choices:choices(...actions)});
+  await start(preview('resend','resend'));
+  assert.deepEqual(sent.slice(3),[3000,3001].map(port=>[port,...commands.slice(1)]));
+  const retryJobId=service.job.id,options=service.preview({retryJobId});
+  assert.deepEqual(options.groups[0].originalCommands,commands);
+  options.groups[0].originalCommands.shift();
+  for(const action of ['resend','skip','include','exclude'])assert.throws(()=>preview(action,'exclude'));
+  assert.throws(()=>service.preview({retryJobId,choices:[{id:'0',action:'restart',commands:['enable']},{id:'1',action:'exclude'}]}));
+  const cancelled=preview('restart','exclude');
+  service.clearPreview();
+  assert.throws(()=>service.start(cancelled.token,{password:''}));
+  assert.equal(sent.length,5);
+  const full=preview('restart','exclude');
+  assert.deepEqual(full.groups[0].commands,commands);
+  full.groups[0].commands.shift();
+  await start(full);
+  assert.deepEqual(sent.slice(5),[[3000,...commands]]);
+});

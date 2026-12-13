@@ -1,5 +1,5 @@
 'use strict';
-const {setupConflict}=require('./batch-plan.cjs');
+const {setupConflict,setupKind}=require('./batch-plan.cjs');
 
 // Keep normalized endpoints and commands in the main process. Never retain
 // inline key secrets or accept a replacement host/command from the renderer.
@@ -10,7 +10,11 @@ function failedSnapshot(job){
     const {id,groupIndex,host,port,commandIndex,message}=row;
     if(!groups.has(groupIndex)){
       const original=job.groups[groupIndex];
-      groups.set(groupIndex,{...original,passphrase:'',conflict:setupConflict(original)});
+      // Keep the normalized list across retries, even when a prior choice
+      // removed ordinary commands before the first inline session change.
+      const originalCommands=original.originalCommands??original.commands;
+      const inline=original.commands.findIndex((cmd,i)=>i>=original.setup.length&&setupKind(cmd));
+      groups.set(groupIndex,{...original,passphrase:'',originalCommands,inline,conflict:setupConflict(original)});
     }
     const group=groups.get(groupIndex);
     // Progress includes the separate transition. Choices address the list.
@@ -18,6 +22,8 @@ function failedSnapshot(job){
     rows.push({id,groupIndex,host,port,commandIndex:position,message,
       completedSetup:row.completedSetup||0,enablePending:!!row.enablePending,
       blocked:group.conflict>=0&&position>group.conflict+1,
+      restartRequired:group.inline>=0&&position>group.inline,
+      beforeSetup:position>0&&position===group.inline,
       changePending:position>0&&position===group.conflict+1,
       setupPending:position>0&&position<=group.setup.length});
   }
@@ -29,6 +35,7 @@ function retryOptions(job){
   return {
     jobId:job.id,
     groups:[...groups.values()].map(g=>({index:g.index,name:g.name,protocol:g.profile.protocol,
+      originalCommands:[...g.originalCommands],
       commands:[...g.commands],setup:g.setup.map(step=>({...step})),enableCommand:g.enableCommand,key:g.profile.authType==='key'&&!g.credentialId})),
     rows:rows.map(row=>({...row}))
   };
@@ -47,16 +54,19 @@ function retryPlan(job,{choices,keys=[]}){
     const action=choice.action;
     if(action==='exclude')continue;
     const uncertain=commandIndex>0||enablePending;
-    if(uncertain?!['resend','skip'].includes(action):action!=='include')invalid();
+    if(row.blocked)invalid();
+    if(row.restartRequired){
+      if(action!=='restart')invalid();
+    }else if(uncertain?!['resend','skip'].includes(action):action!=='include')invalid();
     const group=groups.get(groupIndex);
-    const start=commandIndex-(commandIndex&&action==='resend'?1:0);
-    if(row.blocked||(enablePending||row.setupPending||row.changePending)&&action==='skip')invalid();
+    const start=row.restartRequired?0:commandIndex-Number(action==='resend');
+    if((enablePending||row.setupPending||row.changePending||row.beforeSetup)&&action==='skip')invalid();
     if(start===group.commands.length||group.setup.length===group.commands.length)continue;
     // Every prior setup step must have returned successfully on this attempt.
     // Keep the original prefix exactly once, including any unexecuted suffix.
     // Never re-normalize a sliced list or infer setup from its new first line.
     if(row.completedSetup<Math.min(start,group.setup.length))invalid();
-    const variant=JSON.stringify([groupIndex,start]);
+    const variant=JSON.stringify([groupIndex,start,row.restartRequired]);
     if(!variants.has(variant)){
       const index=plan.groups.length;
       let passphrase='';
@@ -66,7 +76,7 @@ function retryPlan(job,{choices,keys=[]}){
         if(typeof passphrase!=='string'||passphrase.length>16384||/[\x00-\x1f\x7f]/.test(passphrase))invalid();
       }
       const prefix=group.commands.slice(0,Math.min(start,group.setup.length));
-      const commands=prefix.concat(group.commands.slice(start));
+      const commands=row.restartRequired?[...group.originalCommands]:prefix.concat(group.commands.slice(start));
       plan.groups.push({...group,index,passphrase,commands});
       variants.set(variant,index);
     }

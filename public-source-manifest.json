@@ -274,7 +274,7 @@
     },
     {
       "path": "src/lib/batch-retry.cjs",
-      "sha256": "d33008f7748c6142090e939617a9428c584d7a37b1950971e03a5fa6b5230e86"
+      "sha256": "8d3c7c4fab14d557036cd3f68c1fcd252e9f9cc4fa135ad273364ae440e1aa13"
     },
     {
       "path": "src/lib/batch-search.cjs",
@@ -521,7 +521,7 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "d966ed8a1efd769dfd7b46bbe5f3dc9ffd74cd75f76a9062143acc122d19c195"
+      "sha256": "73f9da56b56f539cdf26d23283dc94dc8ef248e4416957d57f926ece45535a61"
     },
     {
       "path": "src/renderer/batch.css",
@@ -672,7 +672,7 @@
     },
     {
       "path": "tests/batch-retry.test.cjs",
-      "sha256": "cf5203a88908c854b438c8ff87f8e70ea3c256c50e551fc1ebcf6f51153a4208"
+      "sha256": "17543ef095f6f7fc9762c9005e76c0071a12272de85625a291ec592abb8864f7"
     },
     {
       "path": "tests/batch-timing.test.cjs",
@@ -695,7 +695,7 @@
     },
     {
       "path": "tests/browser/batch-retry.test.cjs",
-      "sha256": "334f79e4069769bf10aa35527ff873b7f02a14fe822972abb250ab47a17e5ba7"
+      "sha256": "1bca8d25f52984f244c1d1f4cdebff95f0a21d105db10200d5c9c72745e7bc01"
     },
     {
       "path": "tests/browser/batch-timing.test.cjs",

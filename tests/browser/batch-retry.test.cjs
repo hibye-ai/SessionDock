@@ -87,14 +87,16 @@ test('retry requires an explicit decision, new approval and fresh password',asyn
   assert.match(await page.innerText('#batch-auto'),/자동 저장 꺼짐/);
 });
 
-test('small retry dialog previews the actual approved setup and work before reconnecting',async t=>{
+for(const action of ['resend','restart'])test('small retry dialog requires approval before '+action,async t=>{
+  const restart=action==='restart';
   const {BatchService}=require('../../src/lib/batch-service.cjs');
   const {batchFixture}=require('../../scripts/batch-fixture.cjs');
   const peer=await batchFixture({replyToCommand:(line,id)=>id===1&&line==='show interfaces'?null:undefined});
-  const service=new BatchService({autoTrustHostKey:true});
+  const service=new BatchService({autoTrustHostKey:true,ask:()=>({password:peer.privilegePassword})});
   t.after(async()=>{await service.close();await peer.close();});
   const plan=service.preview({groups:[{name:'test',username:peer.username,targets:peer.host+':'+peer.port,
-    commands:'show clock\nshow interfaces',pagingMode:'cisco',quietMs:150,timeoutMs:2000,responseTimeoutMs:1200}]});
+    commands:restart?'show clock\nscreen-length 0 temporary\nshow interfaces':'show clock\nshow interfaces',
+    useEnable:restart,pagingMode:'cisco',quietMs:150,timeoutMs:2000,responseTimeoutMs:1200}]});
   service.start(plan.token,{password:peer.password});
   await service.job.finished;
   const browser=await chromium.launch();
@@ -118,12 +120,30 @@ test('small retry dialog previews the actual approved setup and work before reco
   },service.summary());
   const click=id=>page.click('#batch-'+id);
   await click('failed');
-  await page.selectOption('#batch-retry-body select','resend');
+  const select='#batch-retry-body select';
+  if(restart){
+    assert.deepEqual(await page.locator(select+' option').evaluateAll(all=>all.map(x=>x.value)),['','restart','exclude']);
+    assert.match(await page.innerText('#batch-retry-body'),/완료한 명령도[\s\S]*enable\nterminal length 0\nshow clock\nscreen-length 0 temporary\nshow interfaces/);
+    await page.selectOption(select,'exclude');
+    await click('retry-preview');
+    await page.waitForSelector('#batch-retry-error:not(:empty)');
+    await page.selectOption(select,action);
+    assert.equal(await page.innerText('#batch-retry-error'),'');
+    await click('retry-preview');
+    await page.waitForSelector('#batch-retry-confirm');
+    await click('retry-cancel');
+    await click('failed');
+    assert.equal(await page.inputValue(select),'');
+  }
+  await page.selectOption(select,action);
   await click('retry-preview');
   await page.waitForSelector('#batch-retry-confirm');
   const body=await page.innerText('#batch-retry-body');
-  assert.match(body,/명령 2회 · 동시 접속 한도 5대[\s\S]*미확인 명령부터 재전송[\s\S]*새 연결 준비[\s\S]*terminal length 0[\s\S]*실행할 명령[\s\S]*show interfaces/);
-  assert.doesNotMatch(body,/show clock/);
+  if(restart)assert.match(body,/전체 재실행[\s\S]*중복 실행 위험[\s\S]*1\. enable[\s\S]*2\. terminal length 0[\s\S]*show clock\nscreen-length 0 temporary\nshow interfaces/);
+  else{
+    assert.match(body,/명령 2회 · 동시 접속 한도 5대[\s\S]*미확인 명령부터 재전송[\s\S]*새 연결 준비[\s\S]*terminal length 0[\s\S]*실행할 명령[\s\S]*show interfaces/);
+    assert.doesNotMatch(body,/show clock/);
+  }
   assert(await page.locator('#batch-retry-body').evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.equal(await page.isDisabled('#batch-retry-run'),true);
   assert.equal(peer.metrics.connections.length,1);
@@ -134,5 +154,7 @@ test('small retry dialog previews the actual approved setup and work before reco
   await page.waitForFunction(()=>!!window.started);
   await service.job.finished;
   assert.equal(service.summary().counts.success,1);
-  assert.deepEqual(peer.metrics.connections,[['terminal length 0','show clock','show interfaces'],['terminal length 0','show interfaces']]);
+  const original=['enable',...plan.groups[0].commands];
+  assert.deepEqual(peer.metrics.connections,restart?[original,original]:
+    [['terminal length 0','show clock','show interfaces'],['terminal length 0','show interfaces']]);
 });
