@@ -33,7 +33,7 @@ const BATCH_TEMPLATE_SCHEMA = 1;
 // absent") is a single state; `#checkTemplateRevision` accepts it only while the
 // file is still absent.
 const EMPTY_TEMPLATE_REVISION = '__empty__';
-const DEFAULT_SETTINGS = Object.freeze({ fontSize: 14, scrollback: 10000, theme: 'dark', terminalColorScheme: 'wind', semanticColoring: true, terminalLineNumbers:false, terminalTimestamps:false, ...APPEARANCE_DEFAULTS, ...DEFAULT_LOG_SETTINGS, logFormatPreferenceRevision: LOG_FORMAT_PREFERENCE_REVISION, logRotateDaily: false, updateDirectory: '', updateFromLocalFolder: false, updateCheckOnStartup: true, updateSnoozeUntil: 0, keymap: [], shortcuts: {}, sharedCredentialBindings: {}, ...INTERACTION_DEFAULTS, quickUsername: '', layout: layoutSettings() });
+const DEFAULT_SETTINGS = Object.freeze({ fontSize: 14, scrollback: 10000, theme: 'dark', terminalColorScheme: 'wind', semanticColoring: true, terminalLineNumbers:false, terminalTimestamps:false, ...APPEARANCE_DEFAULTS, ...DEFAULT_LOG_SETTINGS, batchAutoSave:false, logFormatPreferenceRevision: LOG_FORMAT_PREFERENCE_REVISION, logRotateDaily: false, updateDirectory: '', updateFromLocalFolder: false, updateCheckOnStartup: true, updateSnoozeUntil: 0, keymap: [], shortcuts: {}, sharedCredentialBindings: {}, ...INTERACTION_DEFAULTS, quickUsername: '', layout: layoutSettings() });
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const value = (object, key, fallback) => own(object, key) && object[key] !== undefined ? object[key] : fallback;
 
@@ -288,6 +288,7 @@ function settings(input, previous = DEFAULT_SETTINGS, { fromDisk = false } = {})
     terminalLineNumbers: boolean(value(input,'terminalLineNumbers',previous.terminalLineNumbers),'terminalLineNumbers'),
     terminalTimestamps: boolean(value(input,'terminalTimestamps',previous.terminalTimestamps),'terminalTimestamps'),
     logEnabled: boolean(value(input,'logEnabled',previous.logEnabled),'logEnabled'),
+    batchAutoSave: boolean(value(input,'batchAutoSave',previous.batchAutoSave),'batchAutoSave'),
     logDirectory: string(value(input,'logDirectory',previous.logDirectory),'logDirectory',4096),
     updateDirectory: string(value(input,'updateDirectory',previous.updateDirectory),'updateDirectory',4096),
     updateFromLocalFolder: boolean(value(input,'updateFromLocalFolder',previous.updateFromLocalFolder),'updateFromLocalFolder'),

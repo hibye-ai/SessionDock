@@ -229,7 +229,8 @@ function privilegedPrompt(row,group,line){
   return privilegedLine(row,text);
 }
 class BatchService{
-  constructor({knownHosts,ask,emit,resolveCredential,connectionFactory,onDisconnect,autoTrustHostKey=false,autoTrustChangedHostKey=false,draftTtlMs=DRAFT_TTL_MS}={}){
+  constructor({autoSaveDirectory,saveResult,knownHosts,ask,emit,resolveCredential,connectionFactory,onDisconnect,autoTrustHostKey=false,autoTrustChangedHostKey=false,draftTtlMs=DRAFT_TTL_MS}={}){
+    this.autoSaveDirectory=autoSaveDirectory;this.saveResult=saveResult;this.saves=new Set();
     this.emit=emit||(()=>{});this.resolveCredential=resolveCredential;this.draft=null;this.job=null;this.closed=false;
     this.draftTtlMs=Number.isFinite(draftTtlMs)&&draftTtlMs>0?draftTtlMs:DRAFT_TTL_MS;this.draftTimer=null;
     this.ask=ask;this.connections=new Map();this.profiles=new Map();this.notificationTimer=null;this.lastNotification=-Infinity;this.searchCache=null;this.liveResultCache=null;
@@ -395,6 +396,8 @@ class BatchService{
     this.releaseDraft();
     const groups=draft.plan.groups;
     const job={id:randomUUID(),active:true,cancelled:false,budgetExhausted:false,startedAt:new Date().toISOString(),finishedAt:null,concurrency:draft.plan.concurrency,rows:[],counts:{queued:draft.plan.devices.length},bytes:0,workers:[],groups,groupNames:[...new Set(groups.map(g=>g.name))],credentialBindings:draft.credentialBindings,password:options.password};
+    const directory=this.autoSaveDirectory?.();
+    if(directory)job.autoSave={directory,status:'pending'};
     job.rows=draft.plan.devices.map((d,i)=>({id:String(i),host:d.host,port:d.port,group:job.groups[d.groupIndex].name,groupIndex:d.groupIndex,protocol:job.groups[d.groupIndex].profile.protocol,username:job.groups[d.groupIndex].profile.username,status:'queued',message:'',commandIndex:0,commandCount:job.groups[d.groupIndex].commands.length,outputs:[],output:'',startedAt:null,finishedAt:null}));
     this.job=job;this.searchCache=null;this.liveResultCache=null;this.jobTrust=new Map();this.notify(true);let cursor=0;
     const worker=async()=>{while(!job.cancelled&&cursor<job.rows.length){
@@ -407,7 +410,31 @@ class BatchService{
       await this.runRow(job,row,job.groups[row.groupIndex]);
     }};
     job.workers=Array.from({length:Math.min(job.concurrency,job.rows.length)},()=>worker());
-    Promise.allSettled(job.workers).then(()=>{for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}job.active=false;job.finishedAt=new Date().toISOString();job.failed=failedSnapshot(job);job.groups=[];job.password=undefined;this.notify(true);}).catch(()=>{});return this.summary();
+    job.finished=Promise.allSettled(job.workers).then(()=>{
+      for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}
+      job.active=false;job.finishedAt=new Date().toISOString();job.failed=failedSnapshot(job);
+      job.groups=[];job.password=undefined;
+      if(job.autoSave){
+        const saving=this.saveCompleted(job);
+        this.saves.add(saving);
+        saving.finally(()=>this.saves.delete(saving));
+      }
+      this.notify(true);
+    });
+    return this.summary();
+  }
+  async saveCompleted(job){
+    const {directory}=job.autoSave;
+    try{
+      // Capture all redacted rows before yielding. A subsequent start replaces
+      // this.job and must never change the export or receive its completion.
+      const rows=this.exportRows({jobId:job.id});
+      const path=await this.saveResult({directory,id:job.id,startedAt:job.startedAt},rows);
+      job.autoSave={status:'saved',directory,path};
+    }catch{
+      job.autoSave={status:'failed',directory};
+    }
+    if(this.job===job)this.notify(true);
   }
   // A queued row that is retired because the job budget is gone. It is recorded
   // as an explicit, non-retryable failure so the operator sees why it never ran.
@@ -424,7 +451,7 @@ class BatchService{
     try{this.emit({type:'batch',summary:this.summary()});}catch{}
   }
   setStatus(job,row,status){if(row.status===status)return;if(DONE.has(status))this.invalidateLiveResult(row);const previous=job.counts[row.status];if(previous>1)job.counts[row.status]=previous-1;else delete job.counts[row.status];job.counts[status]=(job.counts[status]||0)+1;row.status=status;}
-  summary(){const j=this.job;if(!j)return null;return {id:j.id,active:j.active,cancelled:j.cancelled,startedAt:j.startedAt,finishedAt:j.finishedAt,total:j.rows.length,counts:{...j.counts},concurrency:j.concurrency,totalBytes:j.bytes,budgetExhausted:!!j.budgetExhausted,groups:[...(j.groupNames||[])]};}
+  summary(){const j=this.job;if(!j)return null;return {...(j.autoSave?{autoSave:{...j.autoSave}}:{}),id:j.id,active:j.active,cancelled:j.cancelled,startedAt:j.startedAt,finishedAt:j.finishedAt,total:j.rows.length,counts:{...j.counts},concurrency:j.concurrency,totalBytes:j.bytes,budgetExhausted:!!j.budgetExhausted,groups:[...(j.groupNames||[])]};}
   // A row's failure message is decided once, from the *first* terminal code.
   // A later close (NOT_CONNECTED / CONNECTION_CLOSED) must never replace the
   // real cause: that is what made a TCP reset during authentication look like
@@ -1274,6 +1301,6 @@ class BatchService{
     return {...this.rowMetadata(row),output:output.slice(offset,end),offset,requestedOffset,totalChars:output.length,commands:row.outputs.map(o=>({index:o.index,command:o.command,outputOffset:o.outputOffset,timing:o.timing,startedAt:o.startedAt,finishedAt:o.finishedAt}))};
   }
   exportRows(input){input=input||{};const j=this.assertJob(input.jobId);if(j.active)throw new Error('작업이 종료된 뒤 결과를 저장해 주세요.');return this.filtered(input).map(row=>({...this.rowMetadata(row),output:row.output,outputBytes:row.outputBytes??Buffer.byteLength(row.output||''),outputs:row.outputs.map(o=>({...o,timing:o.timing?{...o.timing,prompt:this.redact(row,o.timing.prompt||'')}:o.timing}))}));}
-  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();if(this.job?.active)await Promise.allSettled(this.job.workers);this.jobTrust.clear();await this.transport.close();}
+  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();await this.job?.finished;await Promise.allSettled(this.saves);this.jobTrust.clear();await this.transport.close();}
 }
 module.exports={BatchService,clean,scrub,scrubStream,secretForms,obscureTail,obscureFragments,privilegedLine,STATUS,DONE,LIMIT_ROW,LIMIT_TOTAL};

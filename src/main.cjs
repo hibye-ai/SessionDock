@@ -13,6 +13,7 @@ const { TerminalOutput } = require('./lib/terminal-output.cjs');
 const { AutomationService } = require('./lib/automation-service.cjs');
 const { AutomationScreenReader } = require('./lib/automation-screen.cjs');
 const { BatchService } = require('./lib/batch-service.cjs');
+const { batchDirectory,saveBatch } = require('./lib/batch-autosave.cjs');
 const { writeResultAsync } = require('./lib/batch-export-async.cjs');
 const { parseConnectionAddress } = require('./lib/connection-address.cjs');
 const { telnetFallbackPorts } = require('./lib/hybrid-connect.cjs');
@@ -778,6 +779,8 @@ app.whenReady().then(() => {
   screenReader=new AutomationScreenReader({synchronize:(id,options)=>terminalOutput?.synchronize(id,options),isConnected:id=>!!window&&!window.isDestroyed()&&ssh.getConnectionInfo(id).status==='connected',send:sendDirect});
   automation=new AutomationService({readScreen:(...args)=>screenReader.read(...args),getConnectionInfo:id=>ssh.getConnectionInfo(id),input:(id,text,options)=>options?.disconnect?ssh.disconnect(id):ssh.input(id,text),emit:sendDirect,logDirectory:path.join(root,'logs'),pythonExecutable:app.isPackaged?path.join(process.resourcesPath,'python-runtime','python.exe'):path.join(__dirname,'../assets/python-runtime/python.exe'),bridgePath:app.isPackaged?path.join(process.resourcesPath,'automation','python_bridge.py'):path.join(__dirname,'../assets/automation/python_bridge.py')});
   batch=new BatchService({
+    autoSaveDirectory:()=>batchDirectory(store.getSettings(),path.join(root,'logs')),
+    saveResult:(job,rows)=>saveBatch(job,rows,protectedOutputFiles()),
     // New keys are accepted unattended for the duration of one job only; the
     // batch writes them to its own ephemeral map, never to the interactive
     // known-hosts store. A *changed* key is a spoofing signal and always needs

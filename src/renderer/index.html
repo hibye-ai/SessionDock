@@ -197,6 +197,7 @@
         </section>
         <section data-settings-panel="logging" class="hidden">
           <h3>로그 저장</h3>
+          <label class="check-label"><input name="batchAutoSave" type="checkbox"> 일괄 실행 결과 자동 저장</label><p class="field-hint">다음 작업부터 중단·실패를 포함한 전체 결과를 저장 폴더의 BatchResults에 TXT로 남깁니다. 장비 출력에 민감한 정보가 포함될 수 있습니다.</p>
           <label class="check-label"><input name="logEnabled" type="checkbox"> 모든 연결의 로그 자동 저장</label><p class="field-hint">현재 연결과 새 연결을 기록합니다. 탭 우클릭으로 개별 중지할 수 있습니다.</p>
           <label>저장 폴더<div class="input-with-button"><input name="logDirectory" id="log-directory" placeholder="기본 로그 폴더 사용"><button type="button" id="browse-log-directory" class="secondary-button">찾아보기</button></div></label>
           <label>파일명 양식<div class="form-row"><select id="log-template-preset" aria-label="로그 파일명 양식 예시"><option value="">직접 설정</option><option value="{year}{month}{day}_{hour}{minute}{second}_{host}.log">기본 · 연월일_시각_호스트.log</option><option value="session-{session}-{date}-{time}-{id}.log">세션 · 날짜 · 고유 번호</option><option value="{host}_{date}_{time}.log">호스트 · 날짜 · 시간</option><option value="{date}/{session}_{time}.log">날짜 폴더 / 세션 · 시간</option></select><input name="logFilenameTemplate" required maxlength="512" aria-label="로그 파일명 양식"></div></label>
