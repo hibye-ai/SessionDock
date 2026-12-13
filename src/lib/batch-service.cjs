@@ -3,6 +3,7 @@ const {randomUUID,createHmac}=require('node:crypto');
 const {StringDecoder}=require('node:string_decoder');
 const {performance}=require('node:perf_hooks');
 const {ConnectionService}=require('./connection-service.cjs');
+const {failedSnapshot,retryOptions,retryPlan}=require('./batch-retry.cjs');
 const {normalizePlan,publicPlan}=require('./batch-plan.cjs');
 const {findOffset,foldText}=require('./batch-search.cjs');
 const {TerminalTail,PromptMatcher,candidate,hasResponse,denied,commandError,needsEnter,pager,credentialPrompt,credentialKind,lastNonEmptyLine,sameView}=require('./batch-terminal.cjs');
@@ -308,6 +309,15 @@ class BatchService{
     if(this.closed)throw new Error('일괄 작업 서비스가 종료되었습니다.');
     if(this.job?.active)throw new Error('실행 중인 작업이 있습니다.');
     this.releaseDraft();
+    if(input?.retryJobId!==undefined){
+      const job=this.assertJob(input.retryJobId);
+      if(!job.failed?.rows.length||Object.keys(input).some(k=>!['retryJobId','choices','keys'].includes(k)))
+        throw new Error('재실행할 실패 장비를 확인해 주세요.');
+      if(input.choices===undefined)return retryOptions(job);
+      const draft=retryPlan(job,input);
+      this.verifyCredentials(draft);
+      return this.approve(draft);
+    }
     const credentialBindings=new Map();
     const plan=normalizePlan(input,this.resolveCredential,{deferSecrets:true,recordCredential:binding=>{
       const key=binding.credentialId,existing=credentialBindings.get(key);
@@ -324,8 +334,11 @@ class BatchService{
         profile:{...binding.profile}
       });
     }});
+    return this.approve({plan,credentialBindings});
+  }
+  approve({plan,credentialBindings,sourceJob}){
     const token=randomUUID();
-    this.draft={token,plan,expires:Date.now()+this.draftTtlMs,credentialBindings};
+    this.draft={token,plan,expires:Date.now()+this.draftTtlMs,credentialBindings,sourceJob};
     this.armDraftTimer();
     const dto={token,...publicPlan(plan)};
     // The public approval states which credential (and which group metadata) was
@@ -372,11 +385,12 @@ class BatchService{
   start(token,options={}){
     if(this.closed||this.job?.active)throw new Error('실행 중인 작업을 먼저 종료해 주세요.');
     const draft=this.draft;
-    if(!draft||draft.token!==token||draft.expires<Date.now()){this.releaseDraft();throw new Error('실행 계획을 다시 확인해 주세요.');}
+    if(!draft||draft.token!==token||draft.expires<=Date.now()||draft.sourceJob&&draft.sourceJob!==this.job?.id){this.releaseDraft();throw new Error('실행 계획을 다시 확인해 주세요.');}
     if(options==null||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='password')||(options.password!==undefined&&(typeof options.password!=='string'||options.password.length>16384||/[\x00-\x1f\x7f]/.test(options.password))))throw new Error('인증 정보가 올바르지 않습니다.');
     // Every referenced credential is validated before any worker exists, so a
     // conflict in one group cannot leave another group's devices half-run. The
     // secret handed to the workers is the re-resolved, provably approved value.
+    if(draft.sourceJob&&options.password===undefined&&publicPlan(draft.plan).needsPassword)throw new Error('이번 실행 비밀번호를 입력해 주세요.');
     this.verifyCredentials(draft);
     this.releaseDraft();
     const groups=draft.plan.groups;
@@ -393,7 +407,7 @@ class BatchService{
       await this.runRow(job,row,job.groups[row.groupIndex]);
     }};
     job.workers=Array.from({length:Math.min(job.concurrency,job.rows.length)},()=>worker());
-    Promise.allSettled(job.workers).then(()=>{for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}job.active=false;job.finishedAt=new Date().toISOString();job.groups=[];job.password=undefined;this.notify(true);}).catch(()=>{});return this.summary();
+    Promise.allSettled(job.workers).then(()=>{for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}job.active=false;job.finishedAt=new Date().toISOString();job.failed=failedSnapshot(job);job.groups=[];job.password=undefined;this.notify(true);}).catch(()=>{});return this.summary();
   }
   // A queued row that is retired because the job budget is gone. It is recorded
   // as an explicit, non-retryable failure so the operator sees why it never ran.
@@ -1118,8 +1132,9 @@ class BatchService{
       if(group.enableCommand){
         row.phase='권한 전환';this.notify();
         const mark=row.sequence,offset=row.received.length;
-        this.sendLine(row,group,group.enableCommand);
+        row.enablePending=true;this.sendLine(row,group,group.enableCommand);
         await this.privilegeState(job,row,group,mark,offset,group.loginTimeoutMs,'권한 전환 후 명령 입력 준비 시간이 초과되었습니다.');
+        row.enablePending=false;
       }
       this.setStatus(job,row,'running');this.notify();
       for(let index=0;index<group.commands.length;index++){

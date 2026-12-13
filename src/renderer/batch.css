@@ -93,3 +93,10 @@ body.light .batch-options,body.light .batch-modal :is(input,select,textarea){bor
    filter to zero width when the window is wider than the compact breakpoint. */
 .batch-result-pages:has(#batch-export-feedback:not(:empty)){flex-wrap:wrap}
 .batch-result-pages>.check-label{flex:0 0 auto}
+
+.batch-navigation{flex-wrap:wrap}
+.modal.batch-retry-modal{width:680px;height:min(640px,calc(100dvh - 40px))}
+#batch-retry-body{flex:1;overflow:auto;overflow-wrap:anywhere;font-size:13px;line-height:1.5}
+#batch-retry-body section{border-top:1px solid var(--line);padding:10px 0}
+#batch-retry-body p{margin:5px 0}
+.batch-uncertain{color:var(--danger)}
