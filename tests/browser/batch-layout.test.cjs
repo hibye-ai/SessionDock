@@ -110,9 +110,45 @@ const measure=(p,selectors)=>p.evaluate(selectors=>Object.fromEntries(selectors.
 })),selectors);
 const trial=(p,selector)=>p.locator(selector).click({trial:true,timeout:450}).then(()=>true,()=>false);
 const emit=(p,event)=>p.evaluate(event=>qa.emit(event),event);
+async function checkRecoveryLayout(width,height,scale){
+  const {page:p}=await setup(width,height,scale);
+  try{
+    await p.evaluate(()=>qa.setFinished());
+    await openBatch(p);
+    await p.evaluate(()=>{
+      const job={id:'job-done',active:false,total:2,counts:{error:1,success:1}};
+      window.qa.emit({type:'batch',summary:{...job,previousAutoSaves:[
+        {id:'abcdef12-old',status:'failed'},{id:'12345678-old',status:'pending'}
+      ],recoveryFull:true}});
+      window.sessionDock.exportBatch=async input=>{
+        qa.history.push(['recover',input]);
+        qa.emit({type:'batch',summary:{...job,previousAutoSaves:[],recoveryFull:false}});
+        return {opened:false,openError:'DO_NOT_DISPLAY'};
+      };
+    });
+    const notice=p.locator('#batch-recovery-info');
+    assert.match(await notice.innerText(),/abcdef12.*실패/);
+    assert.ok(await notice.evaluate(el=>{
+      const r=el.getBoundingClientRect(),box=el.parentElement.getBoundingClientRect();
+      return r.top>=box.top&&r.bottom<=box.bottom&&r.left>=box.left&&r.right<=box.right;
+    }),'the recovery message must fit its parent at '+width);
+    await p.locator('#batch-recover-txt').click();
+    const result=p.locator('#batch-dialog #batch-recovery-feedback');
+    await result.waitFor();
+    assert.match(await result.innerText(),/abcdef12.*저장했지만.*열지 못/);
+    assert.doesNotMatch(await p.innerText('#batch-dialog'),/DO_NOT_DISPLAY/);
+    assert.ok(await result.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }),'the recovery result must be visible without scrolling at '+width);
+    assert.deepEqual(await p.evaluate(()=>qa.history.find(item=>item[0]==='recover')[1]),
+      {jobId:'abcdef12-old',format:'txt',recoverAutoSave:true});
+  }finally{await p.close();}
+}
 test('batch results stay reachable and display failure details in small windows',async()=>{
   browser=await chromium.launch({headless:true});
   try{
+    for(const size of [sizes[0],sizes[4],sizes[5]])await checkRecoveryLayout(...size);
     const {page:p,setNative,sharedFile}=await setup(1280,720,1);
     await p.evaluate(()=>qa.setFinished());await openBatch(p);
     await p.locator('#batch-rows tr').first().waitFor();

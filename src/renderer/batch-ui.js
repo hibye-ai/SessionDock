@@ -12,6 +12,7 @@ export function installBatchUI({api,toast,showError}){
   const dialog=node('dialog','modal batch-modal');dialog.id='batch-dialog';
   dialog.innerHTML=`<div class="batch-shell"><div class="modal-header"><h2>장비 일괄 실행</h2><span class="flex-spacer"></span><button class="icon-button" id="batch-close" aria-label="일괄 실행 창 닫기">×</button></div>
   <div class="batch-navigation"><button id="batch-config-tab" class="secondary-button small" aria-pressed="true">작업 설정</button><button id="batch-results-tab" class="secondary-button small" aria-pressed="false">실행 결과</button><span class="flex-spacer"></span><button id="batch-failed" class="primary-button small" hidden></button><button id="batch-retry" class="secondary-button small" hidden>전체 계획 다시 확인 (성공 포함)</button><output id="batch-progress" aria-live="polite">그룹별 IP · 계정 · 명령어</output></div>
+  <output id="batch-recovery-feedback" role="status"></output>
   <div id="batch-recovery" class="batch-auto-row" hidden><output id="batch-recovery-info" role="status"></output><button id="batch-recover-txt" class="text-button" hidden>이전 결과 전체 TXT 저장…</button><button id="batch-discard-txt" class="text-button" hidden>결과 폐기…</button></div>
   <section id="batch-config" class="batch-config"><aside class="batch-groups"><strong>장비 그룹</strong><div id="batch-group-list"></div><div class="batch-group-actions"><button id="batch-add" class="secondary-button small">+ 새 그룹</button><button id="batch-remove" class="secondary-button small">삭제</button></div><label>동시 접속 수<input id="batch-concurrency" type="number" min="1" max="32" value="5"></label></aside>
   <form id="batch-group-form" class="batch-group-form"><div class="batch-template-bar"><label class="batch-template-picker">템플릿<select id="batch-template-select"><option value="">저장된 템플릿 선택…</option></select></label><button type="button" id="batch-template-load" class="secondary-button small" disabled>불러오기</button><button type="button" id="batch-template-update" class="secondary-button small" disabled>저장</button><button type="button" id="batch-template-delete" class="secondary-button small danger-button" disabled>삭제</button><span class="batch-template-divider" aria-hidden="true"></span><input id="batch-template-name" maxlength="100" placeholder="새 템플릿 이름 (예: 장비 템플릿 1)" aria-label="새 템플릿 이름"><button type="button" id="batch-template-save" class="secondary-button small">다른 이름으로 저장</button></div><div class="batch-fields"><label>그룹 이름<input name="name" maxlength="100"></label><label>프로토콜<select name="protocol"><option value="ssh">SSH</option><option value="telnet">Telnet</option></select></label><label>기본 포트<input name="port" type="number" min="1" max="65535"></label>
@@ -131,7 +132,7 @@ export function installBatchUI({api,toast,showError}){
   const resultsVisible=()=>dialog.open&&!$('batch-results').hidden;
   function tab(result){$('batch-config').hidden=result;$('batch-results').hidden=!result;$('batch-config-tab').setAttribute('aria-pressed',String(!result));$('batch-results-tab').setAttribute('aria-pressed',String(result));if(result)concealSecrets();update();if(result)refresh().catch(fail);}
   let openErrorJob=null;
-  function update(){const running=!!summary?.active,locked=running||starting;$('batch-stop').disabled=!locked;$('batch-preview-plan').disabled=locked;$('batch-import').disabled=locked;$('batch-run').disabled=locked||!token;if(lastLocked!==locked){lastLocked=locked;$('batch-add').disabled=locked;for(const field of form.elements)field.disabled=locked;authentication();$('batch-concurrency').disabled=locked;}list();for(const format of ['txt','xlsx'])$(`batch-export-${format}`).disabled=!summary||locked||exporting;syncTemplateButtons();
+  function update(){const running=!!summary?.active,locked=running||starting;$('batch-stop').disabled=!locked;$('batch-preview-plan').disabled=locked;$('batch-import').disabled=locked;$('batch-run').disabled=locked||!token||!!summary?.recoveryFull;if(lastLocked!==locked){lastLocked=locked;$('batch-add').disabled=locked;for(const field of form.elements)field.disabled=locked;authentication();$('batch-concurrency').disabled=locked;}list();for(const format of ['txt','xlsx'])$(`batch-export-${format}`).disabled=!summary||locked||exporting;syncTemplateButtons();
     if(summary){const c=summary.counts;const done=(c.success||0)+(c.error||0)+(c.cancelled||0);$('batch-progress').textContent=`${starting&&!running?'시작 중':running?'진행':'종료'} ${done}/${summary.total} · 완료 ${c.success||0} · 실패 ${c.error||0} · 취소 ${c.cancelled||0}`;}
     // Which job is on screen, so a new run is visibly a new run: the table looks
     // the same before and after a re-run when the filters happen to hide the new
@@ -184,7 +185,7 @@ export function installBatchUI({api,toast,showError}){
     $('batch-device-error').textContent='';connectionDetails('');
     $('batch-no-results').hidden=false;$('batch-no-results').textContent='새 작업 결과를 불러오는 중…';
     $('batch-result-count').textContent='0개';$('batch-page-prev').disabled=true;$('batch-page-next').disabled=true;
-    $('batch-export-feedback').textContent='';
+    $('batch-export-feedback').textContent='';$('batch-recovery-feedback').textContent='';
   }
   async function refresh(){if(!summary||!resultsVisible())return;if(refreshing){refreshQueued=true;return;}refreshing=true;refreshQueued=false;const version=revision,jobId=summary.id;try{const result=await api.batchRows({...filters(),offset,limit:100});if(version!==revision||jobId!==summary?.id||!resultsVisible())return;
     const lastPage=Math.max(0,Math.floor((result.total-1)/100)*100);if(offset>lastPage){offset=lastPage;rowId=null;detail=null;detailOffset=0;revision++;return;}
@@ -288,7 +289,7 @@ export function installBatchUI({api,toast,showError}){
     let plan;
     try{plan=await api.previewBatch({groups:groups.map(g=>({...g,loginTimeoutMs:g.connectTimeoutMs,responseTimeoutMs:g.timeoutMs})),concurrency:Number($('batch-concurrency').value)});}
     catch(error){if(preview===previewRevision&&dialog.open&&!starting){token=null;$('batch-run').disabled=true;const message=String(error?.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');fail(new Error(`실행 계획 확인에 실패해 새 작업을 시작하지 않았습니다. ${message}`));}return;}
-    if(preview!==previewRevision||!dialog.open||starting)return;token=plan.token;needsPassword=plan.needsPassword;const container=$('batch-plan');container.replaceChildren(node('strong','',`${plan.deviceCount}개 장비 · ${plan.commandCount}회 명령 전송 · 동시 접속 한도 ${plan.concurrency}개`));for(const g of plan.groups){const section=node('div','batch-plan-group');section.append(node('strong','',`${g.name} · ${g.protocol.toUpperCase()} · ${g.username||'로그인 없음'} · ${g.deviceCount}개`),node('pre','',[g.enableCommand,...g.commands].filter(Boolean).join('\n')));if(g.protocol==='ssh')section.append(node('p','field-hint',g.sshCompatibility==='auto'?'구형 알고리즘 포함 협상 → 불일치 시 추가 호환 재시도 1회':g.sshCompatibility==='legacy'?'구형 SSH 호환 적용':'표준 SSH'));if(g.enableCommand)section.append(node('p','field-hint',`관리자 전환: ${g.enableCommand}`));if(g.pagingMode&&g.pagingMode!=='none')section.append(node('p','field-hint',`페이지 해제: ${g.pagingMode==='cisco'?'terminal length 0':'screen-length 0 temporary'}`));const targets=node('details');targets.append(node('summary','',`대상 IP 확인 · ${g.targets.length}개`),node('pre','',g.targets.map(t=>`${t.host.includes(':')?'['+t.host+']':t.host}:${t.port}`).join('\n')));section.append(targets);container.append(section);}container.append(node('p','field-hint',`그룹 내 중복 ${plan.duplicates}개 제외`),node('p','field-hint',plan.needsPassword?'전체 실행 시 비밀번호 방식·Telnet 그룹에 사용할 비밀번호를 한 번 입력합니다. 비밀번호는 저장되지 않으며 개인키·SSH 에이전트 그룹에는 사용하지 않습니다.':'개인키·SSH 에이전트 인증만 포함되어 비밀번호 입력 없이 바로 실행합니다.'));container.hidden=false;$('batch-run').disabled=false;container.scrollIntoView({block:'nearest'});});
+    if(preview!==previewRevision||!dialog.open||starting)return;token=plan.token;needsPassword=plan.needsPassword;const container=$('batch-plan');container.replaceChildren(node('strong','',`${plan.deviceCount}개 장비 · ${plan.commandCount}회 명령 전송 · 동시 접속 한도 ${plan.concurrency}개`));for(const g of plan.groups){const section=node('div','batch-plan-group');section.append(node('strong','',`${g.name} · ${g.protocol.toUpperCase()} · ${g.username||'로그인 없음'} · ${g.deviceCount}개`),node('pre','',[g.enableCommand,...g.commands].filter(Boolean).join('\n')));if(g.protocol==='ssh')section.append(node('p','field-hint',g.sshCompatibility==='auto'?'구형 알고리즘 포함 협상 → 불일치 시 추가 호환 재시도 1회':g.sshCompatibility==='legacy'?'구형 SSH 호환 적용':'표준 SSH'));if(g.enableCommand)section.append(node('p','field-hint',`관리자 전환: ${g.enableCommand}`));if(g.pagingMode&&g.pagingMode!=='none')section.append(node('p','field-hint',`페이지 해제: ${g.pagingMode==='cisco'?'terminal length 0':'screen-length 0 temporary'}`));const targets=node('details');targets.append(node('summary','',`대상 IP 확인 · ${g.targets.length}개`),node('pre','',g.targets.map(t=>`${t.host.includes(':')?'['+t.host+']':t.host}:${t.port}`).join('\n')));section.append(targets);container.append(section);}container.append(node('p','field-hint',`그룹 내 중복 ${plan.duplicates}개 제외`),node('p','field-hint',plan.needsPassword?'전체 실행 시 비밀번호 방식·Telnet 그룹에 사용할 비밀번호를 한 번 입력합니다. 비밀번호는 저장되지 않으며 개인키·SSH 에이전트 그룹에는 사용하지 않습니다.':'개인키·SSH 에이전트 인증만 포함되어 비밀번호 입력 없이 바로 실행합니다.'));container.hidden=false;$('batch-run').disabled=!!summary?.recoveryFull;container.scrollIntoView({block:'nearest'});});
   // Keep this outside the latest job's tabs and filters: even while a new job
   // runs, the operator can save a failed predecessor without switching jobs.
   const recoveryTarget=()=>summary?.previousAutoSaves?.find(item=>item.status==='failed');
@@ -307,14 +308,26 @@ export function installBatchUI({api,toast,showError}){
   async function recoverPrevious(discard){
     const target=recoveryTarget(),at=dialogRevision;
     if(!target||exporting)return;
-    exporting=true;$('batch-error').textContent='';update();
-    try{
-      if(discard){await api.discardBatchRecovery(target.id);return;}
-      const result=await api.exportBatch({jobId:target.id,format:'txt',recoverAutoSave:true});
+    // The recovered job can disappear from the queue while the native dialog is
+    // open. Keep its result inside this modal and identify the original job.
+    const feedback=$('batch-recovery-feedback');
+    function report(message,error=false){
       if(!dialog.open||at!==dialogRevision)return;
-      toast(!result?'이전 결과 저장을 취소했습니다.':result.opened===false?'이전 결과를 저장했지만 파일을 열지 못했습니다.':'이전 결과 전체를 TXT로 저장했습니다.');
+      feedback.classList.toggle('error',error);
+      feedback.textContent=`이전 작업 ${target.id.slice(0,8)} · ${message}`;
+      feedback.scrollIntoView({block:'nearest'});
+    }
+    exporting=true;feedback.textContent='';$('batch-error').textContent='';update();
+    try{
+      if(discard){
+        const removed=await api.discardBatchRecovery(target.id);
+        report(removed?'결과를 폐기했습니다.':'폐기를 취소했습니다.');
+        return;
+      }
+      const result=await api.exportBatch({jobId:target.id,format:'txt',recoverAutoSave:true});
+      report(!result?'저장을 취소했습니다.':result.opened===false?'저장했지만 파일을 열지 못했습니다.':'전체 결과를 TXT로 저장했습니다.',result?.opened===false);
     }catch(error){
-      if(dialog.open&&at===dialogRevision)fail(new Error(discard?'이전 결과를 폐기하지 못했습니다.':batchExportErrorText(error)));
+      report(discard?'결과를 폐기하지 못했습니다.':batchExportErrorText(error,{fullOnly:true}),true);
     }finally{exporting=false;update();}
   }
   action('batch-recover-txt',()=>recoverPrevious(false));
@@ -495,7 +508,7 @@ export function installBatchUI({api,toast,showError}){
     if(!dialog.open||dialogRevision!==at)return;
     for(const g of groups)if(templateBindings.get(g)?.id===id)templateBindings.delete(g);
     try{await loadTemplates(templateSelect.value===id?'':templateSelect.value);}catch(error){if(dialog.open&&dialogRevision===at)throw error;return;}if(dialog.open&&dialogRevision===at)toast(`템플릿 삭제됨: ${item.name}`);})().catch(fail));
-  action('batch-config-tab',()=>tab(false));action('batch-results-tab',()=>tab(true));function cleanupClosed(){if(closeCleaned)return;closeCleaned=true;cancelRetry();$('batch-export-feedback').textContent='';dialogRevision++;summaryRequest++;importRequest++;keyRequest++;revision++;detailRequest++;clearTimeout(timer);rowsKey='';detail=null;$('batch-rows').replaceChildren();syncActiveDescendant();$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));paint();saveGroup();for(const g of groups)g.passphrase='';form.elements.passphrase.value='';concealSecrets();invalidate();clearInterval(poll);poll=null;starting=false;
+  action('batch-config-tab',()=>tab(false));action('batch-results-tab',()=>tab(true));function cleanupClosed(){if(closeCleaned)return;closeCleaned=true;cancelRetry();$('batch-export-feedback').textContent='';$('batch-recovery-feedback').textContent='';dialogRevision++;summaryRequest++;importRequest++;keyRequest++;revision++;detailRequest++;clearTimeout(timer);rowsKey='';detail=null;$('batch-rows').replaceChildren();syncActiveDescendant();$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));paint();saveGroup();for(const g of groups)g.passphrase='';form.elements.passphrase.value='';concealSecrets();invalidate();clearInterval(poll);poll=null;starting=false;
     // Leave the panel on the settings tab so a reopen never lands on an empty
     // results view and no result polling restarts until it is shown again.
     tab(false);connectionDetails('');$('batch-output-range').textContent='';

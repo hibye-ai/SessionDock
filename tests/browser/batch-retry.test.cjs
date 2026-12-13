@@ -207,14 +207,18 @@ test('late TXT failure stays actionable across tabs and reopen without applying 
   await click('config-tab');
   await click('discard-txt');
   assert.equal(await page.evaluate(()=>discardId),'old-job-01');
+  assert.match(await page.innerText('#batch-recovery-feedback'),/폐기를 취소/);
   await click('recover-txt');
-  assert.match(await page.evaluate(()=>messages.at(-1)),/취소/);
+  const feedback=page.locator('#batch-dialog #batch-recovery-feedback');
+  assert.match(await feedback.innerText(),/취소/);
   await click('recover-txt');
-  assert.doesNotMatch(await page.innerText('#batch-error'),/private path/);
+  assert.doesNotMatch(await page.innerText('#batch-dialog'),/private path/);
+  assert.match(await feedback.innerText(),/저장하지 못/);
   assert.equal(await page.isEnabled('#batch-recover-txt'),true);
   await click('recover-txt');
   assert.deepEqual(await page.evaluate(()=>requests),Array(3).fill({jobId:'old-job-01',format:'txt',recoverAutoSave:true}));
   assert.equal(await page.isVisible('#batch-recovery'),false);
+  assert.match(await feedback.innerText(),/old-job-.*TXT로 저장/);
   await click('results-tab');
   assert.equal(await page.inputValue('#batch-status'),'success');
   assert.match(await page.innerText('#batch-job-identity'),/new-job-/);
@@ -225,4 +229,7 @@ test('late TXT failure stays actionable across tabs and reopen without applying 
   await page.evaluate(()=>queueFull(false));
   assert.equal(await page.isEnabled('#batch-failed'),true);
   assert.equal(await page.isVisible('#batch-recovery'),false);
+  await click('hide');
+  await page.evaluate(()=>ui.open());
+  assert.equal(await feedback.isVisible(),false);
 });

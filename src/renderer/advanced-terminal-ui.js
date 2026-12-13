@@ -60,7 +60,7 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
   const automation=dialog('automation-dialog','명령 자동화'),name=input('name','장비 점검'),steps=node('div',undefined,'automation-steps'),destination=input('outputFile');destination.readOnly=true;
   const hint=node('p','','field-hint'),status=node('output','','automation-status');status.setAttribute('aria-live','polite');
   automation.body.append(hint,label('작업 이름',name),steps);
-  const types=[['sendLine','명령 전송'],['waitFor','문자 대기'],['expectSend','대기 후 응답'],['capture','결과 읽기'],['sleep','잠시 대기']];
+  const types=[['sendLine','명령 전송'],['send','전송 (Enter 없음)'],['waitFor','문자 대기'],['expectSend','대기 후 응답'],['capture','결과 읽기'],['sleep','잠시 대기']];
   function stepField(name,value){
     // An <input> silently joins lines in imported commands and literal delimiters.
     if(!/[\r\n]/.test(value))return input(name,value);
@@ -85,10 +85,10 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
     const ms=step.type==='sleep'?(step.durationMs??0):(step.timeoutMs??(imported?30000:10000));
     const timeout=input('timeout',String(ms/1000),'number');
     const initial={text:text.value,pattern:pattern.value,timeout:timeout.value};
-    timeout.min='0';timeout.max='300';timeout.step='.001';text.maxLength=32768;pattern.maxLength=1024;
+    timeout.min='0';timeout.max='300';timeout.step='.001';text.maxLength=65536;pattern.maxLength=2048;
     const title=key==='regex'?'기다릴 정규식'+(step.pattern.flags?' ('+step.pattern.flags+')':''):'기다릴 문자';
     const response=label('보낼 명령 / 응답',text),expect=label(title,pattern),seconds=label('대기 시간 (초)',timeout);
-    const hasText=()=>['sendLine','expectSend'].includes(kind.value);
+    const hasText=()=>['send','sendLine','expectSend'].includes(kind.value);
     const hasPattern=()=>['waitFor','expectSend','capture'].includes(kind.value);
     const update=()=>{
       response.classList.toggle('hidden',!hasText());

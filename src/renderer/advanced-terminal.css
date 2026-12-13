@@ -13,9 +13,9 @@
 .keymap-row-hint { grid-column: 2 / -1; color: var(--muted); }
 .disabled-fields { opacity: .5; pointer-events: none; }
 .automation-step { display: grid; grid-template-columns: 130px minmax(120px, 1fr) minmax(100px, 1fr) 85px auto; gap: 7px; padding: 7px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--control-bg); align-items: end; }
-.automation-step:has([name=type] option[value=sendLine]:checked), .automation-step:has([name=type] option[value=waitFor]:checked), .automation-step:has([name=type] option[value=capture]:checked) { grid-template-columns: 130px minmax(150px, 1fr) 85px auto; }
+.automation-step:has([name=type] option[value=send]:checked), .automation-step:has([name=type] option[value=sendLine]:checked), .automation-step:has([name=type] option[value=waitFor]:checked), .automation-step:has([name=type] option[value=capture]:checked) { grid-template-columns: 130px minmax(150px, 1fr) 85px auto; }
 .automation-step:has([name=type] option[value=sleep]:checked) { grid-template-columns: 130px 85px auto; }
-.automation-step input,.automation-step select { width: 100%; min-width: 0; }
+.automation-step input,.automation-step select,.automation-step textarea { width: 100%; min-width: 0; }
 .automation-tools,.command-library-tools { display: flex; align-items: center; gap: 7px; }
 .command-library-tools { margin-left: 14px; flex: 1; min-width: 0; }
 .command-library-tools input { width: 180px; min-width: 75px; height: 23px; }

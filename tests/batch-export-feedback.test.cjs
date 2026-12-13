@@ -14,6 +14,13 @@ test('only known export limits expose an actionable message',()=>{
   assert.equal(batchExportErrorText(new Error(limit+' C:\\private\\secret')),'결과를 저장하지 못했습니다. 다시 시도해 주세요.');
 });
 
+test('full TXT recovery keeps the cause without suggesting unavailable filters',()=>{
+  assert.equal(batchExportErrorText('결과 파일 생성 시간이 초과되었습니다. 장비를 나눠 저장해 주세요.',{fullOnly:true}),
+    '결과 파일 생성 시간이 초과되었습니다. 다시 시도해 주세요.');
+  assert.equal(batchExportErrorText(new Error('EACCES: C:\\private\\secret'),{fullOnly:true}),
+    '결과를 저장하지 못했습니다. 다시 시도해 주세요.');
+});
+
 test('result export uses the same filters as the displayed device list',()=>{
   const service=Object.create(BatchService.prototype);
   const row=(id,host,status)=>({id,host,status,group:'fixture',username:'demo',message:'',outputs:[],output:'fixture output',secrets:[]});

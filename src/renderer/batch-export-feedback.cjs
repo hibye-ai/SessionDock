@@ -10,8 +10,10 @@ const known = new Map([
   ['결과 파일 생성 시간이 초과되었습니다. 장비를 나눠 저장해 주세요.', `결과 파일 생성 시간이 초과되었습니다. ${filterHint}해 주세요.`],
   ['결과 파일을 만드는 데 필요한 메모리가 부족합니다. 장비를 나눠 저장해 주세요.', `결과 파일을 만드는 데 필요한 메모리가 부족합니다. ${filterHint}해 주세요.`],
 ]);
-function batchExportErrorText(error) {
+function batchExportErrorText(error,{fullOnly=false}={}) {
   const message=String(error?.message??error??'').replace(/^Error invoking remote method 'batch:export': (?:Error: )?/, '');
+  // Recovery always saves a complete TXT. Current-job filters cannot reduce it.
+  if(fullOnly&&known.get(message)?.includes(filterHint))return message.split('. ')[0]+'. 다시 시도해 주세요.';
   return known.get(message)||'결과를 저장하지 못했습니다. 다시 시도해 주세요.';
 }
 module.exports={batchExportErrorText};

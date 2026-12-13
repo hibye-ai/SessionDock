@@ -97,6 +97,32 @@ test('automation: imported regex, literal and plain edits reach execution before
   }
 });
 
+test('automation: imported send shows editable raw text and never appends Enter', async t => {
+  const steps=[{type:'send',text:'old\r\nraw',waitFor:{literal:'ok'},timeoutMs:1000}];
+  const { page, click, row, savedSteps } = await editor(t, steps);
+  const field=row(0).locator('[name=text]');
+  assert.equal(await field.isVisible(),true);
+  assert.match(await row(0).locator('[name=type] option:checked').innerText(),/Enter 없음/);
+  await field.fill('new\ntext');
+  await click('저장…');
+  const edited=[{...steps[0],text:'new\r\ntext'}];
+  assert.deepEqual(await savedSteps(),edited);
+  await click('현재 탭에서 실행');
+  const [request]=await page.evaluate(()=>runs);
+  assert.deepEqual(request.steps,edited);
+  const sent=[],done=Promise.withResolvers();
+  const service=new AutomationService({
+    getConnectionInfo:()=>({status:'connected',sessionId:'fixture'}),
+    input(id,text){sent.push(text);service.onData({id,data:'ok'});},
+    emit:event=>{if(event.status!=='running')done.resolve(event);}
+  });
+  try{
+    service.start(request);
+    assert.equal((await done.promise).status,'completed');
+    assert.deepEqual(sent,['new\r\ntext']);
+  }finally{await service.close();}
+});
+
 test('automation: untouched options and branches survive; switching types drops obsolete fields', async t => {
   const steps = [
     { type: 'expectSend', pattern: { literal: 'Ready?' }, text: 'show clock\r', sendLine: false, timeoutMs: 0 },
