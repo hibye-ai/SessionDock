@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "publicationApproved": false,
-  "scope": "SessionDock 0.2.0 public source snapshot and Windows build inputs.",
+  "scope": "SessionDock 0.2.1 public source snapshot and Windows build inputs.",
   "files": [
     {
       "path": ".gitattributes",
@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "2e7d27f1792318154dc4f28a196222982b1b1f9b404b86fc9a7767db8951e6b5"
+      "sha256": "6461a6b1e0fef84fea7291d4edcdebdeabee16ad26fd0f756db2a8a91094461a"
     },
     {
       "path": "assets/automation/python_bridge.py",
@@ -101,11 +101,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "25cab20fe709faa392f3ed0a53b97b3e6aa4e1c329c7377185b32f71a2afc1cc"
+      "sha256": "af613fe9c17a89395c71fa891c82c008814bec666d17258b0c51fff3e7e7ebbc"
     },
     {
       "path": "package.json",
-      "sha256": "93d72de8f4f6628e3beada2e1972c7815b11fbc0a0eae501b4a57fa81804846e"
+      "sha256": "563223bf18ec68585c9a85551dfafc1aae10943527baeee474fd88becae8a951"
     },
     {
       "path": "scripts/after-pack.cjs",
@@ -258,7 +258,11 @@
     },
     {
       "path": "src/lib/batch-export-async.cjs",
-      "sha256": "80961318297887d33d40b540520b241491ba245e46fe19aa0e410f1e98cc8ea7"
+      "sha256": "35d22bf4c2f4684ee464ccc7bfcd2daf0f659003b758acad8091c98c6ed7c5ee"
+    },
+    {
+      "path": "src/lib/batch-export-ipc.cjs",
+      "sha256": "5787c9b8e2411508317585713ea6a806f1120a9f31ce8345a65e403bdb0fe1e3"
     },
     {
       "path": "src/lib/batch-export-worker.cjs",
@@ -282,7 +286,7 @@
     },
     {
       "path": "src/lib/batch-service.cjs",
-      "sha256": "a53f494b662dcaac7739ea05bad42c0a3bfab0d9f73b4055040ded52fff6dc40"
+      "sha256": "162ee6bdaf6dacc2bd1a3292d1c1c056c961065a51d85f1165f150544d536770"
     },
     {
       "path": "src/lib/batch-terminal.cjs",
@@ -429,7 +433,7 @@
     },
     {
       "path": "src/lib/ssh-service.cjs",
-      "sha256": "5aa3041cd25f5649baa9ac6ebc35e1e3f41abff00f972db042b52d8a0281d0cf"
+      "sha256": "cf9d3a6b52c2fa3c0bdbe43148421e5adc0b8f600303daddc153e61e3ae32ea8"
     },
     {
       "path": "src/lib/system-fonts.cjs",
@@ -497,35 +501,35 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "9f0464b5878b3ea16abcfe9777aa129b07b171344d3d10751b1164a16dfedaf5"
+      "sha256": "992fc95274443a6b184d322b9c4efdf498b3063e125a77c3408857ba18e3d532"
     },
     {
       "path": "src/preload.cjs",
-      "sha256": "f2fd693aa2743413e6ec8b3f93bc28d7e709f2b1e60e9b1cb3d01b24563b518c"
+      "sha256": "23526687bfef9473ee3fe76dded8a2183a0467afc25292a036c88316059594ff"
     },
     {
       "path": "src/renderer/advanced-terminal-ui.js",
-      "sha256": "9181e9fab4fee4d45dad09aa4e7dabf98b76d9db4c362e2c334df03c2e6e64ca"
+      "sha256": "a73de216993f885aeb9965c1d98719282cffd61874399fe40c2335f6a1a47247"
     },
     {
       "path": "src/renderer/advanced-terminal.css",
-      "sha256": "21a5c608814e5d32a21ef81a2c1f6a49f3be5c645636fba3c59e4c2411ed445a"
+      "sha256": "83c91f81dad1249a21174feea814fbfed4eb31c412e0d466d66376b6f653989c"
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "bb410651f02dfcfe7a6ff6b3f7c8d71fba58b4d5bf8c483bd8920d62282b8e67"
+      "sha256": "7d694b0b2ec0919ebec24b19dc574172cdd1f13d0987d1656ce859c3ee075c05"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
-      "sha256": "854074e560c67710fad1514b7b55a3d649a5586ac2650f11f3daaecaa37a06ce"
+      "sha256": "e25ad4f10aeb5380ab733113e5d656a09ab38533d6d4b820c79c842be765ee38"
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "73f9da56b56f539cdf26d23283dc94dc8ef248e4416957d57f926ece45535a61"
+      "sha256": "e67692e0bd81aacbd421d0988e89c92b92e26aa46fd27c57893ecb558b489504"
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "4848aab8f736d78ef98d3c58390caf434f7f96074069832655eaeedcac706ba8"
+      "sha256": "3f2c74d923f69cedfd6e79e39082322d5cd20f65dab0b897fce8c94b5337537e"
     },
     {
       "path": "src/renderer/command-privacy.cjs",
@@ -664,11 +668,11 @@
     },
     {
       "path": "tests/batch-autosave.test.cjs",
-      "sha256": "eaf18b7d491f3e3405dacbfea37984b6f18db0e2cbc00dd2e7d9a1d98c966e09"
+      "sha256": "ae09d16772b5b7498ddbe331388396525f52e0a010f1108106bbf7a385b47985"
     },
     {
       "path": "tests/batch-export-feedback.test.cjs",
-      "sha256": "22b8c401c2911ae1a658b1ba5e4a78bbc14819dde962b47c66a0dd49e2c55058"
+      "sha256": "a46a6ca77e550f89a3ad635ee38c0debce9b7a72c7103d65d9f24de49b960b5d"
     },
     {
       "path": "tests/batch-retry.test.cjs",
@@ -679,8 +683,12 @@
       "sha256": "e1f29bbce5d581843c73dcb63c2f6f69acf2c245ebdaea41dd5fb3931fd58980"
     },
     {
+      "path": "tests/browser/automation-flow.test.cjs",
+      "sha256": "1ef5659b7c6300c826b002e2ea78be03c713f7c0da7b7cdf9080f9f625292d59"
+    },
+    {
       "path": "tests/browser/batch-layout.test.cjs",
-      "sha256": "8fde602db2d78d5fa7848825981d4119fd2255f8279ab33cde2ec31e15276792"
+      "sha256": "3e53db59b436fdef890d26bcb7299954d4cd18b3ed17962b9d698bad8496862a"
     },
     {
       "path": "tests/browser/batch-password.test.cjs",
@@ -695,11 +703,15 @@
     },
     {
       "path": "tests/browser/batch-retry.test.cjs",
-      "sha256": "1bca8d25f52984f244c1d1f4cdebff95f0a21d105db10200d5c9c72745e7bc01"
+      "sha256": "6b5dda2af72010cfc9aba3ab02f0f1ad54f8c9794e30ced98786bb013783d733"
     },
     {
       "path": "tests/browser/batch-timing.test.cjs",
       "sha256": "d10c0da1e38f98b3251b6725b1e02ce24ce96b7ad7adf3d3aba391fcdc1f0d47"
+    },
+    {
+      "path": "tests/browser/connection-focus.test.cjs",
+      "sha256": "c68d4153fe1882c1c2a1f5e3c59c2c76501507f819da479c9ac43fef7d31347e"
     },
     {
       "path": "tests/browser/folder-publish.test.cjs",
@@ -731,7 +743,7 @@
     },
     {
       "path": "tests/dependency-security.test.cjs",
-      "sha256": "2af1fb8339c68e0c7595c818bdee21a1d3ccf1b5a522598d857e996b19640001"
+      "sha256": "2903d7725dce521440cd02143ffafb9c19809f0f8ccf5317b880c867437d809c"
     },
     {
       "path": "tests/device-password-batch.test.cjs",
@@ -766,7 +778,7 @@
     },
     {
       "path": "tests/release-config.test.cjs",
-      "sha256": "62323503b5d4fe026977507ad8f886b04d32f0f3b6cb86c900a5ba2896a69b6c"
+      "sha256": "f7d34525819efdbefbe5057b9f39d45e404f6a92f9ad985b8e0858413abc2e10"
     },
     {
       "path": "tests/session-data-feedback.test.cjs",
@@ -778,11 +790,15 @@
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
-      "sha256": "a2da13d125beaec98b1061394fbbcc5ab0ff4d7530f5c7ea08d5ccab53bbbc55"
+      "sha256": "7d8bc49f63255f8cefeae6bbbcb799a091c70c7ec1ca72c2912a223e4ee7abb8"
     },
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",
-      "sha256": "f2835f4178cd463ee522b3c048ef7283d38aa8c96c3bf75cffc1efb5f47daa16"
+      "sha256": "f5724a95380c3af03f11a5bb494c1800577cbad1ccc6ba14ab6c23aeb874e536"
+    },
+    {
+      "path": "tests/sftp-download-size.test.cjs",
+      "sha256": "89744843c92ff7edebad90abfcae5acdc207b8e0a1d2639e6c834ca032ae9602"
     },
     {
       "path": "tests/telnet-service.test.cjs",

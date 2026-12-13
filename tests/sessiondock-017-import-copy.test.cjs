@@ -82,7 +82,7 @@ test('import buttons expose exact approved strong/p microcopy, order and DOM att
   }
 });
 
-test('export, CSV controls, routes, preload/main IPC and 0.2.0 metadata remain intact', () => {
+test('export, CSV controls, routes, preload/main IPC and 0.2.1 metadata remain intact', () => {
   const html = read('src/renderer/index.html');
   const app = read('src/renderer/app.js');
   const preload = read('src/preload.cjs');
@@ -113,9 +113,9 @@ test('export, CSV controls, routes, preload/main IPC and 0.2.0 metadata remain i
   for (const route of ['securecrt', 'putty', 'putty-file', 'windterm', 'file']) {
     assert.ok(main.includes(`'${route}'`), `main missing import kind ${route}`);
   }
-  assert.equal(pkg.version, '0.2.0');
+  assert.equal(pkg.version, '0.2.1');
   assert.equal(
     pkg.sessionDockReleaseNotes,
-    '일괄 실행에서 실패 장비만 다시 승인해 실행하고 전체 결과를 TXT로 자동 저장할 수 있습니다.\n세션 검색 성능과 SFTP 키보드 조작, 작은 창에서의 사용성을 개선했습니다.'
+    '자동화 편집 내용을 실행에 반영하고, 연결이 끝나도 입력 중인 칸을 유지합니다.\nSFTP 다운로드 누락을 감지하고, 자동 저장에 실패한 이전 일괄 작업의 결과를 TXT로 다시 저장할 수 있습니다.'
   );
 });

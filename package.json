@@ -1,8 +1,8 @@
 {
   "name": "sessiondock",
   "productName": "SessionDock",
-  "version": "0.2.0",
-  "sessionDockReleaseNotes": "일괄 실행에서 실패 장비만 다시 승인해 실행하고 전체 결과를 TXT로 자동 저장할 수 있습니다.\n세션 검색 성능과 SFTP 키보드 조작, 작은 창에서의 사용성을 개선했습니다.",
+  "version": "0.2.1",
+  "sessionDockReleaseNotes": "자동화 편집 내용을 실행에 반영하고, 연결이 끝나도 입력 중인 칸을 유지합니다.\nSFTP 다운로드 누락을 감지하고, 자동 저장에 실패한 이전 일괄 작업의 결과를 TXT로 다시 저장할 수 있습니다.",
   "description": "Standalone Windows SSH2 and Telnet terminal and session manager.",
   "author": "SessionDock",
   "private": true,

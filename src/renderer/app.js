@@ -1516,7 +1516,22 @@ function handleEvent(event) {
     if(event.status!=='connected')c.authenticationPrompt.reset();
     else {c.disconnectReason='';c.outputOverflow=null;}
     if(event.outputIncomplete||event.logIncomplete)c.terminal.writeln(`\r\n\x1b[33m${event.outputIncomplete?(event.pendingReceiveBytes>0?'수신 데이터 처리가 완료되지 않아 일부 내용을 화면에 표시하지 못했습니다.':'화면 출력 처리가 응답하지 않아 남은 화면 출력 대기를 종료했습니다.'):''}${event.logIncomplete?' 수신 데이터 일부가 로그에 기록되지 않았습니다.':''}\x1b[0m`);
-    c.status=event.status; if(event.status==='connected'){if(typeof event.username==='string')c.username=event.username;c.everConnected=true;c.retryCycle=false;c.retryAttempts=0;c.reconnecting=false;c.manualDisconnect=false;resizeTerminal(c,c.terminal.cols,c.terminal.rows);if(c.resumeLogging&&!c.logging)api.setLogging(c.id,true).catch(showError);c.resumeLogging=false;if(c.id===state.active)c.terminal.focus();scheduleFit();}
+    c.status = event.status;
+    if (event.status === 'connected') {
+      if (typeof event.username === 'string') c.username = event.username;
+      c.everConnected = true; c.retryCycle = false; c.retryAttempts = 0;
+      c.reconnecting = false; c.manualDisconnect = false;
+      resizeTerminal(c, c.terminal.cols, c.terminal.rows);
+      if (c.resumeLogging && !c.logging) api.setLogging(c.id, true).catch(showError);
+      c.resumeLogging = false;
+      // Explicit tab activation already focuses xterm. Only restore orphaned focus
+      // (e.g. a removed reconnect button); never redirect typing on a late status.
+      if (c.id === state.active && !state.emptyWorkspace && document.hasFocus() &&
+          document.activeElement === document.body && !document.querySelector('dialog[open]')) {
+        c.terminal.focus();
+      }
+      scheduleFit();
+    }
     else if(event.status==='error'){
       c.disconnectReason=c.authCancelled?'사용자가 인증 또는 서버 키 확인을 취소했습니다.':disconnectLabel(event)||disconnectLabel(c.outputOverflow)||'연결에 실패했습니다.';
       // A refused port on an automatic attempt is not a credential problem: try
@@ -1948,6 +1963,10 @@ async function reconnectTerminal(c, { automatic = false } = {}) {
     state.connections = new Map([...state.connections].map(([id, record]) => [id === oldId ? result.id : id, record]));
     state.dockLayout = mapDock(state.dockLayout, id => id === oldId ? result.id : id);
     if (state.active === oldId) state.active = result.id;
+    // renderTabs restores keyboard focus by connection ID. The same tab now owns
+    // a new connection, so keep the focus anchor valid before draining any events.
+    const focusedTab = document.activeElement?.closest('.terminal-tab');
+    if (focusedTab?.dataset.connectionId === oldId) focusedTab.dataset.connectionId = result.id;
     const buffered = drainUnknownEvents(result.id); buffered.forEach(handleEvent);
     renderTabs(); renderSessions(); layoutTerminals(); updateStatus();
   } catch (error) { c.reconnecting = false; c.status = 'error'; renderTabs(); updateStatus(); throw error; }

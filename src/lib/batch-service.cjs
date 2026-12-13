@@ -2,11 +2,15 @@
 const {randomUUID,createHmac}=require('node:crypto');
 const {StringDecoder}=require('node:string_decoder');
 const {performance}=require('node:perf_hooks');
+const {projectExportRows}=require('./batch-export-async.cjs');
 const {ConnectionService}=require('./connection-service.cjs');
 const {failedSnapshot,retryOptions,retryPlan}=require('./batch-retry.cjs');
 const {normalizePlan,publicPlan,setupKind,transmissionCount}=require('./batch-plan.cjs');
 const {findOffset,foldText}=require('./batch-search.cjs');
 const {TerminalTail,PromptMatcher,candidate,hasResponse,denied,commandError,needsEnter,pager,credentialPrompt,credentialKind,lastNonEmptyLine,sameView}=require('./batch-terminal.cjs');
+// This is not a job history. Keep at most two unresolved, displaced TXT
+// snapshots in addition to the current job, never their retry/credential state.
+const MAX_PREVIOUS_SAVES=2;
 const LIMIT_ROW=2*1024*1024,LIMIT_TOTAL=32*1024*1024;
 // How long an unconfirmed teardown blocks its endpoint when the transport exposes
 // no close promise at all. It matches the transport's own close-record TTL: past
@@ -236,7 +240,7 @@ function privilegedPrompt(row,group,line){
 }
 class BatchService{
   constructor({autoSaveDirectory,saveResult,knownHosts,ask,emit,resolveCredential,connectionFactory,onDisconnect,autoTrustHostKey=false,autoTrustChangedHostKey=false,draftTtlMs=DRAFT_TTL_MS}={}){
-    this.autoSaveDirectory=autoSaveDirectory;this.saveResult=saveResult;this.saves=new Set();
+    this.autoSaveDirectory=autoSaveDirectory;this.saveResult=saveResult;this.saves=new Set();this.autoSaveSnapshots=new Map();
     this.emit=emit||(()=>{});this.resolveCredential=resolveCredential;this.draft=null;this.job=null;this.closed=false;
     this.draftTtlMs=Number.isFinite(draftTtlMs)&&draftTtlMs>0?draftTtlMs:DRAFT_TTL_MS;this.draftTimer=null;
     this.ask=ask;this.connections=new Map();this.profiles=new Map();this.notificationTimer=null;this.lastNotification=-Infinity;this.searchCache=null;this.liveResultCache=null;
@@ -391,6 +395,9 @@ class BatchService{
   }
   start(token,options={}){
     if(this.closed||this.job?.active)throw new Error('실행 중인 작업을 먼저 종료해 주세요.');
+    // Do not consume the approved plan or replace the visible job on a full
+    // recovery queue. A saved job (or one without auto-save) can always move on.
+    if(this.recoveryFull())throw new Error('이전 TXT 저장이 끝날 때까지 기다리거나 실패한 결과를 저장 또는 폐기하세요.');
     const draft=this.draft;
     if(!draft||draft.token!==token||draft.expires<=Date.now()||draft.sourceJob&&draft.sourceJob!==this.job?.id){this.releaseDraft();throw new Error('실행 계획을 다시 확인해 주세요.');}
     if(options==null||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='password')||(options.password!==undefined&&(typeof options.password!=='string'||options.password.length>16384||/[\x00-\x1f\x7f]/.test(options.password))))throw new Error('인증 정보가 올바르지 않습니다.');
@@ -434,13 +441,37 @@ class BatchService{
     try{
       // Capture all redacted rows before yielding. A subsequent start replaces
       // this.job and must never change the export or receive its completion.
-      const rows=this.exportRows({jobId:job.id});
+      const rows=projectExportRows(this.exportRows({jobId:job.id}));
+      this.autoSaveSnapshots.set(job.id,{id:job.id,startedAt:job.startedAt,status:'pending',rows});
       const path=await this.saveResult({directory,id:job.id,startedAt:job.startedAt},rows);
       job.autoSave={status:'saved',directory,path};
+      this.autoSaveSnapshots.delete(job.id);
     }catch{
       job.autoSave={status:'failed',directory};
+      const snapshot=this.autoSaveSnapshots.get(job.id);
+      if(snapshot)snapshot.status='failed';
     }
-    if(this.job===job)this.notify(true);
+    // Publish the latest job, not the job whose disk write just finished.
+    this.notify(true);
+  }
+  recoveryFull(){
+    return this.autoSaveSnapshots.has(this.job?.id)&&this.autoSaveSnapshots.size>MAX_PREVIOUS_SAVES;
+  }
+  previousSaveRows(id){
+    const snapshot=this.autoSaveSnapshots.get(id);
+    if(id===this.job?.id||snapshot?.status!=='failed')throw new Error('복구할 이전 작업을 찾을 수 없습니다.');
+    return snapshot.rows;
+  }
+  discardPreviousSave(id){
+    this.previousSaveRows(id);
+    this.autoSaveSnapshots.delete(id);
+    this.notify(true);
+  }
+  manualExportSaved(input){
+    // The job can move off screen while its native save dialog is open. Only
+    // a successful, complete TXT export of that exact job releases the copy.
+    if(input.format!=='txt'||input.query||input.status||input.group)return;
+    if(this.autoSaveSnapshots.delete(input.jobId))this.notify(true);
   }
   // A queued row that is retired because the job budget is gone. It is recorded
   // as an explicit, non-retryable failure so the operator sees why it never ran.
@@ -457,7 +488,13 @@ class BatchService{
     try{this.emit({type:'batch',summary:this.summary()});}catch{}
   }
   setStatus(job,row,status){if(row.status===status)return;if(DONE.has(status))this.invalidateLiveResult(row);const previous=job.counts[row.status];if(previous>1)job.counts[row.status]=previous-1;else delete job.counts[row.status];job.counts[status]=(job.counts[status]||0)+1;row.status=status;}
-  summary(){const j=this.job;if(!j)return null;return {...(j.autoSave?{autoSave:{...j.autoSave}}:{}),id:j.id,active:j.active,cancelled:j.cancelled,startedAt:j.startedAt,finishedAt:j.finishedAt,total:j.rows.length,counts:{...j.counts},concurrency:j.concurrency,totalBytes:j.bytes,budgetExhausted:!!j.budgetExhausted,groups:[...(j.groupNames||[])]};}
+  summary(){
+    const j=this.job;if(!j)return null;
+    const previousAutoSaves=[];
+    for(const {id,status,startedAt} of this.autoSaveSnapshots.values()){
+      if(id!==j.id)previousAutoSaves.push({id,status,startedAt});
+    }
+    return {...(previousAutoSaves.length?{previousAutoSaves,recoveryFull:this.recoveryFull()}:{}),...(j.autoSave?{autoSave:{...j.autoSave}}:{}),id:j.id,active:j.active,cancelled:j.cancelled,startedAt:j.startedAt,finishedAt:j.finishedAt,total:j.rows.length,counts:{...j.counts},concurrency:j.concurrency,totalBytes:j.bytes,budgetExhausted:!!j.budgetExhausted,groups:[...(j.groupNames||[])]};}
   // A row's failure message is decided once, from the *first* terminal code.
   // A later close (NOT_CONNECTED / CONNECTION_CLOSED) must never replace the
   // real cause: that is what made a TCP reset during authentication look like
@@ -1318,6 +1355,6 @@ class BatchService{
     return {...this.rowMetadata(row),output:output.slice(offset,end),offset,requestedOffset,totalChars:output.length,commands:row.outputs.map(o=>({index:o.index,command:o.command,outputOffset:o.outputOffset,timing:o.timing,startedAt:o.startedAt,finishedAt:o.finishedAt}))};
   }
   exportRows(input){input=input||{};const j=this.assertJob(input.jobId);if(j.active)throw new Error('작업이 종료된 뒤 결과를 저장해 주세요.');return this.filtered(input).map(row=>({...this.rowMetadata(row),output:row.output,outputBytes:row.outputBytes??Buffer.byteLength(row.output||''),outputs:row.outputs.map(o=>({...o,timing:o.timing?{...o.timing,prompt:this.redact(row,o.timing.prompt||'')}:o.timing}))}));}
-  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();await this.job?.finished;await Promise.allSettled(this.saves);this.jobTrust.clear();await this.transport.close();}
+  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();await this.job?.finished;await Promise.allSettled(this.saves);this.autoSaveSnapshots.clear();this.jobTrust.clear();await this.transport.close();}
 }
 module.exports={BatchService,clean,scrub,scrubStream,secretForms,obscureTail,obscureFragments,privilegedLine,STATUS,DONE,LIMIT_ROW,LIMIT_TOTAL};

@@ -102,7 +102,12 @@ body.light .batch-options,body.light .batch-modal :is(input,select,textarea){bor
 .batch-uncertain{color:var(--danger)}
 .batch-auto-row{display:flex;align-items:center;gap:8px;font-size:12px;overflow-wrap:anywhere;max-height:4em;overflow:auto;padding:6px 12px;border-top:1px solid var(--line);user-select:text;flex-shrink:0}
 .batch-auto-row button{white-space:nowrap;flex-shrink:0}
-#batch-auto.error{color:var(--danger)}
+#batch-recovery{max-height:none;flex-wrap:wrap;gap:4px 8px}
+#batch-recovery-info{flex:1 1 0;min-width:0}
+#batch-recovery-feedback:empty{display:none}
+#batch-recovery-feedback:not(:empty){flex:none;padding:5px 12px;font-size:12px;overflow-wrap:anywhere;user-select:text}
+#batch-auto.error,#batch-recovery-info.error,#batch-recovery-feedback.error{color:var(--danger)}
+@media(max-width:620px){#batch-recovery-info{flex-basis:100%}}
 #batch-retry-body p{white-space:pre-line}
 #batch-retry-body select{max-width:100%}
 #batch-retry-body .check-label{white-space:normal}

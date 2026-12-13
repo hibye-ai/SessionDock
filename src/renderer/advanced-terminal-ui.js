@@ -60,22 +60,66 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
   const automation=dialog('automation-dialog','명령 자동화'),name=input('name','장비 점검'),steps=node('div',undefined,'automation-steps'),destination=input('outputFile');destination.readOnly=true;
   const hint=node('p','','field-hint'),status=node('output','','automation-status');status.setAttribute('aria-live','polite');
   automation.body.append(hint,label('작업 이름',name),steps);
-  const types=[['sendLine','명령 전송'],['waitFor','문자 대기'],['expectSend','대기 후 응답'],['capture','결과 읽기'],['sleep','잠시 대기']];
-  function addStep(step={type:'sendLine'}){
-    const r=node('div',undefined,'automation-step'),kind=select('type',types,step.type),text=input('text',step.text||''),pattern=input('pattern',step.pattern||''),timeout=input('timeout',String((step.timeoutMs||10000)/1000),'number');
-    r.originalStep=structuredClone(step);if(step.pattern&&typeof step.pattern!=='string')r.flowStep=structuredClone(step);
-    if(!types.some(([type])=>type===step.type)){kind.add(new Option('불러온 조건 분기',step.type));kind.value=step.type;r.flowStep=structuredClone(step);}
-    timeout.min='.1';timeout.max='300';timeout.step='.1';text.maxLength=32768;pattern.maxLength=1024;
-    const response=label('보낼 명령 / 응답',text),expect=label('기다릴 문자',pattern),seconds=label('대기 시간 (초)',timeout);
-    const update=()=>{response.classList.toggle('hidden',!['sendLine','expectSend'].includes(kind.value));expect.classList.toggle('hidden',!['waitFor','expectSend','capture'].includes(kind.value));};
+  const types=[['sendLine','명령 전송'],['send','전송 (Enter 없음)'],['waitFor','문자 대기'],['expectSend','대기 후 응답'],['capture','결과 읽기'],['sleep','잠시 대기']];
+  function stepField(name,value){
+    // An <input> silently joins lines in imported commands and literal delimiters.
+    if(!/[\r\n]/.test(value))return input(name,value);
+    const area=node('textarea');area.name=name;area.value=value;return area;
+  }
+  function stepValue(field,original){
+    // Textareas expose LF even for CR and CRLF. Keep imported separators in order.
+    if(field.tagName!=='TEXTAREA')return field.value;
+    const endings=String(original).match(/\r\n|[\r\n]/g)||[];
+    let index=0;
+    return field.value.replace(/\n/g,()=>endings[index++]??'\n');
+  }
+  function addStep(step={type:'sendLine'},imported=false){
+    const r=node('div',undefined,'automation-step'),kind=select('type',types,step.type);
+    const editable=()=>types.some(([type])=>type===kind.value);
+    if(!editable()){kind.add(new Option('불러온 조건 분기',step.type));kind.value=step.type;}
+    // Match AutomationService's literal-first interpretation. Keep the wrapper and its flags.
+    const key=typeof step.pattern?.literal==='string'?'literal':typeof step.pattern?.regex==='string'?'regex':null;
+    const source=key?step.pattern[key]:typeof step.pattern==='string'?step.pattern:'';
+    const text=stepField('text',step.text||''),pattern=stepField('pattern',source);
+    // The service defaults imported waits to 30s and sleeps to 0. New rows start at 10s.
+    const ms=step.type==='sleep'?(step.durationMs??0):(step.timeoutMs??(imported?30000:10000));
+    const timeout=input('timeout',String(ms/1000),'number');
+    const initial={text:text.value,pattern:pattern.value,timeout:timeout.value};
+    timeout.min='0';timeout.max='300';timeout.step='.001';text.maxLength=65536;pattern.maxLength=2048;
+    const title=key==='regex'?'기다릴 정규식'+(step.pattern.flags?' ('+step.pattern.flags+')':''):'기다릴 문자';
+    const response=label('보낼 명령 / 응답',text),expect=label(title,pattern),seconds=label('대기 시간 (초)',timeout);
+    const hasText=()=>['send','sendLine','expectSend'].includes(kind.value);
+    const hasPattern=()=>['waitFor','expectSend','capture'].includes(kind.value);
+    const update=()=>{
+      response.classList.toggle('hidden',!hasText());
+      expect.classList.toggle('hidden',!hasPattern());
+      seconds.classList.toggle('hidden',!editable());
+      timeout.disabled=!editable();
+    };
+    r.readStep=()=>{
+      // Only unsupported branches are opaque. Merge visible edits onto same-type imports;
+      // preserve untouched JSON (including the original line endings).
+      const same=imported&&kind.value===step.type;
+      const result=same?structuredClone(step):{type:kind.value};
+      if(!editable())return result;
+      if(hasText()&&(!same||text.value!==initial.text))result.text=stepValue(text,step.text);
+      if(hasPattern()&&(!same||pattern.value!==initial.pattern)){
+        const value=stepValue(pattern,source);
+        result.pattern=key?{...step.pattern,[key]:value}:value;
+      }
+      if(!same||timeout.value!==initial.timeout){
+        result[kind.value==='sleep'?'durationMs':'timeoutMs']=Math.round(Number(timeout.value)*1000);
+      }
+      return result;
+    };
     kind.addEventListener('change',update);r.append(label('동작',kind),response,expect,seconds,button('삭제',()=>r.remove(),'text-button'));steps.append(r);update();
   }
   const outputRow=node('div',undefined,'input-with-button');outputRow.append(destination,button('저장 위치…',async()=>{const path=await api.chooseAutomationOutput();if(path)destination.value=path;}),button('해제',()=>destination.value='','text-button'));
-  const tools=node('div',undefined,'automation-tools');tools.append(button('단계 추가',()=>addStep()),button('불러오기…',async()=>{const flow=await api.openAutomationFlow();if(!flow)return;name.value=flow.name||'장비 점검';steps.replaceChildren();for(const step of flow.steps||[])addStep(step);}),button('저장…',async()=>{await api.saveAutomationFlow(readFlow());toast('자동화 작업을 저장했습니다.');}));
+  const tools=node('div',undefined,'automation-tools');tools.append(button('단계 추가',()=>addStep()),button('불러오기…',async()=>{const flow=await api.openAutomationFlow();if(!flow)return;name.value=flow.name||'장비 점검';steps.replaceChildren();for(const step of flow.steps||[])addStep(step,true);}),button('저장…',async()=>{await api.saveAutomationFlow(readFlow());toast('자동화 작업을 저장했습니다.');}));
   automation.body.append(tools,label('결과 저장 파일 (선택)',outputRow),status);automation.submit.textContent='현재 탭에서 실행';
   function active(){const c=state.connections.get(state.active);if(!c||c.status!=='connected')throw new Error('자동화할 연결된 탭을 선택해 주세요.');return c;}
   function current(c,id){return c.id===id&&state.connections.get(id)===c&&c.status==='connected'&&!c.closing&&!c.manualDisconnect&&!c.reconnecting&&!c.reconnectOperation;}
-  function readFlow(){return {name:name.value.trim(),steps:[...steps.children].map(r=>{const kind=r.querySelector('[name=type]').value;if(r.flowStep&&kind===r.flowStep.type)return structuredClone(r.flowStep);const text=r.querySelector('[name=text]').value,pattern=r.querySelector('[name=pattern]').value,timeoutMs=Math.round(Number(r.querySelector('[name=timeout]').value)*1000);return {...(r.originalStep?.type===kind?r.originalStep:{}),type:kind,text,pattern,timeoutMs,...(kind==='sleep'?{durationMs:timeoutMs}:{})};})};}
+  function readFlow(){return {name:name.value.trim(),steps:[...steps.children].map(row=>row.readStep())};}
   automation.f.addEventListener('submit',async event=>{event.preventDefault();automation.submit.disabled=true;try{
     const c=active(),connectionId=c.id,flow=readFlow();
     if(!flow.steps.length)throw new Error('실행할 단계를 추가해 주세요.');
