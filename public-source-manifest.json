@@ -274,7 +274,7 @@
     },
     {
       "path": "src/lib/batch-retry.cjs",
-      "sha256": "8d3c7c4fab14d557036cd3f68c1fcd252e9f9cc4fa135ad273364ae440e1aa13"
+      "sha256": "a6b691c790791b1d9fcac84d8687935bb0a59463c04d5d6366b9dda6fed7171a"
     },
     {
       "path": "src/lib/batch-search.cjs",
@@ -672,7 +672,7 @@
     },
     {
       "path": "tests/batch-retry.test.cjs",
-      "sha256": "17543ef095f6f7fc9762c9005e76c0071a12272de85625a291ec592abb8864f7"
+      "sha256": "4f3979b6dd9d5b9a787178ba73fa7136541997f07bc4e2c4fb66cbbaac7b8392"
     },
     {
       "path": "tests/batch-timing.test.cjs",

@@ -59,7 +59,7 @@ function retryPlan(job,{choices,keys=[]}){
       if(action!=='restart')invalid();
     }else if(uncertain?!['resend','skip'].includes(action):action!=='include')invalid();
     const group=groups.get(groupIndex);
-    const start=row.restartRequired?0:commandIndex-Number(action==='resend');
+    const start=row.restartRequired?0:commandIndex-Number(commandIndex>0&&action==='resend');
     if((enablePending||row.setupPending||row.changePending||row.beforeSetup)&&action==='skip')invalid();
     if(start===group.commands.length||group.setup.length===group.commands.length)continue;
     // Every prior setup step must have returned successfully on this attempt.

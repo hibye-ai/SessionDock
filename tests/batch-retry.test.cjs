@@ -199,6 +199,21 @@ for(const protocol of ['ssh','telnet'])test(protocol+' reconnect restores setup 
   ]);
 });
 
+test('pending separate enable and login failure share one unchanged approval group',()=>{
+  const {groups}=normalized(['show clock','show version',ordinary],{useEnable:true,pagingMode:'cisco'});
+  const row={status:'error',host:'127.0.0.1',groupIndex:0};
+  const failed=failedSnapshot({groups,rows:[
+    {...row,id:'0',port:3000,commandIndex:1,enableAttempted:true,enablePending:true},
+    {...row,id:'1',port:3001,commandIndex:0}
+  ]});
+  const {plan}=retryPlan({failed,credentialBindings:new Map()},{choices:choices('resend','include')});
+  const approved=publicPlan(plan);
+  assert.equal(approved.groups.length,1);
+  assert.deepEqual(approved.groups[0].targets.map(t=>[t.port,t.action]),[[3000,'resend'],[3001,'include']]);
+  assert.deepEqual(approved.groups[0].commands,groups[0].commands);
+  assert.equal(approved.commandCount,10);
+});
+
 test('reaching an inline session change requires explicit review of the whole original list',()=>{
   for(const step of ['enable','EN','en 0','Enable 15',paging,'Ter Len 0',huawei]){
     const group=normalized(['show clock',step,ordinary]).groups[0];
