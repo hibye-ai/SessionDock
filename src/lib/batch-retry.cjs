@@ -18,8 +18,8 @@ function retryOptions(job){
   return {
     jobId:job.id,
     groups:[...groups.values()].map(g=>({index:g.index,name:g.name,protocol:g.profile.protocol,
-      commands:g.commands,enableCommand:g.enableCommand,key:g.profile.authType==='key'&&!g.credentialId})),
-    rows
+      commands:[...g.commands],enableCommand:g.enableCommand,key:g.profile.authType==='key'&&!g.credentialId})),
+    rows:rows.map(row=>({...row}))
   };
 }
 

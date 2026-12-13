@@ -24,6 +24,7 @@ test('retry binds each endpoint to a command ordinal even with identical command
   const data=service.preview({retryJobId});
   assert.deepEqual(data.rows.map(r=>r.port),[3000,3001,3002,3003]);
   assert(!JSON.stringify(data).includes('prior'));
+  data.rows[0].port=1234;data.groups[0].commands[0]='changed';
   const input={retryJobId,choices:choices('include','resend','skip','skip')};
   const plan=service.preview(input);
   assert.deepEqual(plan.groups.map(g=>[g.name,g.targets.map(t=>t.port),g.commands]),[
@@ -60,4 +61,27 @@ test('retry uses the complete job beyond filtered pages',async t=>{
   const {service,retryJobId}=await mixed(t,[...Array(105).fill(0),'success']);
   assert.equal(service.rows({jobId:retryJobId,status:'success'}).total,1);
   assert.equal(service.preview({retryJobId}).rows.length,105);
+});
+
+test('loopback disconnect never advances silently and a changed key blocks the new job',async t=>{
+  const {batchFixture}=require('../scripts/batch-fixture.cjs');
+  const peer=await batchFixture();
+  let changed=false;
+  const service=new BatchService({autoTrustHostKey:true,knownHosts:{get:()=>changed?'different-key':null}});
+  t.after(async()=>{await service.close();await peer.close();});
+  const plan=service.preview({groups:[{name:'종료',username:peer.username,targets:peer.host+':'+peer.port,
+    commands:'echo BEFORE\nexit\necho AFTER',quietMs:150,timeoutMs:3000,prompt:'device#'}]});
+  service.start(plan.token,{password:peer.password});
+  await service.job.finished;
+  const retryJobId=service.job.id;
+  assert.deepEqual(peer.metrics.commands,['echo BEFORE','exit']);
+  assert.equal(service.preview({retryJobId}).rows[0].commandIndex,2);
+  assert.throws(()=>service.preview({retryJobId,choices:choices('include')}));
+  const next=service.preview({retryJobId,choices:choices('skip')});
+  assert.deepEqual(next.groups[0].commands,['echo AFTER']);
+  changed=true;
+  service.start(next.token,{password:peer.password});
+  await service.job.finished;
+  assert.equal(service.job.rows[0].failureCode,'HOST_KEY_CHANGED');
+  assert.deepEqual(peer.metrics.commands,['echo BEFORE','exit']);
 });
