@@ -987,11 +987,39 @@ function attachConnection(result, profile) {
   switchView('sessions');
   const buffered = drainUnknownEvents(result.id); buffered.forEach(handleEvent); renderSessions();
 }
+function paneMetaText(c) {
+  const proto = c.protocol === 'telnet' ? 'Telnet' : 'SSH';
+  const defaultPort = c.protocol === 'telnet' ? 23 : 22;
+  const host = c.host || '';
+  const port = c.port && Number(c.port) !== defaultPort ? `:${c.port}` : '';
+  return host ? `${proto} · ${host}${port}` : proto;
+}
+function syncPaneHeading(c) {
+  if (!c?.pane) return;
+  const visual = tabVisualState(c);
+  c.pane.dataset.status = visual.key;
+  const dot = c.pane.querySelector('.pane-heading > .tiny-dot');
+  if (dot) dot.title = visual.label;
+  const title = c.pane.querySelector('.pane-heading .pane-title');
+  if (title && title.textContent !== c.name) title.textContent = c.name;
+  const meta = c.pane.querySelector('.pane-heading .pane-meta');
+  const nextMeta = paneMetaText(c);
+  if (meta && meta.textContent !== nextMeta) { meta.textContent = nextMeta; meta.title = nextMeta; }
+}
 function createTerminal(id, session, logLoss) {
-  const pane = el('div', 'terminal-pane'); pane.dataset.connectionId = id; const heading = el('div', 'pane-heading');
-  const leaveSplit=button('독립 탭으로 분리','detach','pane-unsplit pane-detach icon-button',()=>{if(!state.connections.has(pane.dataset.connectionId))return;detachPaneFromSplit(pane.dataset.connectionId);});
-  leaveSplit.addEventListener('mousedown',event=>event.stopPropagation());leaveSplit.addEventListener('dragstart',event=>event.preventDefault());
-  heading.append(el('span', 'tiny-dot'), el('span', 'pane-title', session.name),leaveSplit); const mount = el('div', 'terminal-mount'),body=el('div','terminal-body'),gutter=el('div','terminal-gutter hidden');gutter.setAttribute('aria-hidden','true');body.append(gutter,mount);pane.append(heading,body);
+  const pane = el('div', 'terminal-pane'); pane.dataset.connectionId = id; pane.dataset.status = 'connecting';
+  const heading = el('div', 'pane-heading');
+  const leaveSplit = button('독립 탭으로 분리', 'detach', 'pane-unsplit pane-detach icon-button', () => { if (!state.connections.has(pane.dataset.connectionId)) return; detachPaneFromSplit(pane.dataset.connectionId); });
+  const closePane = button('이 세션 탭 닫기', 'close', 'pane-close icon-button', () => { if (!state.connections.has(pane.dataset.connectionId)) return; closeTerminal(pane.dataset.connectionId).catch(showError); });
+  for (const btn of [leaveSplit, closePane]) {
+    btn.addEventListener('mousedown', event => event.stopPropagation());
+    btn.addEventListener('dragstart', event => event.preventDefault());
+  }
+  const actions = el('span', 'pane-actions'); actions.append(leaveSplit, closePane);
+  const meta = el('span', 'pane-meta', paneMetaText({ protocol: session.protocol || 'ssh', host: session.host, port: session.port }));
+  meta.title = meta.textContent;
+  heading.append(el('span', 'tiny-dot'), el('span', 'pane-title', session.name), meta, actions);
+  const mount = el('div', 'terminal-mount'), body = el('div', 'terminal-body'), gutter = el('div', 'terminal-gutter hidden'); gutter.setAttribute('aria-hidden', 'true'); body.append(gutter, mount); pane.append(heading, body);
   const terminal = new Terminal({ ...terminalAppearance(state.settings,session), theme: state.terminalTheme, allowTransparency: true, allowProposedApi: true, convertEol: false, minimumContrastRatio: terminalContrast(state.settings), screenReaderMode: false });
   const fit = new FitAddon(), search = new SearchAddon(); terminal.loadAddon(fit); terminal.loadAddon(search); $('terminal-panes').append(pane); terminal.open(mount);
   const record = { id, sessionId: session.id, profile: { ...session }, protocol:session.protocol||'ssh', name: session.name, host: session.host, port:session.port, username:session.username, status: 'connecting', terminal, fit, search, pane, mount, logging: false, overlay: null, reconnectTimer: null, manualDisconnect: false, reconnecting: false, everConnected: false, telnetFallback: false };
@@ -1205,6 +1233,7 @@ function renderTabs() {
     icon,
     tabVisualState(c) {
       const visual = tabVisualState(c);
+      syncPaneHeading(c);
       const showState = !['connected', 'disconnected'].includes(c.status) && !(c.status === 'error' && !c.authCancelled);
       return {
         key: visual.key,
@@ -1367,6 +1396,7 @@ function applyLogLoss(c, loss) {
   c.logJournalFailed = !!loss.persistenceFailed;
 }
 function updateStatus() {
+  for (const record of state.connections.values()) syncPaneHeading(record);
   $('toggle-log').classList.toggle('active',!!state.connections.get(state.active)?.logging);$('toggle-log').title=state.connections.get(state.active)?.logPath||'현재 세션 로그 저장';
   const c=state.emptyWorkspace?null:state.connections.get(state.active); const logNote=[c?.logIncomplete?`로그 불완전 · 손실/미확인 최대 ${c.logDroppedBytes||0} 바이트 · 미확인 ${c.logUnconfirmedBytes||0} 바이트${c.logLossCount?` · ${c.logLossCount}회`:''}${c.logLossAt?` · ${new Date(c.logLossAt).toLocaleString()}`:''}${c.logError?` · ${c.logError}`:''}`:'',c?.logJournalFailed?'로그 손실 기록 저장/불러오기 실패 · 재시작 후 경고를 복원하지 못할 수 있습니다.':''].filter(Boolean).join(' · '); $('toggle-log').title=logNote || c?.logPath || '현재 세션 로그 저장';
   const names={connected:'연결됨',connecting:'연결 중',disconnected:'연결 종료',error:c?.authCancelled?'연결 취소':'연결 실패'};
@@ -1740,12 +1770,15 @@ function syncCommandPrivacy(){
 // (amber, with the live target count) or is protected (sensitive input).
 function updateCommandTargetLabel(){
   const scope=$('command-target').value,c=state.emptyWorkspace?null:state.connections.get(state.active),label=$('command-target-label');
-  const sensitive=isSensitiveConnection(c)||commandInputSensitive,broadcast=!sensitive&&scope!=='active',count=broadcast?commandTargets(scope).length:0;
+  const sensitive=isSensitiveConnection(c)||commandInputSensitive,broadcast=!sensitive&&scope!=='active',targets=broadcast?commandTargets(scope):[],count=targets.length;
   label.textContent=sensitive?`${c?.authenticationPrompt?.sensitive?'인증 입력 감지':'민감 입력'} · 이력 제외 · 현재 세션만`:scope==='split'?(count?`현재 분할 화면 ${count}개 · 전송 전 확인`:'현재 분할 화면에 연결된 세션 없음'):scope==='all'?`모든 연결 ${count}개 · 전송 전 확인`:scope==='selected'?(count?`선택한 탭 ${count}개 · 전송 전 확인`:'연결된 선택 탭 없음 · 탭을 Ctrl+클릭'):'현재 세션으로 전송';
   label.title=sensitive?'':'여러 세션 전송은 실행 전에 대상 목록과 명령을 다시 확인합니다.';
   label.classList.toggle('hidden',!sensitive&&!broadcast);
   $('command-bar').classList.toggle('broadcast',broadcast);$('command-bar').classList.toggle('sensitive',sensitive);
   $('tabbar')?.setAttribute('data-broadcast',broadcast?scope:'');
+  $('terminal-panes')?.setAttribute('data-broadcast',broadcast?scope:'');
+  const targetSet = new Set(targets.map(item => item.id));
+  for (const record of state.connections.values()) record.pane?.classList.toggle('broadcast-target', broadcast && targetSet.has(record.id));
   updateSnippetAvailability();
 }
 async function sendCommand(command,forceAll=false,targetOverride=null,title='명령어 전송 확인',forceConfirm=false,targetLabel=''){
@@ -2019,7 +2052,7 @@ async function reconnectTerminal(c, { automatic = false } = {}) {
     // acknowledge output belonging to `result.id`.
     try { c.stream?.reset(result.id); } catch {}
     c.name = profile.name; c.host = profile.host; c.port = profile.port; c.username = profile.username; c.protocol = profile.protocol || 'ssh';
-    c.pane.dataset.connectionId = result.id; c.pane.querySelector('.pane-heading .pane-title').textContent = c.name;
+    c.pane.dataset.connectionId = result.id; syncPaneHeading(c);
     c.overlay?.remove(); c.overlay = null;
     c.terminal.options = terminalAppearance(state.settings,profile);
     c.terminal.writeln('\r\n\x1b[90m재접속 중…\x1b[0m');

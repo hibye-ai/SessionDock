@@ -129,7 +129,7 @@ function makeBadge(doc, options, state, group, panes, container, label) {
   badge.className = 'split-tab-badge';
   badge.tabIndex = -1;
   badge.draggable = true;
-  badge.title = '분할 탭 활성화 · 드래그해 순서 이동 · 우클릭 메뉴';
+  badge.title = `${group.axis === 'rows' ? '상하' : '좌우'} 분할 탭 (${panes.length}개) · 클릭해 활성화 · 드래그해 순서 이동 · 우클릭 메뉴`;
   badge.setAttribute('aria-label', label);
   paintIcon(badge, options.icon, group.axis === 'rows' ? 'splitRows' : 'split', group.axis === 'rows' ? '⊟' : '◫');
   badge.addEventListener('click', () => {
@@ -253,6 +253,7 @@ export function renderSplitTabBar(options) {
       container.className = 'split-tab-group';
       container.dataset.groupId = String(group.id);
       container.dataset.splitAxis = group.axis || 'columns';
+      container.dataset.paneCount = String(panes.length);
       container.setAttribute('role', 'group');
       const label = '분할 탭 · ' + panes.map(pane => pane.view.name).join(', ');
       container.setAttribute('aria-label', label);

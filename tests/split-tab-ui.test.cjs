@@ -222,7 +222,7 @@ test('split badge is a button, opens its group or last pane, and passes the grou
   assert.equal(badgeFor().type, 'button');
   assert.equal(badgeFor().tabIndex, -1);
   assert.equal(badgeFor().draggable, true);
-  assert.equal(badgeFor().title, '분할 탭 활성화 · 드래그해 순서 이동 · 우클릭 메뉴');
+  assert.equal(badgeFor().title, '상하 분할 탭 (2개) · 클릭해 활성화 · 드래그해 순서 이동 · 우클릭 메뉴');
   assert.equal(badgeFor().getAttribute('aria-hidden'), null);
   assert.equal(badgeFor().fire('contextmenu').defaultPrevented, false);
   badgeFor().fire('click');
@@ -243,6 +243,29 @@ test('split badge is a button, opens its group or last pane, and passes the grou
   const event = badgeFor().fire('contextmenu');
   assert.equal(event.defaultPrevented, true);
   assert.deepEqual(menu, { event, group: options.groups[1], badge: badgeFor() });
+});
+
+test('split groups expose pane counts and directional badge titles for two, three, and four panes', t => {
+  const { tabsEl, options, tab } = stripHarness(t);
+  const group = () => tabsEl.querySelector('.split-tab-group');
+  const badge = () => group().querySelector('.split-tab-badge');
+  assert.equal(group().dataset.paneCount, '2');
+  assert.equal(tab('a').dataset.paneCount, undefined);
+  assert.match(badge().title, /^상하 분할 탭 \(2개\) · 클릭해 활성화/);
+
+  options.connections.set('d', { id: 'd', name: '새 패인' });
+  options.groups[1] = { ...options.groups[1], axis: 'columns', paneIds: ['b', 'c', 'd'] };
+  renderSplitTabBar(options);
+  assert.equal(group().dataset.paneCount, '3');
+  assert.equal(group().dataset.splitAxis, 'columns');
+  assert.equal(group().querySelectorAll('.terminal-tab').length, 3);
+  assert.equal(badge().title, '좌우 분할 탭 (3개) · 클릭해 활성화 · 드래그해 순서 이동 · 우클릭 메뉴');
+
+  options.connections.set('e', { id: 'e', name: '네 번째 패인' });
+  options.groups[1] = { ...options.groups[1], paneIds: ['b', 'c', 'd', 'e'] };
+  renderSplitTabBar(options);
+  assert.equal(group().dataset.paneCount, '4');
+  assert.match(badge().title, /^좌우 분할 탭 \(4개\)/);
 });
 
 test('badge drag reorders the entire group against a standalone tab, not panes or the empty strip', t => {
@@ -524,5 +547,10 @@ test('desktop entry preserves stable menu selectors and the split command target
   assert.match(css, /#tabs\.detach-drop-target/);
   assert.match(css, /\.split-tab-badge \{[^}]*cursor: grab/);
   assert.match(css, /\.split-tab-group\.dragging \{ opacity: \.55; \}/);
+  assert.match(css, /\.split-tab-group\[data-pane-count\]:not\(\[data-pane-count="2"\]\) > \.terminal-tab \{[^}]*min-width: 72px; max-width: 132px;/);
+  assert.match(css, /\.terminal-pane\[data-status="connected"\] \.pane-heading > \.tiny-dot \{[^}]*var\(--success\)/);
+  assert.match(css, /\.terminal-panes\[data-broadcast="split"\] \.terminal-pane\.in-split\.broadcast-target \.pane-heading \{[^}]*box-shadow: inset 0 2px var\(--broadcast\)/);
+  assert.match(css, /\.split-divider\[data-axis="columns"\]::after \{ width: 2px; height: 28px;/);
+  assert.match(css, /\.split-divider\[data-axis="rows"\]::after \{ width: 28px; height: 2px;/);
   assert.match(css, /\.tabbar\[data-broadcast=split\] \.split-tab-group\.active \.terminal-tab\.connected/);
 });

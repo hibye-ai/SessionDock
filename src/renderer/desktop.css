@@ -300,20 +300,42 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .tab-group-mark { display: none; align-items: center; justify-content: center; width: 14px; height: 14px; flex-shrink: 0; border-radius: 3px; background: var(--broadcast-bg); color: var(--broadcast); border: 1px solid var(--broadcast); font: 600 10px/1 'Segoe UI', sans-serif; }
 .terminal-tab.command-selected .tab-group-mark { display: inline-flex; }
 .terminal-tab.command-selected { box-shadow: inset 0 -2px color-mix(in srgb, var(--broadcast) 55%, transparent); }
-/* A split tab stays on the same baseline as the standalone 29px tabs. */
-.split-tab-group { position: relative; display: inline-flex; align-items: flex-end; flex-shrink: 0; height: 30px; margin: 0 2px; border: 1px solid var(--control-line); border-bottom: 0; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--panel) 72%, var(--bg)); }
-.split-tab-group > .terminal-tab { height: 29px; min-width: 88px; max-width: 170px; padding-left: 7px; gap: 4px; border: 0; border-radius: 0; }
-.split-tab-group > .terminal-tab + .terminal-tab::before { display: block; }
+/* Split tabs follow the same neutral editor-tab language as standalone tabs:
+   29px height, no outer box on inactive groups, pure terminal surface when
+   active, and the 2px teal accent strictly on the focused segment's top edge. */
+.split-tab-group {
+  --split-tab-sep: color-mix(in srgb, var(--control-line) 65%, transparent);
+  --split-tab-fill: color-mix(in srgb, var(--text) 4%, transparent);
+  position: relative; display: inline-flex; align-items: stretch; flex-shrink: 0;
+  height: 29px; margin: 0 1px; border: 1px solid transparent; border-bottom: 0;
+  border-radius: 4px 4px 0 0; background: var(--split-tab-fill);
+}
+.split-tab-group:not(.active):hover { background: var(--hover); }
+.split-tab-group > .terminal-tab { height: 28px; min-width: 84px; max-width: 168px; padding: 0 4px 0 6px; gap: 5px; border: 0; border-radius: 0; background: transparent; }
+.split-tab-group > .terminal-tab:not(.active):hover { background: transparent; color: var(--text); }
+/* The data attribute is present on real split groups only, so this is 3 or more. */
+.split-tab-group[data-pane-count]:not([data-pane-count="2"]) > .terminal-tab { min-width: 72px; max-width: 132px; padding: 0 4px 0 5px; gap: 4px; }
+.split-tab-group > .terminal-tab + .terminal-tab::before {
+  display: block; top: 50%; left: 0; width: 1px; height: 11px; transform: translateY(-50%);
+  background: var(--split-tab-sep); pointer-events: none;
+}
 .split-tab-group > .terminal-tab.active::after { display: none; }
-.split-tab-badge { display: inline-flex; width: 24px; height: 29px; flex: 0 0 24px; align-items: center; justify-content: center; cursor: grab; background: transparent; border: 0; border-right: 1px solid var(--control-line); border-radius: 0; padding: 0; color: var(--muted); }
-.split-tab-badge:hover { background: var(--hover); color: var(--text); }
+.split-tab-badge { position: relative; display: inline-flex; width: 22px; height: 28px; flex: 0 0 22px; align-items: center; justify-content: center; cursor: grab; background: transparent; border: 0; border-radius: 3px 0 0 0; padding: 0 1px 0 5px; color: var(--subtle); }
+.split-tab-badge:hover { background: transparent; color: var(--text); }
 .split-tab-group.dragging { opacity: .55; }
-.split-tab-badge svg { width: 13px; height: 13px; }
+.split-tab-group.dragging > .split-tab-badge, .split-tab-badge:active { cursor: grabbing; }
+.split-tab-badge svg { width: 12px; height: 12px; stroke-width: 1.55; }
 .split-tab-group.active { border-color: var(--line); background: var(--terminal-surface, var(--terminal)); }
-.split-tab-group.active::after { content: ''; position: absolute; z-index: 1; inset: -1px -1px auto; height: 2px; border-radius: 3px 3px 0 0; background: var(--accent); pointer-events: none; }
-.split-tab-group.active > .split-tab-badge:not(:hover) { color: var(--accent); }
-.split-tab-group.active > .terminal-tab:not(.active):not(:hover) { color: color-mix(in srgb, var(--text) 72%, var(--muted)); }
-.split-tab-group.active > .terminal-tab.active { background-color: color-mix(in srgb, var(--terminal-surface, var(--terminal)) 86%, var(--accent)); color: var(--text); }
+.split-tab-group.active > .split-tab-badge { color: var(--muted); }
+.split-tab-group.active > .split-tab-badge:hover { color: var(--text); }
+.split-tab-group.active > .terminal-tab:not(.active) { color: var(--muted); }
+.split-tab-group.active > .terminal-tab:not(.active):hover { color: var(--text); }
+.split-tab-group.active > .terminal-tab.active { color: var(--text); background: transparent; }
+.split-tab-group.active > .terminal-tab.active::after {
+  display: block; content: ''; position: absolute; left: 0; right: 0; top: -1px;
+  height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); pointer-events: none;
+}
+.split-tab-group.active > .terminal-tab.active .tab-label { font-weight: 600; }
 #tabs .split-tab-group[data-drop-side="before"] { box-shadow: inset 3px 0 var(--accent); }
 #tabs .split-tab-group[data-drop-side="after"] { box-shadow: inset -3px 0 var(--accent); }
 #tabs.detach-drop-target { outline: 1px dashed var(--accent); outline-offset: -2px; background: var(--accent-bg); }
@@ -341,25 +363,52 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .terminal-panes.docked { display: block; overflow: hidden; }
 .terminal-panes.docked .terminal-pane { position: absolute; }
 .terminal-panes .dock-divider { bottom: auto; right: auto; }
-.terminal-dock-preview { position: absolute; z-index: 9; pointer-events: none; background: var(--dock-preview); border: 2px solid var(--accent); box-shadow: inset 0 0 0 1px #ffffff24; display: flex; align-items: center; justify-content: center; }
-.terminal-dock-preview span { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 5px 10px; font-size: 12px; box-shadow: var(--shadow); }
+.terminal-dock-preview { position: absolute; z-index: 9; pointer-events: none; background: var(--dock-preview); border: 1.5px solid var(--accent); display: flex; align-items: center; justify-content: center; }
+.terminal-dock-preview span { max-width: calc(100% - 8px); padding: 5px 9px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; font-weight: 500; text-align: center; word-break: keep-all; box-shadow: 0 2px 8px #0003; }
 .terminal-tab.dragging, .pane-heading.dragging { opacity: .55; }
 .terminal-pane.in-split .pane-heading { cursor: grab; }
 .split-divider { position: absolute; z-index: 3; background: var(--line); touch-action: none; }
 .split-divider:hover, .split-divider:focus-visible { background: var(--accent); outline: none; }
 .split-divider[data-axis="columns"] { top: 0; bottom: 0; width: 4px; cursor: col-resize; }
 .split-divider[data-axis="rows"] { left: 0; right: 0; height: 4px; cursor: row-resize; }
+.split-divider:is(:hover, :focus-visible)::after {
+  content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  border-radius: 1px; background: color-mix(in srgb, var(--terminal) 68%, var(--accent)); pointer-events: none;
+}
+.split-divider[data-axis="columns"]::after { width: 2px; height: 28px; }
+.split-divider[data-axis="rows"]::after { width: 28px; height: 2px; }
 .terminal-pane { display: flex; flex-direction: column; position: relative; min-width: 0; min-height: 0; padding: 3px 2px 1px 7px; overflow: hidden; }
 .split .terminal-pane { border: 1px solid var(--line); padding-top: 0; }
-.split .terminal-pane.active { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-.pane-heading { height: 26px; display: flex; align-items: center; gap: 7px; font-size: 11px; background: var(--panel); border-bottom: 1px solid var(--line); margin: 0 -2px 4px -7px; padding-left: 8px; color: var(--muted); flex-shrink: 0; }
-.terminal-pane.active .pane-heading { color: var(--text); box-shadow: inset 0 2px var(--accent); }
+.split .terminal-pane.active { border-color: var(--control-line); }
+.pane-heading { height: 24px; display: flex; align-items: center; gap: 6px; font-size: 11px; background: var(--panel); border-bottom: 1px solid var(--line); margin: 0 -2px 4px -7px; padding: 0 4px 0 8px; color: var(--muted); flex-shrink: 0; }
+.terminal-pane.active .pane-heading { color: var(--text); background: var(--panel); box-shadow: inset 0 2px var(--accent); }
+.terminal-panes[data-broadcast="split"] .terminal-pane.in-split.broadcast-target .pane-heading {
+  background-color: var(--panel); background-image: linear-gradient(var(--broadcast-bg), var(--broadcast-bg));
+  box-shadow: inset 0 2px var(--broadcast);
+}
 .terminal-pane:not(.in-split) .pane-heading { display: none; }
-.pane-heading .pane-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close) { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; flex: 0 0 22px; border-radius: 3px; color: var(--muted); cursor: pointer; }
-.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close):last-child { margin-right: 3px; }
-.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close) svg { width: 12px; height: 12px; }
+.pane-heading > .tiny-dot {
+  width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%;
+  border: 1.5px solid var(--subtle); background: transparent; box-shadow: none;
+}
+.terminal-pane[data-status="connected"] .pane-heading > .tiny-dot { background: var(--success); border-color: var(--success); }
+.terminal-pane:is([data-status="connecting"], [data-status="auth-waiting"]) .pane-heading > .tiny-dot { border-color: var(--accent); }
+.terminal-pane[data-status="error"] .pane-heading > .tiny-dot { border-color: var(--danger); }
+.terminal-pane[data-status="disconnected"] .pane-heading > .tiny-dot { border-color: var(--subtle); }
+.pane-heading .pane-title, .pane-heading .pane-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-heading .pane-title { flex: 0 1 auto; font-weight: 500; }
+.terminal-pane.active .pane-heading .pane-title { font-weight: 600; }
+.pane-heading .pane-meta { flex: 0 2 auto; max-width: 45%; font-size: 10.5px; color: var(--subtle); opacity: .82; font-variant-numeric: tabular-nums; }
+.pane-heading .pane-spacer { flex: 1 1 auto; min-width: 0; }
+.pane-heading .pane-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; flex-shrink: 0; opacity: .45; }
+.terminal-pane:is(.active, :hover, :focus-within) .pane-heading .pane-actions { opacity: .88; }
+.pane-heading .pane-actions:hover { opacity: 1; }
+.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close) { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; flex: 0 0 20px; border-radius: 3px; color: var(--muted); cursor: pointer; }
+.pane-heading > :is(.pane-detach, .pane-unsplit, .pane-close) { margin-left: auto; }
+.pane-heading > :is(.pane-detach, .pane-unsplit, .pane-close) ~ :is(.pane-detach, .pane-unsplit, .pane-close) { margin-left: 0; }
+.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close) svg { width: 11px; height: 11px; }
 .pane-heading :is(.pane-detach, .pane-unsplit, .pane-close):hover { color: var(--text); background: var(--hover); }
+.pane-heading .pane-close:hover { color: var(--danger); background: var(--danger-bg); }
 .empty-workspace.session-drop-target { outline: 2px solid var(--accent); outline-offset: -3px; background: var(--accent-bg); }
 .terminal-mount { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .terminal-body { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; }
@@ -786,7 +835,10 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
   .menu-trigger { padding: 0 7px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .menu-trigger, .icon-button, .primary-button, .secondary-button, .connect-button, .tab-close, .import-option { transition: background-color 100ms, border-color 100ms, color 100ms, opacity 100ms; }
+  .menu-trigger, .icon-button, .primary-button, .secondary-button, .connect-button, .import-option { transition: background-color 100ms, border-color 100ms, color 100ms, opacity 100ms; }
+  .tab-close { transition: opacity .12s, background-color 100ms, color 100ms; }
+  .split-tab-group, .split-tab-badge { transition: background-color .12s, border-color .12s, color .12s; }
+  .pane-heading .pane-actions { transition: opacity .12s; }
 }
 
 /* WindTerm-style focus mode keeps the caption and terminal tabs accessible. */
@@ -814,11 +866,11 @@ body.light .icon-button.active { background: var(--accent-bg); border-color: var
 body.light .secondary-button { border-color: #7b8b9f; }
 body.light .secondary-button:hover:not(:disabled) { background: #e2e9f0; border-color: #4f5f73; }
 body.light .terminal-tab:not(.active):hover { background: #17212e14; }
-body.light .terminal-tab.active::after { height: 3px; }
-body.light .split-tab-group { border-color: #7b8b9f; background: color-mix(in srgb, var(--panel) 65%, #dce3eb); }
-body.light .split-tab-group.active { background: var(--terminal-surface, var(--terminal)); }
-body.light .split-tab-group.active > .terminal-tab:not(.active):not(:hover) { color: color-mix(in srgb, var(--text) 78%, var(--muted)); }
-body.light .split-tab-group.active > .terminal-tab.active { background-color: var(--accent-bg); color: #0b2f33; }
+body.light .terminal-tab.active::after,
+body.light .split-tab-group.active > .terminal-tab.active::after { height: 3px; }
+body.light .split-tab-group { --split-tab-sep: #b7c3d1; --split-tab-fill: #17212e0d; }
+body.light .split-tab-group:not(.active):hover { background: #17212e16; }
+body.light .split-tab-group.active { background: var(--terminal-surface, var(--terminal)); border-color: var(--line); }
 body.light #tabs.detach-drop-target { outline-width: 2px; }
 body.light .filter-tabs .selected, body.light .filter-tabs .selected:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 body.light :is(.session-row, .folder-heading).selected { box-shadow: inset 0 0 0 1px var(--accent); }

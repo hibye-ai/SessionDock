@@ -19,7 +19,7 @@ const tab = (page, id) => page.locator('#tabs ' + tabSelector(id));
 const pane = (page, id) => page.locator('.terminal-pane[data-connection-id="' + id + '"]');
 const divider = (page, axis) => page.locator('#terminal-panes .split-divider[data-axis="' + axis + '"][role="separator"]:visible');
 
-async function launch(t) {
+async function launch(t, { theme } = {}) {
   assert.ok(fs.existsSync(path.join(renderer, 'bundle.js')), 'Build the integrated renderer bundle before running the E2E suite.');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-split-tabs-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -27,7 +27,7 @@ async function launch(t) {
   const profiles = names.map((name, i) => store.saveSession({
     name, host: '192.0.2.' + (10 + i), protocol: 'ssh', port: 22, autoReconnect: false
   }));
-  store.saveSettings({ focusNewTab: true, updateCheckOnStartup: false });
+  store.saveSettings({ focusNewTab: true, updateCheckOnStartup: false, ...(theme ? { theme } : {}) });
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -284,6 +284,15 @@ test('split command target sends only to visible group members, never the backgr
   if (!await entry.isVisible()) await menu(page, 'toggle-command');
   await page.locator('#command-target').selectOption('split');
   assert.equal(await page.locator('.tabbar').getAttribute('data-broadcast'), 'split');
+  const broadcast = page.locator('#terminal-panes[data-broadcast="split"]');
+  await broadcast.waitFor({ state: 'visible' });
+  for (const id of [a, b]) {
+    await broadcast.locator('.terminal-pane.broadcast-target[data-connection-id="' + id + '"]').waitFor({ state: 'visible' });
+  }
+  const targets = await broadcast.locator('.terminal-pane.broadcast-target').evaluateAll(nodes =>
+    nodes.map(node => node.dataset.connectionId).sort());
+  assert.deepEqual(targets, [a, b].sort());
+  assert.equal(await broadcast.locator('.terminal-pane.broadcast-target[data-connection-id="' + c + '"]').count(), 0);
   await page.evaluate(() => { window.splitQA.inputs.length = 0; });
   await entry.fill('show clock');
   await page.locator('#send-command').click();
@@ -345,33 +354,58 @@ test('save and restore after reload recreates both groups and their exact ratios
 });
 
 test('two split tabs and a normal tab fit at 1280×800 and 960×640', async t => {
-  const page = await launch(t);
-  const { a, b, c, d } = await twoGroups(page);
-  const e = await openSession(page, names[4]);
-  for (const [width, height] of [[1280, 800], [960, 640]]) {
-    await page.setViewportSize({ width, height });
-    await page.waitForFunction(({ width, height }) => innerWidth === width && innerHeight === height, { width, height });
-    await joined(page, [a, b], 'columns');
-    await joined(page, [c, d], 'rows');
-    await independent(page, e);
-    assert.equal(await groups(page).count(), 2);
-    for (const [ids, axis] of [[[a, b], 'columns'], [[c, d], 'rows']]) {
-      await showPair(page, ids, axis);
-      const geometry = await page.evaluate(() => ({
-        width: innerWidth,
-        scroll: Math.max(document.body.scrollWidth, document.documentElement.scrollWidth),
-        tabbarHeight: document.getElementById('tabbar').getBoundingClientRect().height,
-        panes: [...document.querySelectorAll('#terminal-panes .terminal-pane')].map(el => ({
-          id: el.dataset.connectionId, width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height
-        }))
-      }));
-      assert.ok(geometry.scroll <= geometry.width, 'horizontal overflow at width ' + width);
-      assert.ok(geometry.tabbarHeight > 0 && geometry.tabbarHeight <= 96, 'unexpected tab bar height at width ' + width);
-      for (const id of ids) {
-        const panel = geometry.panes.find(item => item.id === id);
-        assert.ok(panel && panel.width >= 96 && panel.height >= 64, 'collapsed pane at width ' + width);
+  for (const theme of ['dark', 'light']) {
+    await t.test(theme, async fixture => {
+      const page = await launch(fixture, { theme });
+      await page.locator(theme === 'light' ? 'body.light' : 'body:not(.light)').waitFor({ state: 'visible' });
+      const { a, b, c, d } = await twoGroups(page);
+      const e = await openSession(page, names[4]);
+      for (const [width, height] of [[1280, 800], [960, 640]]) {
+        const context = theme + ' at ' + width + '×' + height;
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(({ width, height }) => innerWidth === width && innerHeight === height, { width, height });
+        await joined(page, [a, b], 'columns');
+        await joined(page, [c, d], 'rows');
+        await independent(page, e);
+        assert.equal(await groups(page).count(), 2);
+        for (const [ids, axis] of [[[a, b], 'columns'], [[c, d], 'rows']]) {
+          await showPair(page, ids, axis);
+          for (const id of ids) {
+            await pane(page, id).locator('.pane-heading').waitFor({ state: 'visible' });
+            await pane(page, id).locator('.terminal-body .xterm').waitFor({ state: 'visible' });
+          }
+          const geometry = await page.evaluate(ids => {
+            function bounds(node) {
+              if (!node) return null;
+              const { width, height, top, bottom } = node.getBoundingClientRect();
+              return { width, height, top, bottom };
+            }
+            return {
+              width: innerWidth,
+              scroll: Math.max(document.body.scrollWidth, document.documentElement.scrollWidth),
+              tabbarHeight: document.getElementById('tabbar').getBoundingClientRect().height,
+              panes: ids.map(id => {
+                const node = document.querySelector('.terminal-pane[data-connection-id="' + id + '"]');
+                return {
+                  id, pane: bounds(node), header: bounds(node?.querySelector('.pane-heading')),
+                  body: bounds(node?.querySelector('.terminal-body')), terminal: bounds(node?.querySelector('.terminal-body .xterm'))
+                };
+              })
+            };
+          }, ids);
+          assert.ok(geometry.scroll <= geometry.width, 'horizontal overflow: ' + context);
+          assert.ok(geometry.tabbarHeight >= 32 && geometry.tabbarHeight <= 40, 'expected a compact 32px tab bar: ' + context);
+          for (const { id, pane, header, body, terminal } of geometry.panes) {
+            assert.ok(pane && pane.width >= 96 && pane.height >= 64, 'collapsed pane ' + id + ': ' + context);
+            for (const area of [header, body, terminal]) {
+              assert.ok(area && area.width > 0 && area.height > 0, 'empty pane region ' + id + ': ' + context);
+            }
+            assert.ok(header.bottom <= body.top && header.bottom <= terminal.top,
+              'pane header overlaps its terminal ' + id + ': ' + context);
+          }
+        }
       }
-    }
+    });
   }
 });
 
@@ -499,4 +533,55 @@ test('badge drag moves the whole split group after a standalone tab without chan
   }, c);
   assert.deepEqual(await stripOrder(page), [before[1], before[0]]);
   await showPair(page, [a, b], 'columns', ratio);
+});
+
+const connectedPaneHeading = (page, id) => page.locator(
+  '#terminal-panes .terminal-pane[data-connection-id="' + id + '"][data-status="connected"] .pane-heading');
+
+test('split pane headers show live status and host, and closing one pane keeps the other two connected', async t => {
+  const page = await launch(t);
+  const a = await openSession(page, names[0]), b = await openSession(page, names[1]);
+  await splitPair(page, a, b, 'columns');
+  const c = await openSession(page, names[2]);
+  await showPair(page, [a, b], 'columns');
+  await dragPaneToRight(page, c, b);
+
+  const three = await joined(page, [a, b, c], 'columns');
+  await visiblePanes(page, [a, b, c]);
+  assert.equal(await three.getAttribute('data-pane-count'), '3');
+  const groupId = await three.getAttribute('data-group-id');
+  assert.ok(groupId);
+  for (const [index, id] of [a, b, c].entries()) {
+    const header = connectedPaneHeading(page, id);
+    await header.waitFor({ state: 'visible' });
+    await header.locator(':scope > .tiny-dot').waitFor({ state: 'visible' });
+    const meta = header.locator('.pane-meta');
+    await meta.waitFor({ state: 'visible' });
+    const identity = await meta.innerText();
+    assert.match(identity, /\bSSH\b/i);
+    assert.ok(identity.includes('192.0.2.' + (10 + index)), 'wrong host in pane metadata: ' + id);
+    await header.locator('.pane-actions .pane-unsplit.pane-detach').waitFor({ state: 'visible' });
+    await header.locator('.pane-actions .pane-close').waitFor({ state: 'visible' });
+  }
+
+  await pane(page, c).locator('.pane-heading .pane-close').click();
+  const confirmation = page.locator('#message-dialog[open]');
+  // Allow the existing close preference to request confirmation. Approve
+  // through the renderer if shown; do not bypass the close UI.
+  await page.waitForFunction(id => !!document.querySelector('#message-dialog[open]') ||
+    !document.querySelector('.terminal-pane[data-connection-id="' + id + '"]'), c);
+  if (await confirmation.isVisible()) {
+    assert.deepEqual(await page.evaluate(() => window.splitQA.disconnected), [], 'no disconnect before confirmation');
+    await confirmation.locator('#message-ok').click();
+  }
+  await pane(page, c).waitFor({ state: 'detached' });
+  await tab(page, c).waitFor({ state: 'detached' });
+  const remaining = await joined(page, [a, b], 'columns');
+  assert.equal(await remaining.getAttribute('data-pane-count'), '2');
+  assert.equal(await remaining.getAttribute('data-group-id'), groupId);
+  assert.equal(await groups(page).count(), 1);
+  await visiblePanes(page, [a, b]);
+  for (const id of [a, b]) await connectedPaneHeading(page, id).waitFor({ state: 'visible' });
+  assert.deepEqual(await page.evaluate(() => window.splitQA.disconnected), [c]);
+  assert.equal(await page.evaluate(() => window.splitQA.opens.length), 3);
 });
