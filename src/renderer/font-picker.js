@@ -87,6 +87,35 @@ export function installFontPicker(input, {
   let ancestorObserver;
   let sizeObserver;
   const fold = value => value.trim().toLocaleLowerCase();
+  const emptyKey = emptyOptionLabel ? fold(emptyOptionLabel) : '';
+  let source = null, catalog = [], searchKeys = new Map(), lastQuery = null, rendered = null;
+  let viewportHeight = 298;
+
+  function filterFamilies(values, key) {
+    const names = Array.isArray(values) ? values : [];
+    // Parents can refresh in place or return an equivalent fresh array. A
+    // shallow snapshot handles both without trimming/folding every keystroke.
+    if (!source || names.length !== source.length || !names.every((name, i) => name === source[i])) {
+      source = names.slice();
+      searchKeys = new Map();
+      for (const name of names) {
+        if (typeof name !== 'string' || searchKeys.has(name)) continue;
+        const folded = fold(name);
+        if (allowEmpty || folded) searchKeys.set(name, folded);
+      }
+      catalog = [...searchKeys.keys()];
+      lastQuery = null;
+    }
+    if (lastQuery !== key) {
+      lastQuery = key;
+      families = key ? catalog.filter(name => searchKeys.get(name).includes(key) || (!name && emptyKey.includes(key))) : catalog;
+    }
+  }
+
+  function syncActive() {
+    if (active >= 0) input.setAttribute('aria-activedescendant', `${id}-option-${active}`);
+    else input.removeAttribute('aria-activedescendant');
+  }
   const unavailable = () => input.matches(':disabled') || input.readOnly;
 
   function close() {
@@ -128,6 +157,7 @@ export function installFontPicker(input, {
     const useAbove = below < Math.min(240, above);
     const height = Math.min(300, useAbove ? above : below);
     if (height < ROW_HEIGHT || rect.bottom < top || rect.top > bottom) { close(); return false; }
+    viewportHeight = Math.max(ROW_HEIGHT, Math.round(height) - 2); // 1px border on each side
     const width = Math.min(Math.max(180, rect.width), right - left);
     Object.assign(list.style, {
       width: `${Math.max(0, width)}px`,
@@ -139,13 +169,34 @@ export function installFontPicker(input, {
     return true;
   }
 
-  function render() {
-    const fragment = doc.createDocumentFragment();
-    // Window long font collections rather than truncating: every name remains
-    // reachable with the native scrollbar/wheel, with at most 1000 option nodes.
-    const start = Math.max(0, Math.floor(list.scrollTop / ROW_HEIGHT) - 8);
-    const count = Math.min(1000, Math.ceil((list.clientHeight || 300) / ROW_HEIGHT) + 16);
+  function render(scrollTop = list.scrollTop, height = list.clientHeight || viewportHeight) {
+    if (!opened) return;
+    // Window long collections: every name remains reachable, with a bounded
+    // DOM even when refresh restores a selection far below the first page.
+    const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 8);
+    const count = Math.min(1000, Math.ceil(height / ROW_HEIGHT) + 16);
     const end = Math.min(families.length, start + count);
+    if (active < start || active >= end) active = -1;
+    const selected = fold(input.value);
+    const showHint = allowEmpty && noItemsHint && !query.trim() && families.length === 1 && families[0] === '';
+    // Scrolling inside a row, keyboard selection and repeated input often
+    // leave the same virtual window. Preserve its nodes and focus/ARIA state.
+    if (rendered && rendered.start === start && rendered.end === end && rendered.total === families.length
+      && rendered.showHint === showHint && rendered.names.every((name, i) => name === families[start + i])) {
+      if (active !== rendered.active || selected !== rendered.selected) {
+        rendered.options.forEach((option, i) => {
+          const index = start + i;
+          if (active !== rendered.active) option.dataset.active = String(index === active);
+          if (selected !== rendered.selected) option.setAttribute('aria-selected', String(searchKeys.get(families[index]) === selected));
+        });
+        rendered.active = active;
+        rendered.selected = selected;
+      }
+      syncActive();
+      return;
+    }
+    const fragment = doc.createDocumentFragment();
+    const options = [];
     const spacer = height => {
       const node = doc.createElement('div');
       node.className = 'font-picker-spacer';
@@ -155,7 +206,6 @@ export function installFontPicker(input, {
       fragment.append(node);
     };
     spacer(start * ROW_HEIGHT);
-    if (active < start || active >= end) active = -1;
     for (let index = start; index < end; index++) {
       const option = doc.createElement('div');
       option.className = 'font-picker-option';
@@ -164,12 +214,13 @@ export function installFontPicker(input, {
       option.dataset.index = String(index);
       option.dataset.active = String(index === active);
       option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', String(fold(families[index]) === fold(input.value)));
+      option.setAttribute('aria-selected', String(searchKeys.get(families[index]) === selected));
       option.setAttribute('aria-posinset', String(index + 1));
       option.setAttribute('aria-setsize', String(families.length));
       const display = families[index] || emptyOptionLabel;
       option.textContent = display;
       option.title = display;
+      options.push(option);
       fragment.append(option);
     }
     spacer((families.length - end) * ROW_HEIGHT);
@@ -179,7 +230,7 @@ export function installFontPicker(input, {
       Object.assign(empty.style, { wordBreak: 'keep-all', overflowWrap: 'break-word' });
       empty.textContent = noMatchText;
       fragment.append(empty);
-    } else if (allowEmpty && noItemsHint && !query.trim() && families.length === 1 && families[0] === '') {
+    } else if (showHint) {
       const empty = doc.createElement('div');
       empty.className = 'font-picker-empty';
       Object.assign(empty.style, { wordBreak: 'keep-all', overflowWrap: 'break-word' });
@@ -187,8 +238,8 @@ export function installFontPicker(input, {
       fragment.append(empty);
     }
     list.replaceChildren(fragment);
-    if (active >= 0) input.setAttribute('aria-activedescendant', `${id}-option-${active}`);
-    else input.removeAttribute('aria-activedescendant');
+    rendered = { start, end, total: families.length, showHint, names: families.slice(start, end), options, active, selected };
+    syncActive();
   }
 
   function revealActive() {
@@ -204,21 +255,22 @@ export function installFontPicker(input, {
     button.disabled = unavailable();
     if (!opened) return;
     const previous = families[active];
-    const values = getFamilies();
-    const foldedQuery = fold(query);
-    families = [...new Set((Array.isArray(values) ? values : [])
-      .filter(name => typeof name === 'string' && (allowEmpty || name.trim())))]
-      .filter(name => fold(name).includes(foldedQuery) || (!name && !!emptyOptionLabel && fold(emptyOptionLabel).includes(foldedQuery)));
-    let nextActive = families.findIndex(name => name === previous);
-    if (nextActive < 0) nextActive = families.findIndex(name => fold(name) === fold(input.value));
+    filterFamilies(getFamilies(), fold(query));
+    let nextActive = families.indexOf(previous);
+    if (nextActive < 0) {
+      const selected = fold(input.value);
+      nextActive = families.findIndex(name => searchKeys.get(name) === selected);
+    }
     active = nextActive;
-    list.scrollTop = 0;
     if (!position()) return;
-    render();
-    // The initial render establishes the full scroll range before revealing it.
-    active = nextActive;
-    revealActive();
-    render();
+    // Plan the scroll/window before touching the list DOM. The browser may
+    // clamp the first assignment against the old content height; use the
+    // intended position to render, then set it against the new scroll extent.
+    const height = Math.min(viewportHeight, Math.max(ROW_HEIGHT, families.length * ROW_HEIGHT));
+    const target = Math.max(0, (active + 1) * ROW_HEIGHT - height);
+    list.scrollTop = target;
+    render(target, height);
+    if (list.scrollTop !== target) list.scrollTop = target;
     status.textContent = !families.length
       ? noMatchText
       : (allowEmpty && noItemsHint && !query.trim() && families.length === 1 && families[0] === ''
@@ -314,7 +366,7 @@ export function installFontPicker(input, {
     const option = event.target.closest('[role="option"]');
     if (option && list.contains(option)) choose(Number(option.dataset.index));
   });
-  list.addEventListener('scroll', render, { passive: true });
+  list.addEventListener('scroll', () => render(), { passive: true });
   // No wheel listener: native wheel scrolling and overscroll containment apply.
   if (openOnClick) input.addEventListener('click', () => { if (!opened) open(); });
   input.addEventListener('compositionstart', () => { composing = true; });

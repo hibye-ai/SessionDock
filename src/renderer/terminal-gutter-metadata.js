@@ -122,10 +122,11 @@ export class TimestampRanges {
     }
   }
 
-  // Recomputes `covered` from the live ranges. Only whole-list rebuilds
-  // (repaint/shift) and the differential verifier need it; the hot paths maintain
-  // the counter incrementally.
-  _recount() {
+  // Update coverage after a range edit. A repaint knows its exact delta and
+  // must not rescan the unchanged history. Shift and the differential verifier
+  // can still explicitly rebuild the counter from the live ranges.
+  _recount(delta) {
+    if (delta !== undefined) return this.covered += delta;
     let total = 0;
     for (let index = this.head; index < this.ranges.length; index++) {
       const range = this.ranges[index];
@@ -168,36 +169,58 @@ export class TimestampRanges {
   // wrong for a cursor-addressed redraw: the new text really did arrive now
   // (V7-M-05). Retained history is left alone — it was not on screen.
   repaint(start, end, timestamp) {
-    if (!(end > start) || !(timestamp > 0)) return 0;
-    // Rebuild in sorted order and insert the new span at its position. Calling
-    // `add()` here would be wrong: it only appends and treats any span that starts
-    // before the last range's end as already-covered, so a repaint in the middle of
-    // the screen would be dropped.
+    return this.repaintMany([[start, end]], timestamp);
+  }
+
+  // Spans are ascending and disjoint. Start at the first possibly
+  // intersecting range, leave the history prefix in place, and charge only
+  // the covered rows actually replaced. Keep trim's existing head index.
+  repaintMany(spans, timestamp) {
+    if (!(timestamp > 0)) return 0;
+    const first = spans.find(([start, end]) => end > start);
+    if (!first) return 0;
+    const ranges = this.ranges;
+    let low = this.head, high = ranges.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (ranges[mid].end <= first[0]) low = mid + 1;
+      else high = mid;
+    }
+    const prefixEnd = low;
+    const prefixLast = prefixEnd > this.head ? ranges[prefixEnd - 1] : null;
     const next = [];
-    let inserted = false;
-    const insert = () => {
-      if (inserted) return;
-      inserted = true;
-      const previous = next[next.length - 1];
-      // Keep the timestamp equal ⇒ mergeable rule `add()` uses for contiguous spans.
+    let index = prefixEnd, range = ranges[index], painted = 0, replaced = 0;
+    for (const [start, end] of spans) {
+      if (!(end > start)) continue;
+      while (range && range.end <= start) {
+        next.push(range);
+        range = ranges[++index];
+      }
+      if (range && range.start < start) next.push({ ...range, end: start });
+      const previous = next[next.length - 1] ?? prefixLast;
       if (previous && previous.end === start && previous.timestamp === timestamp) previous.end = end;
       else next.push({ start, end, timestamp, epoch: this.epoch });
-    };
-    for (let index = this.head; index < this.ranges.length; index++) {
-      const range = this.ranges[index];
-      if (range.end <= start) { next.push(range); continue; }
-      if (range.start >= end) { insert(); next.push(range); continue; }
-      // Overlaps the repaint: keep only the parts outside it, in order.
-      if (range.start < start) next.push({ ...range, end: start });
-      insert();
-      if (range.end > end) next.push({ ...range, start: end });
+      painted += end - start;
+      while (range && range.start < end) {
+        replaced += Math.min(range.end, end) - Math.max(range.start, start);
+        if (range.end > end) {
+          // The old range's first-wrapped timestamp belongs to its original
+          // start row, not to the first row of this right-hand fragment.
+          range = { ...range, start: end, firstWrappedTimestamp: undefined };
+          break;
+        }
+        range = ranges[++index];
+      }
     }
-    insert();
-    this.ranges = next.filter(range => range.end > range.start);
-    this.head = 0;
-    this._recount();
-    if (this.ranges.length > this.maxRanges) this._compact();
-    return end - start;
+    while (range) {
+      next.push(range);
+      range = ranges[++index];
+    }
+    ranges.length = prefixEnd;
+    for (const entry of next) ranges.push(entry);
+    this._recount(painted - replaced);
+    if (this.size > this.maxRanges) this._compact();
+    return painted;
   }
 
   // Keeps the newest ranges (the live screen always has the highest positions).

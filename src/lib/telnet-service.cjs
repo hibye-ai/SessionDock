@@ -1,13 +1,25 @@
 'use strict';
 
 const net = require('node:net');
-const { SshService } = require('./ssh-service.cjs');
 const { TerminalEncoding,AutomaticTerminalEncoding, encodeTerminalInput, normalizeTerminalEncoding } = require('./terminal-encoding.cjs');
 const IAC=255, DO=253, DONT=254, WILL=251, WONT=252, SB=250, SE=240;
 const BINARY=0, ECHO=1, SGA=3, TTYPE=24, NAWS=31;
+const CR_NUL=Buffer.from([13,0]);
 
 function escapeIac(bytes) {
-  const out=[]; for(const byte of bytes) {out.push(byte);if(byte===IAC)out.push(IAC);}return Buffer.from(out);
+  if(!Buffer.isBuffer(bytes))bytes=Buffer.from(bytes);
+  const first=bytes.indexOf(IAC);
+  if(first<0)return bytes;
+  let count=1;
+  for(let i=bytes.indexOf(IAC,first+1);i>=0;i=bytes.indexOf(IAC,i+1))count++;
+  const out=Buffer.allocUnsafe(bytes.length+count);
+  let start=0,written=0;
+  for(let i=first;i>=0;i=bytes.indexOf(IAC,start)){
+    written+=bytes.copy(out,written,start,i+1);
+    out[written++]=IAC;start=i+1;
+  }
+  bytes.copy(out,written,start);
+  return out;
 }
 
 // Streaming RFC 854 parser: control sequences can span any TCP packet boundary.
@@ -38,18 +50,53 @@ class TelnetCodec {
   }
   subnegotiation(){if(this.sub[0]===TTYPE&&this.sub[1]===1&&this.local.has(TTYPE))this.write(Buffer.concat([Buffer.from([IAC,SB,TTYPE,0]),escapeIac(Buffer.from(this.terminalType,'ascii')),Buffer.from([IAC,SE])]));}
   feed(bytes){
-    const output=[];const emit=byte=>{if(!(byte===0&&this.lastCr&&!this.remote.has(BINARY)))output.push(byte);this.lastCr=byte===13;};
-    for(const byte of bytes){
+    if(!Buffer.isBuffer(bytes))bytes=Buffer.from(bytes);
+    if(!bytes.length)return;
+    // A normal packet is already the application payload. Skip entire spans
+    // in native code, retaining only the CR state between feed calls.
+    if(this.phase==='data'&&bytes.indexOf(IAC)<0&&
+      (this.remote.has(BINARY)||(!(this.lastCr&&bytes[0]===0)&&bytes.indexOf(CR_NUL)<0))){
+      this.lastCr=bytes[bytes.length-1]===13;
+      this.data(bytes);
+      return;
+    }
+    // Strip controls without building an array of byte values. Only allocate
+    // if the packet actually needs compaction; deliver once, after parsing.
+    let output=null,start=0,written=0;
+    const omit=at=>{
+      if(at>start){
+        output??=Buffer.allocUnsafe(bytes.length);
+        written+=bytes.copy(output,written,start,at);
+      }
+      start=at+1;
+    };
+    for(let i=0;i<bytes.length;i++){
+      const byte=bytes[i];
+      if(this.phase==='data'){
+        if(byte===IAC){omit(i);this.phase='iac';continue;}
+        const control=bytes.indexOf(IAC,i),end=control<0?bytes.length:control;
+        if(!this.remote.has(BINARY)){
+          if(this.lastCr&&byte===0)omit(i);
+          const span=bytes.subarray(i,end);
+          for(let cr=span.indexOf(CR_NUL);cr>=0;cr=span.indexOf(CR_NUL,cr+2))omit(i+cr+1);
+        }
+        this.lastCr=bytes[end-1]===13;i=end-1;
+        continue;
+      }
+      if(this.phase==='iac'&&byte===IAC){this.lastCr=false;this.phase='data';continue;}
+      omit(i);
       switch(this.phase){
-        case 'data':if(byte===IAC)this.phase='iac';else emit(byte);break;
-        case 'iac':if(byte===IAC){emit(IAC);this.phase='data';}else if([DO,DONT,WILL,WONT].includes(byte)){this.verb=byte;this.phase='option';}else if(byte===SB){this.sub=[];this.phase='sub';}else this.phase='data';break;
+        case 'iac':if([DO,DONT,WILL,WONT].includes(byte)){this.verb=byte;this.phase='option';}else if(byte===SB){this.sub=[];this.phase='sub';}else this.phase='data';break;
         case 'option':this.negotiate(this.verb,byte);this.phase='data';break;
         case 'sub':if(byte===IAC)this.phase='sub-iac';else this.sub.push(byte);break;
         case 'sub-iac':if(byte===SE){this.subnegotiation();this.sub=[];this.phase='data';}else if(byte===IAC){this.sub.push(IAC);this.phase='sub';}else{this.sub=[];this.phase='data';}break;
       }
       if(this.sub.length>4096)throw new Error('Telnet subnegotiation exceeds the size limit.');
     }
-    if(output.length)this.data(Buffer.from(output));
+    if(output){
+      written+=bytes.copy(output,written,start);
+      this.data(output.subarray(0,written));
+    }else if(start<bytes.length)this.data(bytes.subarray(start));
   }
   encode(text){const binary=this.local.has(BINARY);return escapeIac(encodeTerminalInput(text.replace(/\r\n|\r|\n/g,match=>match==='\r'&&this.enter==='cr'?(binary?'\r':'\r\0'):'\r\n'),this.encoding));}
   resize(cols,rows){
@@ -75,7 +122,9 @@ const PEER_GONE = new Set(['ECONNRESET', 'EPIPE', 'ECONNABORTED']);
 
 // The shared transport owner supplies cancellation, bounded output logging and
 // orderly shutdown. Telnet never invokes SSH authentication or stores host trust.
-class TelnetService extends SshService {
+function loadTelnetService(){
+  const { SshService } = require('./ssh-service.cjs');
+  return class TelnetService extends SshService {
   constructor(options){super({...options,ask:async()=>null,knownHosts:{get:()=>undefined,set:()=>{}}});this.transportName='Telnet';}
   _fail(connection, error) {
     // Once the TCP session is established, a peer-gone error is the end of the
@@ -135,6 +184,10 @@ class TelnetService extends SshService {
   }
   input(id,text){const c=this._connection(id);if(typeof text!=='string'||Buffer.byteLength(text)>1024*1024)throw new Error('Telnet 입력이 올바르지 않습니다.');const bytes=c.codec.encode(text);if(c.shell.writableLength+bytes.length>1024*1024)throw new Error('Telnet 입력 버퍼가 가득 찼습니다. 잠시 후 다시 입력해 주세요.');c.shell.write(bytes);if(c.localEcho){const echo=Buffer.from(text.replace(/\r(?!\n)/g,'\r\n'),'utf8');this._emit({type:'data',id,data:this.binaryOutput?echo:echo.toString('base64')});}}
   resize(id,cols,rows){const c=this._connection(id,false);if(![cols,rows].every(n=>Number.isInteger(n)&&n>=1&&n<=4096))throw new Error('터미널 크기가 올바르지 않습니다.');c.cols=cols;c.rows=rows;c.codec?.resize(cols,rows);}
+  };
 }
 
-module.exports={TelnetService,TelnetCodec,escapeIac};
+// Framing and NVT negotiation are independent of the transport. Defer the
+// shared SSH owner until its class is requested; callers get one stable class.
+let Service;
+module.exports={get TelnetService(){return Service??=loadTelnetService();},TelnetCodec,escapeIac};

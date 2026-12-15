@@ -78,7 +78,9 @@ function findOffset(text,query,caseSensitive){
   const hay=foldText(text);
   const at=hay.indexOf(needle);
   if(at<0)return -1;
-  return createFoldIndexer(text).start(at);
+  // ASCII folding preserves every UTF-16 offset, including in Turkish
+  // locales. Keep the locale operation itself for the actual comparison.
+  return /[^\x00-\x7f]/.test(text)?createFoldIndexer(text).start(at):at;
 }
 
 // [start,end) ranges in original coordinates for highlighting, bounded so a
@@ -89,20 +91,20 @@ function foldRanges(text,query,{caseSensitive=false,limit=2000}={}){
   const needle=caseSensitive?query:foldText(query);
   if(!needle)return [];
   const hay=caseSensitive?text:foldText(text);
-  const indexer=caseSensitive?null:createFoldIndexer(text);
-  const ranges=[];let cursor=0;
-  while(ranges.length<limit){
-    const at=hay.indexOf(needle,cursor);
-    if(at<0)break;
+  let at=hay.indexOf(needle);
+  if(at<0||!(limit>0))return [];
+  const indexer=!caseSensitive&&/[^\x00-\x7f]/.test(text)?createFoldIndexer(text):null;
+  const ranges=[];
+  while(at>=0&&ranges.length<limit){
     // floor for the first covered character, ceil for the exclusive end. The
     // ceil mapping is what makes an expansion-ending match highlight the whole
     // original range instead of only the ASCII characters before the expansion.
-    const start=caseSensitive?at:indexer.start(at);
-    const end=caseSensitive?at+needle.length:indexer.end(at+needle.length);
+    const start=indexer?indexer.start(at):at;
+    const end=indexer?indexer.end(at+needle.length):at+needle.length;
     if(start<0||end<=start)break;
     ranges.push([start,end]);
-    cursor=at+needle.length;
-    if(cursor<=at)cursor=at+1;
+    if(ranges.length>=limit)break;
+    at=hay.indexOf(needle,at+needle.length);
   }
   return ranges;
 }

@@ -47,7 +47,17 @@ function encodeInWorker(format, rows, { timeoutMs = 120000 } = {}) {
     }
     timer = setTimeout(() => finish(failure('결과 파일 생성 시간이 초과되었습니다. 장비를 나눠 저장해 주세요.')), timeoutMs);
     worker.on('message', message => {
-      if (message?.type === 'result') finish(null, Buffer.from(message.bytes));
+      if (message?.type === 'result') {
+        // Only accept a transferred, private, exactly sized ArrayBuffer. A
+        // pooled slice or a SharedArrayBuffer must not become the file view.
+        const bytes = message.bytes;
+        if (!(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer)
+          || bytes.byteOffset !== 0 || bytes.byteLength !== bytes.buffer.byteLength) {
+          finish(failure('결과 파일을 만들지 못했습니다.'));
+          return;
+        }
+        finish(null, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      }
       else if (message?.type === 'error') finish(failure(message.message || '결과 파일을 만들지 못했습니다.'));
       else finish(failure('결과 파일을 만들지 못했습니다.'));
     });

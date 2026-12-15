@@ -13,11 +13,22 @@ function csvRows(input){
  const data=text.replace(/^\ufeff/,'');
  for(let i=0;i<data.length;i++){
   const c=data[i];
-  if(quoted){if(c==='"'){if(data[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;continue;}
+  if(quoted){
+   const nextQuote=data.indexOf('"',i);
+   if(nextQuote<0)fail('CSV 따옴표가 닫히지 않았습니다.');
+   if(nextQuote>i)cell+=data.slice(i,nextQuote);
+   if(data[nextQuote+1]==='"'){cell+='"';i=nextQuote+1;}else{quoted=false;closed=true;i=nextQuote;}
+   continue;
+  }
   if(c===','){field();if(row.length>22)fail('열이 너무 많습니다.');}
   else if(c==='\r'||c==='\n'){if(c==='\r'&&data[i+1]==='\n')i++;record();}
   else if(c==='"'&&!started&&!closed){quoted=true;started=true;}
-  else {if(closed||c==='"')fail('CSV 따옴표 형식이 올바르지 않습니다.');cell+=c;started=true;}
+  else {
+   if(closed||c==='"')fail('CSV 따옴표 형식이 올바르지 않습니다.');
+   const runStart=i;
+   while(i<data.length){const ch=data[i];if(ch===','||ch==='\r'||ch==='\n'||ch==='"')break;i++;}
+   cell+=data.slice(runStart,i);started=true;i--;
+  }
  }
  if(quoted)fail('CSV 따옴표가 닫히지 않았습니다.');
  if(cell||row.length||closed)record();return rows;

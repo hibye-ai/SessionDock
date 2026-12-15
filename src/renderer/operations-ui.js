@@ -1,4 +1,4 @@
-import { createLayoutPersistence } from './layout-persistence.cjs';
+import { createLayoutPersistence, createOperationsReads, createSessionIndex } from './layout-persistence.cjs';
 import { applyPasswordVisibility, passwordToggleLabel } from './password-visibility.js';
 // These managers only edit saved metadata. Connection/tab operations belong to ctx.
 const AUTH_TYPES = [['password', '비밀번호'], ['key', '개인키 파일'], ['agent', 'SSH 에이전트']];
@@ -80,8 +80,7 @@ function credentialsFrom(result) {
   });
 }
 
-function layoutFrom(data) {
-  const layout = data?.settings?.layout;
+function layoutFrom(layout) {
   if (!layout || typeof layout !== 'object' || Array.isArray(layout)) throw new Error('화면 배치 설정을 불러오지 못했습니다.');
   return clone(layout);
 }
@@ -95,6 +94,8 @@ function layoutFrom(data) {
 export function installOperationsUI(ctx) {
   const { api, state } = ctx;
   const layoutPersistence = ctx.layoutPersistence || createLayoutPersistence({api,onSaved:setLayout});
+  const operationReads = createOperationsReads({ api });
+  const stateSessionIndex = createSessionIndex(state);
   const existing = document.getElementById('credentials-dialog');
   if (existing) throw new Error('운영 관리 UI가 이미 설치되어 있습니다.');
   const stylesheet = new URL('operations.css', document.baseURI).href;
@@ -343,10 +344,10 @@ export function installOperationsUI(ctx) {
     credentials.status.textContent = credentialRows.length ? `공통 계정 ${credentialRows.length}개` : '공통 계정이 없습니다. 새 계정을 추가하세요.';
     editCredential(credentialRows.some(row => row.id === preferred) ? preferred : credentialRows[0]?.id || '');
   }
-  async function loadCredentials(preferred = credentialId) {
+  async function loadCredentials(preferred = credentialId, snapshot) {
     const generation = credentials.generation;
-    const [result, data] = await Promise.all([api.listCredentials(), api.bootstrap()]);
-    const rows = credentialsFrom(result);
+    const { data, credentialData } = await operationReads.readCredentials(snapshot);
+    const rows = credentialsFrom(credentialData);
     if (!Array.isArray(data.sessions)) throw new Error('공통 계정 사용처를 불러오지 못했습니다.');
     if (generation !== credentials.generation || !credentials.element.open) return;
     credentialRows = rows; credentialSessionRows = data.sessions; state.credentials = clone(rows);
@@ -403,8 +404,8 @@ export function installOperationsUI(ctx) {
   });
   credentials.on(deleteCredential, 'click', async () => {
     const id = credentialId;
-    const [result, data] = await Promise.all([api.listCredentials(), api.bootstrap()]);
-    const item = credentialsFrom(result).find(row => row.id === id);
+    const { data, credentialData } = await operationReads.readCredentials();
+    const item = credentialsFrom(credentialData).find(row => row.id === id);
     if (!item) { await loadCredentials(); throw new Error('공통 계정이 이미 삭제되었습니다.'); }
     if (!Array.isArray(data.sessions)) throw new Error('공통 계정 사용처를 불러오지 못했습니다.');
     const usage = references(item, data.sessions, data.settings?.sharedCredentialBindings || {}, data.sharedSources || []), detach = usage.count > 0;
@@ -416,7 +417,14 @@ export function installOperationsUI(ctx) {
     await api.deleteCredential(id, { detach });
     clearPasswordFields(); credentialId = ''; credentialRows = credentialRows.filter(item => item.id !== id);
     state.credentials = clone(credentialRows); renderCredentials();
-    try { await Promise.all([loadCredentials(), ctx.refreshData?.()]); }
+    try {
+      const previousSessions = state.sessions, previousCredentials = state.credentials;
+      const refreshed = await ctx.refreshData?.();
+      const complete = data => Array.isArray(data?.sessions) && Array.isArray(data?.credentials);
+      const snapshot = complete(refreshed) ? refreshed
+        : state.sessions !== previousSessions && state.credentials !== previousCredentials && complete(state) ? state : undefined;
+      await loadCredentials(credentialId, snapshot);
+    }
     catch (error) { throw new Error(`공통 계정은 삭제되었습니다. 목록 새로고침에 실패했습니다: ${errorText(error)}`); }
     announce('공통 계정을 삭제했습니다.');
   });
@@ -477,10 +485,16 @@ export function installOperationsUI(ctx) {
   let bulkIds = [], bulkRows = [], bulkCredentialRows = [], bulkLoaded = false, preview = null;
 
   function invalidatePreview() { preview = null; bulkPreview.hidden = true; applyBulk.disabled = true; bulk.setError(''); }
-  function localSessions(data) {
+  function localSessions(data, index = null) {
     if (!Array.isArray(data.sessions)) throw new Error('세션 목록을 불러오지 못했습니다.');
     if (!bulkIds.length) throw new Error('변경할 로컬 세션을 먼저 선택하세요.');
-    const byId = new Map(data.sessions.map(session => [session.id, session]));
+    // Preview/apply must read current saved data, never the display cache.
+    // Keep only selected sessions, including their current updatedAt guard.
+    const byId = index || new Map();
+    if (!index) {
+      const wanted = new Set(bulkIds);
+      for (const session of data.sessions) if (wanted.has(session.id)) byId.set(session.id, session);
+    }
     return bulkIds.map(id => {
       const session = byId.get(id);
       if (String(id).startsWith('shared_') || shared(session)) throw new Error('공유 세션은 읽기 전용입니다. 로컬 세션만 선택하세요. 선택 항목은 변경하지 않았습니다.');
@@ -592,21 +606,22 @@ export function installOperationsUI(ctx) {
   closeBulk.addEventListener('click', () => bulk.close());
   bulk.on(previewBulk, 'click', async () => {
     const patch = readPatch(), generation = bulk.generation;
-    const rows = localSessions(await api.bootstrap());
+    const data = await operationReads.readSessions(bulkIds);
     if (generation !== bulk.generation || !bulk.element.open) return;
+    const rows = localSessions(data);
     bulkRows = rows; renderPreview(bulkRows, patch);
   }, { cancellable: true });
   bulk.on(applyBulk, 'click', async () => {
     if (!preview) throw new Error('변경 미리보기를 먼저 확인하세요.');
     const approved = preview;
-    const rows = localSessions(await api.bootstrap());
+    const rows = localSessions(await operationReads.readSessions(bulkIds));
     if (fingerprint(rows, approved.patch) !== approved.fingerprint) {
       renderPreview(rows, approved.patch);
       throw new Error('미리보기 이후 세션 내용이 변경되었습니다. 최신 변경 미리보기를 확인한 뒤 다시 적용하세요.');
     }
     const request = { ids: [...bulkIds], patch: { ...approved.patch } };
-    // The backend supports this optional guard against a write between the
-    // last bootstrap and the atomic update. Legacy fixtures may lack dates.
+    // Keep the atomic update check against this latest read, not the display
+    // cache. Legacy fixtures may lack dates.
     if (rows.every(session => typeof session.updatedAt === 'string')) request.expectedUpdatedAt = Object.fromEntries(rows.map(session => [session.id, session.updatedAt]));
     await api.updateSessions(request);
     preview = null; applyBulk.disabled = true;
@@ -664,7 +679,7 @@ export function installOperationsUI(ctx) {
     if (item) {
       const descriptor = item.workspace;
       const ids = Array.isArray(descriptor?.sessionIds) ? descriptor.sessionIds : [];
-      const byId = new Map((state.sessions || []).map(session => [session.id, session]));
+      const byId = stateSessionIndex(ids.slice(0, 12));
       workspaceDetails.append(hint(`탭 ${ids.length}개 · ${descriptor?.split ? (descriptor.splitDirection === 'rows' ? '위아래 분할' : '좌우 분할') : '일반 탭 보기'}`));
       limitedNames(workspaceDetails.appendChild(node('div')), ids, id => byId.get(id)?.name || `사용할 수 없는 세션: ${id}`);
     } else workspaceDetails.append(hint('이름을 입력하고 현재 탭으로 추가를 누르세요.'));
@@ -677,7 +692,9 @@ export function installOperationsUI(ctx) {
     selectWorkspace(workspaceRows.some(item => item.id === preferred) ? preferred : workspaceRows[0]?.id || '');
   }
   async function loadWorkspaces() {
-    const generation = workspaces.generation, layout = layoutFrom(await layoutPersistence.readData());
+    const generation = workspaces.generation;
+    const layout = layoutFrom(typeof layoutPersistence.readLayout === 'function'
+      ? await layoutPersistence.readLayout() : (await layoutPersistence.readData())?.settings?.layout);
     if (generation !== workspaces.generation || !workspaces.element.open) return;
     workspacesLoaded = true; setLayout(layout); renderWorkspaces(layout);
   }
@@ -794,15 +811,15 @@ export function installOperationsUI(ctx) {
       const selection = ids ?? (state.selection?.size ? state.selection : state.selected ? [state.selected] : []);
       bulkIds = Array.isArray(selection) || selection instanceof Set ? [...new Set(selection)] : [];
       bulkRows = []; bulkLoaded = false; invalidatePreview(); bulk.show(); bulk.sync();
-      const byId = new Map((state.sessions || []).map(session => [session.id, session]));
+      const byId = stateSessionIndex(bulkIds);
       limitedNames(bulkNames, bulkIds, id => byId.get(id)?.name || String(id));
       bulk.status.textContent = '선택한 세션을 확인하는 중…';
       for (const { apply, control } of bulkControls.values()) { apply.checked = false; control.disabled = true; }
       void bulk.run(async () => {
         if (!(Array.isArray(selection) || selection instanceof Set) || bulkIds.some(id => typeof id !== 'string' || !id)) throw new Error('세션 선택이 올바르지 않습니다. 로컬 세션을 다시 선택하세요.');
-        localSessions({ sessions: state.sessions || [] });
+        localSessions({ sessions: state.sessions || [] }, byId);
         const generation = bulk.generation;
-        const [data, credentialData] = await Promise.all([api.bootstrap(), api.listCredentials()]);
+        const { data, credentialData } = await operationReads.readBulk(bulkIds);
         if (generation !== bulk.generation || !bulk.element.open) return;
         bulkRows = localSessions(data); bulkCredentialRows = credentialsFrom(credentialData); bulkLoaded = true; fillBulk(bulkRows);
       }, { cancellable: true });

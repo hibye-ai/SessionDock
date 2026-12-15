@@ -92,13 +92,19 @@ async function normalizeUpdateFolder(worker, python, helper, folder) {
 }
 
 class UpdateService {
-  constructor({ pythonExecutable, helperPath, currentVersion, installDir, userDataDir, onNotice = () => {}, worker = runWorker, timeoutMs = 30000, httpsOptions }) {
+  constructor({ pythonExecutable, helperPath, currentVersion, installDir, userDataDir, onNotice = () => {}, worker = runWorker, timeoutMs = 30000, httpsOptions, deferStartup = false, requireRendererReady = false }) {
     parseVersion(currentVersion);
     Object.assign(this, { pythonExecutable, helperPath, currentVersion, installDir, userDataDir, onNotice, worker, timeoutMs });
     this.internet = createHttpsUpdateSource(httpsOptions);
     this.generation = 0; this.folder = null; this.candidate = null; this.prepared = null; this.busy = false;
     this.preparedRoot = null; this.ownedRoots = new Set(); this.heldRoots = new Set(); this.discardRoots = new Set(); this.cleanups = new Set();
     this.operations = new Set(); this.closing = false; this.handoffRoot = null;
+    this.deferStartup = deferStartup;
+    this.requireRendererReady = requireRendererReady;
+    this.windowShown = !deferStartup;
+    this.rendererReady = !requireRendererReady;
+    this.startupTask = null;
+    this.startupTimer = null;
   }
   track(operation) {
     this.operations.add(operation);
@@ -108,6 +114,7 @@ class UpdateService {
   ensureOpen() { if (this.closing) throw new Error('앱 종료 중에는 업데이트할 수 없습니다.'); }
   close() {
     if (this.closeOperation) return this.closeOperation;
+    this.cancelStartupCheck();
     this.closing = true;
     if (!this.handoffRoot) { this.generation++; this.candidate = null; this.controller?.abort(); }
     this.startingChild?.kill();
@@ -141,13 +148,59 @@ class UpdateService {
     if (folder !== null && (typeof folder !== 'string' || (folder && !path.isAbsolute(folder)))) throw new Error('업데이트 폴더는 절대 경로로 지정해 주세요.');
     if (folder !== this.folder) { this.folder = folder; this.invalidate(); }
   }
-  invalidate() { if (this.closing) return; this.generation++; this.candidate = null; this.discardPrepared(); this.controller?.abort(); this.cancelPending?.(); }
+  invalidate() { if (this.closing) return; this.cancelStartupCheck(); this.generation++; this.candidate = null; this.discardPrepared(); this.controller?.abort(); this.cancelPending?.(); }
   status() { return { folder: this.folder, candidate: this.candidate, generation: this.generation, prepared: !!this.prepared, busy: this.busy || !!this.installPending || !!this.confirming }; }
   async checkPending(signal, localTempDir) {
     const result = await this.worker(this.pythonExecutable, this.helperPath, 'pending', {installDir:this.installDir, localTempDir}, this.timeoutMs, signal);
     if (result?.pending !== false) throw new Error('업데이트 상태를 확인할 수 없습니다.');
   }
-  check(folder = this.folder) { return this.track(this.checkWork(folder)); }
+  // Desktop startup waits for the window and its current document. Manual
+  // checks supersede the queued check; headless callers retain the old path.
+  scheduleStartupCheck(folder, publish, shouldCheck = () => true) {
+    this.cancelStartupCheck();
+    const run = () => {
+      if (this.closing || this.status().busy || folder !== this.folder || folder === '') return;
+      if (shouldCheck()) this.check(folder).then(publish).catch(() => {});
+    };
+    if (!this.deferStartup && !this.requireRendererReady) {
+      run();
+    } else {
+      this.startupTask = run;
+      this.armStartupCheck();
+    }
+  }
+  startupReady(part = 'window') {
+    if (this.closing) return;
+    if (part === 'window') this.windowShown = true;
+    if (part === 'renderer') this.rendererReady = true;
+    this.armStartupCheck();
+  }
+  startupRendererUnready() {
+    if (!this.requireRendererReady) return;
+    this.rendererReady = false;
+    if (this.startupTimer !== null) clearTimeout(this.startupTimer);
+    this.startupTimer = null;
+  }
+  armStartupCheck() {
+    if (this.closing || !this.windowShown || !this.rendererReady ||
+        !this.startupTask || this.startupTimer !== null) return;
+    this.startupTimer = setTimeout(() => {
+      const run = this.startupTask;
+      this.startupTask = null;
+      this.startupTimer = null;
+      run?.();
+    }, 1000);
+    this.startupTimer.unref?.();
+  }
+  cancelStartupCheck() {
+    if (this.startupTimer !== null) clearTimeout(this.startupTimer);
+    this.startupTimer = null;
+    this.startupTask = null;
+  }
+  check(folder = this.folder) {
+    this.cancelStartupCheck();
+    return this.track(this.checkWork(folder));
+  }
   async checkWork(folder) {
     this.ensureOpen();
     if (this.busy || this.installPending || this.confirming) throw new Error('업데이트 작업이 진행 중입니다.');

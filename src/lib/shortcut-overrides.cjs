@@ -1,7 +1,8 @@
 'use strict';
 
 const { ACTIONS, getAction } = require('./shortcut-catalog.cjs');
-const { normalizeSequence, formatSequence } = require('./shortcut-keys.cjs');
+let keyTools;
+function shortcutKeys() { return keyTools ||= require('./shortcut-keys.cjs'); }
 
 const MAX_OVERRIDE_ENTRIES = 64;
 const MAX_KEYS_PER_ACTION = 4;
@@ -53,13 +54,13 @@ function isIndexName(name, length) {
 
 function canonicalize(raw) {
   try {
-    return normalizeSequence(raw);
+    return shortcutKeys().normalizeSequence(raw);
   } catch {
     return null;
   }
 }
 
-function normalizeKeys(value) {
+function normalizeKeys(value, snapshot) {
   if (!Array.isArray(value)) fail(ERR_LIST_TYPE);
   if (Object.getOwnPropertySymbols(value).length > 0) fail(ERR_LIST_SHAPE);
   for (const name of Object.getOwnPropertyNames(value)) {
@@ -79,11 +80,12 @@ function normalizeKeys(value) {
     if (seen.has(canonical)) fail(ERR_KEY_DUPLICATE);
     seen.add(canonical);
     keys.push(canonical);
+    snapshot?.push(raw);
   }
   return keys;
 }
 
-function normalizeOverrides(input) {
+function readOverrides(input, snapshot) {
   if (input === undefined) return {};
   if (Array.isArray(input) || !isPlainObject(input)) fail(ERR_MAP_TYPE);
   if (Object.getOwnPropertySymbols(input).length > 0) fail(ERR_MAP_SYMBOL);
@@ -94,9 +96,15 @@ function normalizeOverrides(input) {
     const descriptor = Object.getOwnPropertyDescriptor(input, name);
     if (hasAccessor(descriptor)) fail(ERR_MAP_ACCESSOR);
     if (!getAction(name)) fail(ERR_ACTION);
-    defineOwn(overrides, name, normalizeKeys(descriptor.value));
+    const raw = snapshot && [];
+    defineOwn(overrides, name, normalizeKeys(descriptor.value, raw));
+    snapshot?.push([name, raw]);
   }
   return overrides;
+}
+
+function normalizeOverrides(input) {
+  return readOverrides(input);
 }
 
 function makeBinding(action, sequence, contexts, isDefault) {
@@ -118,8 +126,43 @@ function resolveBinding(action, sequence) {
   return makeBinding(action, sequence, action.contexts & OVERRIDE_CONTEXT_MASK, false);
 }
 
-function effectiveBindings(input) {
-  const overrides = normalizeOverrides(input);
+// Inputs are normally reused settings objects, but can also be editable drafts.
+// Validate descriptors before comparing versions (never serialize the raw map or
+// invoke its accessors). Keep at most one immutable index per live settings map.
+const defaults = Object.freeze({});
+const indexes = new WeakMap();
+// A cache hit must reproduce the same raw values and descriptor/shape checks
+// as normalization. Never invoke getters or rely on input object identity alone.
+function matchesSnapshot(input, snapshot) {
+  if (Array.isArray(input) || !isPlainObject(input) || Object.getOwnPropertySymbols(input).length) return false;
+  const names = Object.getOwnPropertyNames(input);
+  if (names.length !== snapshot.length) return false;
+  for (let i = 0; i < names.length; i++) {
+    const [name, raw] = snapshot[i];
+    if (name !== names[i]) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(input, name);
+    if (!descriptor || hasAccessor(descriptor)) return false;
+    const keys = descriptor.value;
+    if (!Array.isArray(keys) || keys.length !== raw.length || Object.getOwnPropertySymbols(keys).length ||
+        Object.getOwnPropertyNames(keys).length !== raw.length + 1) return false;
+    for (let j = 0; j < raw.length; j++) {
+      const entry = Object.getOwnPropertyDescriptor(keys, j);
+      if (!entry || hasAccessor(entry) || entry.value !== raw[j]) return false;
+    }
+  }
+  return true;
+}
+function bindingIndex(input) {
+  const key = input === undefined ? defaults : input;
+  const cached = indexes.get(key);
+  if (cached && (key === defaults || matchesSnapshot(input, cached.snapshot))) return cached;
+  const snapshot = [];
+  const overrides = readOverrides(input, snapshot);
+  const version = JSON.stringify(overrides);
+  if (cached?.version === version) {
+    cached.snapshot = snapshot;
+    return cached;
+  }
   const bindings = [];
   for (const action of ACTIONS) {
     if (Object.prototype.hasOwnProperty.call(overrides, action.id)) {
@@ -132,7 +175,18 @@ function effectiveBindings(input) {
       }
     }
   }
-  return Object.freeze(bindings);
+  const byAction = new Map();
+  for (const binding of bindings) {
+    if (!byAction.has(binding.actionId)) byAction.set(binding.actionId, []);
+    byAction.get(binding.actionId).push(binding.sequence);
+  }
+  const index = { snapshot, version, bindings: Object.freeze(bindings), byAction, labels: new Map() };
+  indexes.set(key, index);
+  return index;
+}
+
+function effectiveBindings(input) {
+  return bindingIndex(input).bindings;
 }
 
 function requireActionId(id) {
@@ -149,16 +203,33 @@ function restoreAction(input, id) {
   return result;
 }
 
+function labelFromIndex(id, { labels, byAction }) {
+  if (!labels.has(id)) {
+    const sequences = byAction.get(id);
+    labels.set(id, sequences ? sequences.map(sequence => shortcutKeys().formatSequence(sequence)).join(LABEL_SEPARATOR) : NO_BINDINGS_LABEL);
+  }
+  return labels.get(id);
+}
+
 function shortcutLabel(id, input) {
   requireActionId(id);
-  const parts = [];
-  for (const binding of effectiveBindings(input)) {
-    if (binding.actionId === id) parts.push(formatSequence(binding.sequence));
-  }
-  return parts.length === 0 ? NO_BINDINGS_LABEL : parts.join(LABEL_SEPARATOR);
+  return labelFromIndex(id, bindingIndex(input));
+}
+
+// Callers rendering multiple labels take one validated snapshot per render.
+// Recreate it when settings are edited; mutable inputs aren't kept by the view.
+function createShortcutLabels(input) {
+  const index = bindingIndex(input);
+  return Object.freeze({
+    labelForAction(id) {
+      requireActionId(id);
+      return labelFromIndex(id, index);
+    }
+  });
 }
 
 module.exports = {
+  createShortcutLabels,
   normalizeOverrides,
   effectiveBindings,
   restoreAction,

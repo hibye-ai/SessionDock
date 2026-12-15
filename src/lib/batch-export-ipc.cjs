@@ -27,7 +27,10 @@ function registerBatchExport({handle,batch,dialog,shell,getWindow,checkOutputPat
     if(!input||!['txt','xlsx'].includes(input.format))throw new Error('결과 저장 형식이 올바르지 않습니다.');
     const recover=input.recoverAutoSave===true;
     if(recover&&(input.format!=='txt'||input.query||input.status||input.group))throw new Error('이전 결과는 전체 TXT로만 저장할 수 있습니다.');
-    const rows=recover?batch.previousSaveRows(input.jobId):batch.exportRows(input);
+    // Snapshot before opening the dialog; older integrations still expose
+    // exportRows only. The desktop service need not materialize commands.
+    const rows=recover?batch.previousSaveRows(input.jobId)
+      :typeof batch.fileExportRows==='function'?batch.fileExportRows(input):batch.exportRows(input);
     if(!rows.length)throw new Error('저장할 결과가 없습니다.');
     const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15).replace('T','_');
     const suffix=recover?'_'+input.jobId:'';

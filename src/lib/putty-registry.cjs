@@ -2,12 +2,14 @@
 
 const { systemPowerShell: resolveSystemPowerShell } = require('./windows-system-tools.cjs');
 const { execFile } = require('node:child_process');
+const path = require('node:path');
 
 // Kept in a separate module so putty-import.cjs can expose synchronous .reg
 // parsing without starting PowerShell.  The import module re-exports these
 // helpers for callers that inject a test runner.
 const PUTTY_REGISTRY_KEY = 'HKCU\\Software\\SimonTatham\\PuTTY\\Sessions';
 const MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
+const WORKER_THRESHOLD_BYTES = 256 * 1024;
 
 const READER_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -173,11 +175,20 @@ function outputText(result) {
   invalid('PuTTY 레지스트리를 읽었지만 올바른 결과를 받지 못했습니다.');
 }
 
-function parseReaderOutput(result) {
+function checkedOutput(result) {
   const text = outputText(result);
-  if (Buffer.byteLength(text, 'utf8') > MAX_OUTPUT_BYTES) {
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (bytes > MAX_OUTPUT_BYTES) {
     invalid('PuTTY 레지스트리 출력이 크기 제한을 초과했습니다.', 'ERR_PUTTY_REGISTRY_LIMIT');
   }
+  return { text, bytes };
+}
+
+function parseReaderOutput(result) {
+  return parseReaderText(checkedOutput(result).text);
+}
+
+function parseReaderText(text) {
   let parsed;
   try { parsed = JSON.parse(text); }
   catch { invalid('PuTTY 레지스트리 읽기 결과를 해석하지 못했습니다.'); }
@@ -199,19 +210,69 @@ function parseReaderOutput(result) {
   return { records: parsed.records, warnings: [], truncated: parsed.truncated === true };
 }
 
+async function parseReaderOutputAsync(result, { signal } = {}) {
+  signal?.throwIfAborted();
+  const { text, bytes } = checkedOutput(result);
+  if (bytes <= WORKER_THRESHOLD_BYTES) return parseReaderText(text);
+  const { Worker } = require('node:worker_threads');
+  return new Promise((resolve, reject) => {
+    let worker, finished = false;
+    const fail = () => Object.assign(new Error('PuTTY 레지스트리 읽기 결과를 해석하지 못했습니다.'), { code: 'ERR_PUTTY_REGISTRY' });
+    function finish(error, value) {
+      if (finished) return;
+      finished = true;
+      signal?.removeEventListener('abort', abort);
+      if (worker) void worker.terminate().catch(() => {});
+      if (error) reject(error); else resolve(value);
+    }
+    function abort() {
+      finish(signal.reason ?? Object.assign(new Error('PuTTY 가져오기를 취소했습니다.'), { code: 'ABORT_ERR' }));
+    }
+    try {
+      worker = new Worker(path.join(__dirname, 'putty-registry-worker.cjs'), {
+        workerData: text,
+        resourceLimits: { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 64, stackSizeMb: 8 }
+      });
+    } catch { finish(fail()); return; }
+    signal?.addEventListener('abort', abort, { once: true });
+    worker.once('message', event => {
+      if (event?.type === 'result') finish(null, event.value);
+      else if (event?.type === 'error') finish(Object.assign(new Error(event.message), { code: event.code }));
+      else finish(fail());
+    });
+    worker.once('error', () => finish(fail()));
+    worker.once('exit', () => { if (!finished) finish(fail()); });
+  });
+}
+
 // The renderer serializes its own import action, but IPC callers can still
 // reach this module directly. Refuse a second production reader instead of
 // allowing an unbounded process queue. Injected runners are intentionally not
 // serialized because tests own their lifetime and may exercise concurrency.
 let defaultReaderActive = false;
 
-async function runDefaultReader() {
+async function readAndParse(runner, signal, useSignal) {
+  signal?.throwIfAborted();
+  let result;
+  try {
+    const options = { ...READER_OPTIONS };
+    if (signal && useSignal) options.signal = signal;
+    result = await invokeRunner(runner, systemPowerShell(), [...READER_ARGS], options);
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error?.code === 'ERR_PUTTY_REGISTRY_BUSY') throw error;
+    invalid('PuTTY 레지스트리 키를 읽지 못했습니다. 접근 권한을 확인한 뒤 다시 시도해 주세요.');
+  }
+  return parseReaderOutputAsync(result, { signal });
+}
+
+async function runDefaultReader(signal) {
   if (defaultReaderActive) {
     invalid('PuTTY 레지스트리 읽기가 이미 실행 중입니다. 잠시 후 다시 시도해 주세요.', 'ERR_PUTTY_REGISTRY_BUSY');
   }
   defaultReaderActive = true;
   try {
-    return await invokeRunner(defaultRunner, systemPowerShell(), [...READER_ARGS], { ...READER_OPTIONS });
+    return await readAndParse(defaultRunner, signal, true);
   } finally {
     defaultReaderActive = false;
   }
@@ -225,16 +286,9 @@ async function readPuttyRegistryRaw(options = {}) {
   if (runner != null && typeof runner !== 'function') {
     invalid('PuTTY 레지스트리 읽기 실행기가 올바르지 않습니다.');
   }
-  let result;
-  try {
-    result = runner != null
-      ? await invokeRunner(runner, systemPowerShell(), [...READER_ARGS], { ...READER_OPTIONS })
-      : await runDefaultReader();
-  } catch (error) {
-    if (error?.code === 'ERR_PUTTY_REGISTRY_BUSY') throw error;
-    invalid('PuTTY 레지스트리 키를 읽지 못했습니다. 접근 권한을 확인한 뒤 다시 시도해 주세요.');
-  }
-  return parseReaderOutput(result);
+  return runner != null
+    ? readAndParse(runner, options.signal, false)
+    : runDefaultReader(options.signal);
 }
 
 module.exports = {
@@ -242,5 +296,7 @@ module.exports = {
   READER_ARGS,
   READER_OPTIONS,
   READER_SCRIPT,
+  parseReaderOutput,
+  parseReaderOutputAsync,
   readPuttyRegistryRaw
 };

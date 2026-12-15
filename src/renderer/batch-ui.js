@@ -34,7 +34,7 @@ export function installBatchUI({api,toast,showError}){
   function requestRunPassword(){return new Promise(resolve=>{runPasswordField.value='';concealRunPassword();passwordDialog.returnValue='';passwordDialog.addEventListener('close',()=>{const value=passwordDialog.returnValue==='confirm'?runPasswordField.value:null;runPasswordField.value='';concealRunPassword();resolve(value);},{once:true});passwordDialog.showModal();runPasswordField.focus();});}
   const fail=e=>{$('batch-error').textContent=String(e?.message||e).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');};
   const DETAIL_PAGE=128*1024;
-  let detailPages=[],scrollLoading=null,programScroll=null,closeCleaned=true;
+  let detailPages=[],detailQueryKey='',scrollLoading=null,programScroll=null,closeCleaned=true;
   function rememberOutputScroll(){const target=$('batch-output');programScroll={top:target.scrollTop,left:target.scrollLeft};}
   const secretToggles=new Map(),secretTitle=t=>t.replace(/\s(?:보기|숨기기)$/,'');
   function concealSecret(field){const entry=secretToggles.get(field);if(entry)applyPasswordVisibility(field,entry.toggle,false,entry.title);}
@@ -161,7 +161,7 @@ export function installBatchUI({api,toast,showError}){
     $('batch-failed').hidden=!failed||!summary.counts.error||!resultsVisible();
     $('batch-failed').textContent='실패 장비만 재실행 · '+(summary?.counts.error||0)+'대';
     $('batch-retry').hidden=!failed;$('batch-retry').disabled=running||starting;
-    if(running&&resultsVisible()){if(!poll)poll=setInterval(()=>refresh().catch(fail),800);}else{clearInterval(poll);poll=null;}}
+    if(running&&resultsVisible()){if(!poll)poll=setInterval(()=>refresh(true).catch(fail),800);}else{clearInterval(poll);poll=null;}}
   // The job identity line: local start time + the leading part of the job id, so
   // two runs of the same group are distinguishable without exposing anything
   // about the targets or credentials.
@@ -179,7 +179,7 @@ export function installBatchUI({api,toast,showError}){
   const groupName=g=>typeof g==='string'?g:(g&&typeof g.name==='string'?g.name:'');
   function groupOptions(names,jobId){const select=$('batch-filter-group');if(jobId!==optionsJob){optionsJob=jobId;knownGroups=new Set();select.replaceChildren(new Option('모든 그룹',''));select.dataset.optionsKey='';}for(const name of names){const label=String(name??'').trim();if(label)knownGroups.add(label);}const ordered=[...knownGroups];if(!ordered.length)return;const key=JSON.stringify([ordered,select.value]);if(select.dataset.optionsKey===key)return;const value=select.value;select.replaceChildren(new Option('모든 그룹',''));for(const label of ordered)select.append(new Option(label,label));select.value=ordered.includes(value)?value:'';select.dataset.optionsKey=JSON.stringify([ordered,select.value]);}
   function resetJobView(){
-    revision++;detailRequest++;rowId=null;detail=null;offset=0;detailOffset=0;rowsKey='';
+    revision++;detailRequest++;rowId=null;detail=null;detailQueryKey='';offset=0;detailOffset=0;rowsKey='';
     $('batch-rows').replaceChildren();syncActiveDescendant();paint();
     $('batch-device-title').textContent='장비별 실행 결과';
     $('batch-device-error').textContent='';connectionDetails('');
@@ -187,10 +187,10 @@ export function installBatchUI({api,toast,showError}){
     $('batch-result-count').textContent='0개';$('batch-page-prev').disabled=true;$('batch-page-next').disabled=true;
     $('batch-export-feedback').textContent='';$('batch-recovery-feedback').textContent='';
   }
-  async function refresh(){if(!summary||!resultsVisible())return;if(refreshing){refreshQueued=true;return;}refreshing=true;refreshQueued=false;const version=revision,jobId=summary.id;try{const result=await api.batchRows({...filters(),offset,limit:100});if(version!==revision||jobId!==summary?.id||!resultsVisible())return;
-    const lastPage=Math.max(0,Math.floor((result.total-1)/100)*100);if(offset>lastPage){offset=lastPage;rowId=null;detail=null;detailOffset=0;revision++;return;}
+  async function refresh(fromPoll=false){if(!summary||!resultsVisible())return;if(refreshing){refreshQueued=true;return;}refreshing=true;refreshQueued=false;const version=revision,jobId=summary.id;try{const result=await api.batchRows({...filters(),offset,limit:100});if(version!==revision||jobId!==summary?.id||!resultsVisible())return;
+    const lastPage=Math.max(0,Math.floor((result.total-1)/100)*100);if(offset>lastPage){offset=lastPage;rowId=null;detail=null;detailQueryKey='';detailOffset=0;revision++;return;}
     groupOptions([...(summary?.groups||[]).map(groupName),...result.rows.map(row=>row.group)],jobId);
-    if(!result.rows.some(row=>row.id===rowId)){rowId=result.rows[0]?.id??null;detail=null;detailOffset=0;detailRequest++;paint();}
+    if(!result.rows.some(row=>row.id===rowId)){rowId=result.rows[0]?.id??null;detail=null;detailQueryKey='';detailOffset=0;detailRequest++;paint();}
     const key=JSON.stringify([rowId,result.rows.map(row=>[row.id,row.host,row.port,row.group,row.protocol,row.status,row.statusText,row.commandIndex,row.commandCount])]);const target=$('batch-rows');if(key!==rowsKey){rowsKey=key;target.replaceChildren();for(const row of result.rows){const selectedRow=row.id===rowId;const tr=node('tr',selectedRow?'selected':'');tr.dataset.rowId=row.id;tr.batchRowId=row.id;tr.id=rowElementId(row.id);
       // The wrapper owns the accessible selection state (`role=listbox` +
       // `aria-activedescendant`), so every row must expose `role=option` and its
@@ -199,7 +199,10 @@ export function installBatchUI({api,toast,showError}){
       tr.setAttribute('role','option');tr.setAttribute('aria-selected',selectedRow?'true':'false');const name=node('td');const button=node('button','batch-device',row.host+':'+row.port);button.type='button';button.tabIndex=-1;name.append(button,node('small','',row.group+(row.protocol?' · '+String(row.protocol).toUpperCase():'')));tr.append(name,node('td',`batch-state-${row.status}`,row.statusText),node('td','',`${row.commandIndex}/${row.commandCount}`));target.append(tr);}}
     syncActiveDescendant();
     $('batch-no-results').hidden=!!result.total;$('batch-no-results').textContent=summary.active?'검색 조건에 맞는 장비가 없습니다.':filtered()?'현재 검색·상태·그룹 필터에 맞는 장비가 없습니다. 필터를 초기화하면 이번 작업의 결과를 확인할 수 있습니다.':'검색 조건에 맞는 결과가 없습니다.';$('batch-result-count').textContent=`${result.total?offset+1:0}–${Math.min(offset+100,result.total)} / ${result.total}개`;$('batch-page-prev').disabled=!offset;$('batch-page-next').disabled=offset+100>=result.total;
-    if(rowId!==null)await loadDetail();else{detail=null;paint();$('batch-device-title').textContent='검색 조건에 맞는 장비가 없습니다.';connectionDetails('');$('batch-device-error').textContent='';$('batch-output-range').textContent='';$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));}
+    const activeRow=result.rows.find(row=>row.id===rowId)||null;
+    const currentQueryKey=`${$('batch-search').value}\0${$('batch-case').checked}`;
+    const terminalRowUnchanged=fromPoll&&activeRow&&detail&&detail.id===rowId&&activeRow.finishedAt&&detail.finishedAt===activeRow.finishedAt&&(activeRow.status==='success'||activeRow.status==='error'||activeRow.status==='cancelled')&&detail.status===activeRow.status&&detail.statusText===activeRow.statusText&&detail.message===activeRow.message&&detail.commandIndex===activeRow.commandIndex&&detail.commandCount===activeRow.commandCount&&detailQueryKey===currentQueryKey;
+    if(rowId!==null){if(!terminalRowUnchanged)await loadDetail();}else{detail=null;detailQueryKey='';paint();$('batch-device-title').textContent='검색 조건에 맞는 장비가 없습니다.';connectionDetails('');$('batch-device-error').textContent='';$('batch-output-range').textContent='';$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));}
   }finally{refreshing=false;if(resultsVisible()&&(refreshQueued||version!==revision))queueMicrotask(()=>refresh().catch(fail));}}
   function resetOutputPages(){$('batch-output-page').textContent='';$('batch-output-range').textContent='';for(const id of ['first','prev','next','last'])$(`batch-output-${id}`).disabled=true;}
   function paint(term=$('batch-search').value){const target=$('batch-output');target.replaceChildren();rememberOutputScroll();hits=[];hit=-1;$('batch-copy').disabled=!detail;if(!detail){detailPages=[];resetOutputPages();$('batch-command-jump').replaceChildren(new Option('명령별 이동',''));$('batch-command-jump').disabled=true;$('batch-hit-count').textContent='';$('batch-hit-prev').disabled=true;$('batch-hit-next').disabled=true;return;}const text=String(detail.output??''),query=String(term??'');
@@ -207,8 +210,10 @@ export function installBatchUI({api,toast,showError}){
     // with, so a query that matches a row is also highlighted here even when
     // locale lower-casing changes length (İ -> i̇).
     const ranges=foldRanges(text,query,{caseSensitive:$('batch-case').checked,limit:2000});let cursor=0;
-    for(const [start,end] of ranges){if(start<cursor)continue;target.append(document.createTextNode(text.slice(cursor,start)));hits.push(node('mark','',text.slice(start,end)));target.append(hits.at(-1));cursor=Math.max(cursor,end);}
-    target.append(document.createTextNode(text.slice(cursor)));$('batch-hit-count').textContent=query?`${hits.length}${ranges.length===2000?'+':''}건 · 현재 부분`:'';$('batch-hit-prev').disabled=!hits.length;$('batch-hit-next').disabled=!hits.length;
+    const fragment=document.createDocumentFragment();
+    for(const [start,end] of ranges){if(start<cursor)continue;if(start>cursor)fragment.append(document.createTextNode(text.slice(cursor,start)));const mark=node('mark','',text.slice(start,end));hits.push(mark);fragment.append(mark);cursor=Math.max(cursor,end);}
+    if(cursor<text.length)fragment.append(document.createTextNode(text.slice(cursor)));
+    target.append(fragment);$('batch-hit-count').textContent=query?`${hits.length}${ranges.length===2000?'+':''}건 · 현재 부분`:'';$('batch-hit-prev').disabled=!hits.length;$('batch-hit-next').disabled=!hits.length;
   }
   function outputPosition(target,offset){const walker=document.createTreeWalker(target,NodeFilter.SHOW_TEXT);let n,left=offset;while((n=walker.nextNode())){if(left<=n.data.length){const range=document.createRange();range.setStart(n,left);range.collapse(true);const rect=range.getBoundingClientRect();return {top:rect.top,left:rect.left};}left-=n.data.length;}return null;}
   function connectionDetails(text,id){
@@ -250,7 +255,7 @@ export function installBatchUI({api,toast,showError}){
     const oldIndex=shared?oldPages.indexOf(shared):-1,newIndex=shared?pages.findIndex(p=>p.requestedOffset===shared.requestedOffset):-1;
     const lengthBefore=(list,index)=>index<0?0:list.slice(0,index).reduce((n,p)=>n+String(p.output??'').length,0);
     const before=shared&&mode!=='reset'?outputPosition(target,lengthBefore(oldPages,oldIndex)):null;
-    const previous=detail,combined=pages.map(p=>String(p.output??'')).join('');detailPages=pages;detail={...result,offset:pages[0].offset,output:combined};
+    const previous=detail,combined=pages.map(p=>String(p.output??'')).join('');detailPages=pages;detail={...result,offset:pages[0].offset,output:combined};detailQueryKey=`${query}\0${caseSensitive}`;
     detailOffset=reportedTotal?requestedOffset:0;$('batch-device-title').textContent=`${result.group} · ${result.host}:${result.port} · ${result.statusText}`;$('batch-device-error').textContent=String(result.message||'').replace('출력 안정화 조건으로 완료했습니다.','일정 시간 새 출력이 없어 실행을 완료로 처리했습니다.');$('batch-device-error').classList.toggle('error',result.status==='error');
     if(!previous||previous.id!==detail.id||previous.output!==combined||previous.offset!==detail.offset){paint();const after=before===null?null:outputPosition(target,lengthBefore(pages,newIndex));if(after!==null){target.scrollTop+=after.top-before.top;target.scrollLeft+=after.left-before.left;}else{if(mode==='reset'||!previous||previous.id!==detail.id)target.scrollTop=0;target.scrollLeft=oldLeft;}rememberOutputScroll();}
     const total=reportedTotal,size=combined.length,from=total?Math.min(detail.offset,total-1)+1:0,to=Math.min(detail.offset+size,total),count=Math.ceil(total/DETAIL_PAGE),first=total?Math.floor(pages[0].requestedOffset/DETAIL_PAGE)+1:0,last=total?Math.floor(pages.at(-1).requestedOffset/DETAIL_PAGE)+1:0;$('batch-output-page').textContent=count?`${first===last?first:`${first}–${last}`} / ${count}쪽`:'출력 없음';$('batch-output-range').textContent=total?`${from}–${to} / ${total}자`:'';for(const id of ['first','prev'])$(`batch-output-${id}`).disabled=first<=1;for(const id of ['next','last'])$(`batch-output-${id}`).disabled=last>=count;

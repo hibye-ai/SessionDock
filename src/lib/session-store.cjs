@@ -350,15 +350,32 @@ function timestamp(input, label) {
   return input;
 }
 
-function publicSession(session) {
-  return {
-    id: session.id,
-    ...sanitizeSession(session),
+const PUBLIC_SESSION_CACHE = new WeakMap();
 
-    hasPassphrase: Boolean(session.passphraseEncrypted),
-    createdAt: session.createdAt,
-    updatedAt: session.updatedAt
+function clonePublicSession(template) {
+  const copy = {
+    ...template,
+    tags: template.tags.slice(),
+    importWarnings: template.importWarnings.slice(),
+    forwards: template.forwards.map(item => ({ ...item }))
   };
+  if (Array.isArray(template.keymap)) copy.keymap = template.keymap.map(item => ({ ...item }));
+  return copy;
+}
+
+function publicSession(session) {
+  let cached = PUBLIC_SESSION_CACHE.get(session);
+  if (!cached) {
+    cached = {
+      id: session.id,
+      ...sanitizeSession(session),
+      hasPassphrase: Boolean(session.passphraseEncrypted),
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt
+    };
+    PUBLIC_SESSION_CACHE.set(session, cached);
+  }
+  return clonePublicSession(cached);
 }
 
 function validateJumps(sessions) {
@@ -550,6 +567,7 @@ function loadBatchTemplates(input) {
 
 class SessionStore {
   #data;
+  #sessionIndex = null;
   #serializedSessions = null;
   #encrypt;
   #decrypt;
@@ -650,14 +668,36 @@ class SessionStore {
     }
   }
 
+  #sessionsById() {
+    if (this.#sessionIndex?.sessions === this.#data.sessions) return this.#sessionIndex.map;
+    const map = new Map();
+    for (const session of this.#data.sessions) map.set(session.id, session);
+    this.#sessionIndex = { sessions: this.#data.sessions, map };
+    return map;
+  }
+
   #findSession(id) {
     identifier(id);
-    const session = this.#data.sessions.find(item => item.id === id);
+    const session = this.#sessionsById().get(id);
     if (!session) fail('세션을 찾을 수 없습니다.', 'ERR_NOT_FOUND');
     return session;
   }
 
   listSessions() { return this.#data.sessions.map(publicSession); }
+
+  listSessionsByIds(ids) {
+    if (!Array.isArray(ids) || !ids.length) return [];
+    const byId = this.#sessionsById();
+    const result = [];
+    const seen = new Set();
+    for (const id of ids) {
+      if (typeof id !== 'string' || !id || seen.has(id)) continue;
+      seen.add(id);
+      const session = byId.get(id);
+      if (session) result.push(publicSession(session));
+    }
+    return result;
+  }
 
   // All credential APIs return metadata only. The injected safeStorage adapter
   // is synchronous: encrypt(plaintext)->base64, decrypt(base64)->plaintext.

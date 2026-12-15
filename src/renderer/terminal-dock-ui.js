@@ -10,7 +10,34 @@ export function installTerminalDockUI(ctx) {
   const root = document.getElementById('terminal-panes');
   const preview = document.createElement('div'); preview.className = 'terminal-dock-preview hidden';
   preview.setAttribute('aria-hidden', 'true'); preview.append(document.createElement('span')); root.append(preview);
-  let frame, dividerDrag = null, lastPreview = null;
+  let frame = null, dividerDrag = null, lastPreview = null;
+  let pendingRatio = null, resizePending = false, dividerIndex = new Map();
+  const dividerNodes = new Map();
+  let structure = [], structureGeneration = 0;
+  function cancelDividerDrag() {
+    const drag = dividerDrag;
+    dividerDrag = null;
+    if (drag?.divider.hasPointerCapture?.(drag.pointerId)) {
+      try { drag.divider.releasePointerCapture(drag.pointerId); } catch { /* pointer ended */ }
+    }
+  }
+  function syncStructure(tree) {
+    // Ratios are deliberately absent. The same path/axis can still refer to
+    // different panes after a close, drop, or workspace change.
+    const next = [];
+    const visit = node => {
+      if (!node) { next.push(null); return; }
+      if (Object.hasOwn(node, 'id')) { next.push('pane', node.id); return; }
+      next.push('split', node.axis); visit(node.first); visit(node.second);
+    };
+    visit(tree);
+    if (next.length === structure.length && next.every((value, i) => value === structure[i])) return false;
+    structure = next;
+    structureGeneration++;
+    pendingRatio = null;
+    cancelDividerDrag();
+    return true;
+  }
   const clearPreview = () => { lastPreview = null; preview.classList.add('hidden'); delete preview.dataset.edge; delete preview.dataset.sourceId; };
   const canDrag = () => !!ctx.dragId() && ctx.connections().has(ctx.dragId());
   const sessionPlan = event => {
@@ -85,51 +112,116 @@ export function installTerminalDockUI(ctx) {
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') {if(canDrag())ctx.endDrag();if(ctx.sessionDragId?.())ctx.endSessionDrag();clearPreview();} }, true);
   window.addEventListener('blur', () => { if (canDrag()) ctx.endDrag();if(ctx.sessionDragId?.())ctx.endSessionDrag(); });
-  const schedule = () => {
-    cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (ctx.tree()) renderLayout(); });
-  };
-  new ResizeObserver(() => { clearPreview(); schedule(); }).observe(root);
-  const updateRatio = (path, value) => { const tree = ctx.tree(); if (!tree) return; ctx.setTree(dockRatio(tree, path, value)); renderLayout(false); ctx.fit(); };
-  function renderLayout(rebuild = true) {
-    const tree = ctx.tree(); if (!tree) return;
-    const layout = projectDock(tree, { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight });
-    for (const area of layout.panes) { const c = ctx.connections().get(area.id); if (c) place(c.pane, area); }
-    if (rebuild && !dividerDrag) {
-      root.querySelectorAll('.split-divider').forEach(node => node.remove());
-      for (const d of layout.dividers) {
-        const divider = document.createElement('div'); divider.className = 'split-divider dock-divider'; divider.tabIndex = 0;
-        divider.dataset.axis = d.axis; divider.dataset.dockPath = JSON.stringify(d.path);
-        divider.setAttribute('role', 'separator'); divider.setAttribute('aria-orientation', d.axis === 'columns' ? 'vertical' : 'horizontal');
-        divider.setAttribute('aria-label', d.axis === 'columns' ? '좌우 분할 크기' : '상하 분할 크기');
-        divider.setAttribute('aria-valuemin', '5'); divider.setAttribute('aria-valuemax', '95'); divider.title = '드래그해 크기 조절 · 두 번 클릭하면 같은 크기로';
-        divider.addEventListener('pointerdown', event => {
-          if (event.button !== 0 || !ctx.tree()) return;
-          event.preventDefault(); const current = projectDock(ctx.tree(), { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight }).dividers.find(item => JSON.stringify(item.path) === divider.dataset.dockPath);
-          if (!current) return;
-          dividerDrag = { path: d.path, start: d.axis === 'columns' ? event.clientX : event.clientY, ratio: current.ratio,
-            available: Math.max(1, current.parent[d.axis === 'columns' ? 'width' : 'height'] - 4), minimum: d.axis === 'columns' ? MIN_WIDTH : MIN_HEIGHT };
-          divider.setPointerCapture(event.pointerId);
-        });
-        divider.addEventListener('pointermove', event => {
-          if (!dividerDrag) return;
-          const delta = (d.axis === 'columns' ? event.clientX : event.clientY) - dividerDrag.start;
-          const minimum = Math.min(.45, dividerDrag.minimum / dividerDrag.available);
-          updateRatio(dividerDrag.path, Math.max(minimum, Math.min(1 - minimum, dividerDrag.ratio + delta / dividerDrag.available)));
-        });
-        const finish = () => { if (dividerDrag) { dividerDrag = null; schedule(); } };
-        divider.addEventListener('pointerup', finish); divider.addEventListener('lostpointercapture', finish);
-        divider.addEventListener('keydown', event => {
-          const keys = d.axis === 'columns' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
-          if (!keys.includes(event.key)) return; event.preventDefault();
-          const current = projectDock(ctx.tree(), { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight }).dividers.find(item => JSON.stringify(item.path) === divider.dataset.dockPath);
-          if (current) updateRatio(d.path, current.ratio + (event.key === keys[0] ? -.025 : .025));
-        });
-        divider.addEventListener('dblclick', () => updateRatio(d.path, .5)); root.append(divider);
+  // Resize and pointer delivery share one frame. Keep the last movement even
+  // if pointerup/lostpointercapture arrives before that frame is delivered.
+  function schedule() {
+    if (frame != null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      const tree = ctx.tree(), changed = syncStructure(tree);
+      const pending = pendingRatio, resize = resizePending;
+      pendingRatio = null;
+      resizePending = false;
+      if (!tree) return;
+      const apply = pending && pending.tree === tree && pending.generation === structureGeneration;
+      if (apply) ctx.setTree(dockRatio(tree, pending.path, pending.value));
+      if (apply || resize || changed) renderLayout(resize || changed, true);
+    });
+  }
+  new ResizeObserver(() => { clearPreview(); resizePending = true; schedule(); }).observe(root);
+
+  function updateRatio(path, value) {
+    const tree = ctx.tree();
+    if (!tree) return;
+    pendingRatio = null; // immediate keyboard/reset action supersedes a drag
+    ctx.setTree(dockRatio(tree, path, value));
+    renderLayout(false);
+  }
+
+  function createDivider(key, axis) {
+    const divider = document.createElement('div');
+    const columns = axis === 'columns';
+    divider.className = 'split-divider dock-divider';
+    divider.tabIndex = 0;
+    divider.dataset.axis = axis;
+    divider.dataset.dockPath = key;
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-orientation', columns ? 'vertical' : 'horizontal');
+    divider.setAttribute('aria-label', columns ? '좌우 분할 크기' : '상하 분할 크기');
+    divider.setAttribute('aria-valuemin', '5');
+    divider.setAttribute('aria-valuemax', '95');
+    divider.title = '드래그해 크기 조절 · 두 번 클릭하면 같은 크기로';
+    divider.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !ctx.tree() || dividerDrag) return;
+      if (syncStructure(ctx.tree())) { renderLayout(true, true); return; }
+      const current = dividerIndex.get(key);
+      if (!current) return;
+      event.preventDefault();
+      dividerDrag = { divider, pointerId: event.pointerId, generation: structureGeneration,
+        path: current.path, start: columns ? event.clientX : event.clientY,
+        ratio: pendingRatio?.key === key ? pendingRatio.value : current.ratio,
+        available: Math.max(1, current.parent[columns ? 'width' : 'height'] - 4), minimum: columns ? MIN_WIDTH : MIN_HEIGHT };
+      divider.setPointerCapture(event.pointerId);
+    });
+    const dragging = event => dividerDrag?.divider === divider && dividerDrag.pointerId === event.pointerId;
+    divider.addEventListener('pointermove', event => {
+      if (!dragging(event)) return;
+      const delta = (columns ? event.clientX : event.clientY) - dividerDrag.start;
+      const minimum = Math.min(.45, dividerDrag.minimum / dividerDrag.available);
+      const value = Math.max(minimum, Math.min(1 - minimum, dividerDrag.ratio + delta / dividerDrag.available));
+      pendingRatio = { key, tree: ctx.tree(), generation: dividerDrag.generation, path: dividerDrag.path, value };
+      schedule();
+    });
+    const finish = event => { if (dragging(event)) dividerDrag = null; };
+    divider.addEventListener('pointerup', finish);
+    divider.addEventListener('pointercancel', finish);
+    divider.addEventListener('lostpointercapture', finish);
+    divider.addEventListener('keydown', event => {
+      const keys = columns ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+      if (!keys.includes(event.key)) return;
+      event.preventDefault();
+      const current = dividerIndex.get(key);
+      if (current) {
+        const ratio = pendingRatio?.key === key ? pendingRatio.value : current.ratio;
+        updateRatio(current.path, ratio + (event.key === keys[0] ? -.025 : .025));
+      }
+    });
+    divider.addEventListener('dblclick', () => {
+      const current = dividerIndex.get(key);
+      if (current) updateRatio(current.path, .5);
+    });
+    return divider;
+  }
+
+  function renderLayout(rebuild = true, structureChecked = false) {
+    const tree = ctx.tree();
+    if (!structureChecked && syncStructure(tree)) rebuild = true;
+    if (!tree) return;
+    dividerIndex = new Map();
+    const layout = projectDock(tree, { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight }, 4, [], dividerIndex);
+    const connections = ctx.connections();
+    for (const area of layout.panes) { const c = connections.get(area.id); if (c) place(c.pane, area); }
+    if (rebuild) {
+      // Remove legacy grid separators, not focused/captured dock separators.
+      root.querySelectorAll('.split-divider').forEach(node => {
+        if (dividerNodes.get(node.dataset.dockPath) !== node) node.remove();
+      });
+      for (const [key, node] of dividerNodes) {
+        if (dividerIndex.get(key)?.axis === node.dataset.axis) continue;
+        if (dividerDrag?.divider === node) dividerDrag = null;
+        node.remove();
+        dividerNodes.delete(key);
       }
     }
-    for (const node of root.querySelectorAll('.dock-divider')) {
-      const d = layout.dividers.find(item => JSON.stringify(item.path) === node.dataset.dockPath);
-      if (d) { place(node, d); node.setAttribute('aria-valuenow', String(Math.round(d.ratio * 100))); }
+    for (const [key, area] of dividerIndex) {
+      let node = dividerNodes.get(key);
+      if (!node) {
+        node = createDivider(key, area.axis);
+        dividerNodes.set(key, node);
+        root.append(node);
+      } else if (rebuild && !root.contains(node)) root.append(node);
+      place(node, area);
+      node.setAttribute('aria-valuenow', String(Math.round(area.ratio * 100)));
     }
     ctx.fit();
   }
@@ -139,7 +231,13 @@ export function installTerminalDockUI(ctx) {
       const c = ctx.connections().get(id); if (!c || c.closing || event.target.closest('.tab-close')) { event.preventDefault(); return; }
       ctx.setDragId(id); clearPreview(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData(TYPE, 'move'); event.currentTarget.classList.add('dragging');
     },
-    reset() { dividerDrag = null; clearPreview(); root.querySelectorAll('.dock-divider').forEach(node => node.remove());
+    reset() {
+      if (frame != null) cancelAnimationFrame(frame);
+      frame = null; pendingRatio = null; resizePending = false;
+      structure = []; structureGeneration++;
+      cancelDividerDrag();
+      dividerNodes.clear(); dividerIndex.clear();
+      clearPreview(); root.querySelectorAll('.dock-divider').forEach(node => node.remove());
       for (const c of ctx.connections().values()) for (const key of ['left', 'top', 'width', 'height']) c.pane.style.removeProperty(key); }
   };
 }

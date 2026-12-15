@@ -65,10 +65,13 @@ async function main() {
   const unpacked = path.join(output, 'win-unpacked');
   if (signed) await require('./verify-release-signature.cjs').verify(unpacked);
   const publisher = require('./publish-portable.cjs');
-  publisher.prepareZip({ outputDirectory: output });
+  const verificationScope = {};
+  publisher.prepareZip({ outputDirectory: output, verificationScope });
   await require('./release-manifest.cjs').writeManifest({ directory: unpacked, kinds: ['zip'] });
   if (!buildOnly) {
-    const report = publisher.publishZip({ outputDirectory: output, allowVersionReset });
+    const publishOptions = { outputDirectory: output, allowVersionReset };
+    if (publisher.VERIFICATION_SCOPE) Object.defineProperty(publishOptions, publisher.VERIFICATION_SCOPE, { value: verificationScope, enumerable: false });
+    const report = publisher.publishZip(publishOptions);
     console.log(JSON.stringify(report, null, 2));
     if (report.cleanupErrors.length) throw new Error('최신 ZIP을 게시했으나 이전 배포 파일 일부를 정리하지 못했습니다. release-publish.json을 확인해 주세요.');
   }

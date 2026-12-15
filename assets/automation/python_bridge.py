@@ -23,8 +23,8 @@ import types
 # Reserve private protocol descriptors, then replace OS-level stdout as well as
 # Python stdout. print(), sys.__stdout__, os.write(1, ...) and inherited subprocess
 # stdout now go to drained stderr, not to the JSON-line channel.
-_protocol_in = os.fdopen(os.dup(0), "r", encoding="utf-8", newline="\n")
-_protocol_out = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n", buffering=1)
+_protocol_in = os.fdopen(os.dup(0), "rb")
+_protocol_out = os.fdopen(os.dup(1), "wb")
 os.set_inheritable(_protocol_in.fileno(), False)
 os.set_inheritable(_protocol_out.fileno(), False)
 os.dup2(2, 1)
@@ -38,20 +38,21 @@ os.close(_null)
 sys.stdin = sys.__stdin__ = open(os.devnull, "r", encoding="utf-8")
 sys.dont_write_bytecode = True
 _sequence = 0
+_RPC_LIMIT = 256 * 1024
 
 
 def _rpc(method, *args):
     global _sequence
     _sequence += 1
-    payload = json.dumps({"id": _sequence, "method": method, "args": args}, ensure_ascii=True)
-    if len(payload.encode("utf-8")) > 256 * 1024:
+    payload = (json.dumps({"id": _sequence, "method": method, "args": args}, ensure_ascii=True) + "\n").encode("utf-8")
+    if len(payload) > _RPC_LIMIT:
         raise RuntimeError("Automation request too large")
-    _protocol_out.write(payload + "\n")
+    _protocol_out.write(payload)
     _protocol_out.flush()
-    line = _protocol_in.readline(256 * 1024 + 1)
-    if not line or len(line.encode("utf-8")) > 256 * 1024 or not line.endswith("\n"):
+    line = _protocol_in.readline(_RPC_LIMIT + 1)
+    if not line or len(line) > _RPC_LIMIT or not line.endswith(b"\n"):
         raise RuntimeError("Automation broker closed")
-    response = json.loads(line)
+    response = json.loads(line.decode("utf-8", errors="strict"))
     if response.get("id") != _sequence or "error" in response:
         raise RuntimeError("Automation broker rejected request")
     return response.get("result")

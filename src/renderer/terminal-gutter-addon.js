@@ -73,6 +73,7 @@ export class TerminalGutterAddon {
     this.lastFrameAt = 0;
     this.trimmedRows = 0;
     this.lastAbsolute = null;
+    this.bufferGeneration = 0;
     this.configure(settings);
   }
 
@@ -93,12 +94,12 @@ export class TerminalGutterAddon {
       // is why long sessions lost their gutter times (V6-M-06). Only the live screen
       // inference is dropped; the retained ranges stay valid.
       //
-      // The pending repaint snapshot is dropped with it: it describes rows of the
-      // buffer being left, and comparing it against the buffer that comes back would
-      // re-stamp content the round trip did not touch (V9-M-04).
-      if (this.redrawRows || this.redrawText) this.redrawDiscarded = true;
-      this.redrawRows = null;
-      this.redrawText = null;
+      // Invalidate the previous buffer's snapshot (and implicit redraw
+      // inference), not new redraws observed after the switch in the same batch.
+      this.bufferGeneration++;
+      this._clearRedraw();
+      this.screenUnknown = false;
+      this.revision++;
       const type = terminal.buffer.active?.type;
       if (type === 'normal') {
         this.structureDirty = true;
@@ -168,7 +169,7 @@ export class TerminalGutterAddon {
     const rowAddressed = new Set(['H', 'f', 'd']);
     const rowMovement = new Set(['A', 'B', 'E', 'F', 'u']);
     const columnOnly = new Set(['C', 'D', 'G']);
-    for (const final of ['H', 'f', 'A', 'B', 'C', 'D', 'E', 'F', 'd', 'u', 'S', 'T', 'L', 'M', 'P', '@', 'X'])
+    for (const final of ['H', 'f', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'd', 'u', 'S', 'T', 'L', 'M', 'P', '@', 'X'])
       this.listeners.push(terminal.parser.registerCsiHandler({ final }, params => {
         this.screenUnknown = true;
         const buffer = terminal.buffer.active;
@@ -256,11 +257,13 @@ export class TerminalGutterAddon {
     this.redrawRows = current
       ? { start: Math.min(current.start, start), end: Math.max(current.end, start + rows) }
       : { start, end: start + rows };
-    // Snapshot the whole marked range, not just the newly addressed row: a forward
-    // repaint spans every row between its first and last address, and a row that was
-    // never snapshotted is treated as changed — which would re-stamp content this
-    // batch did not touch (V8-M-04).
-    this._snapshotRedrawText(this.redrawRows.start, this.redrawRows.end);
+  }
+
+  _clearRedraw() {
+    this.redrawRows = null;
+    this.redrawText = null;
+    this.redrawCapture = null;
+    this.redrawGeneration = null;
   }
 
   // One pre-write snapshot per batch, taken when the batch's first marking is
@@ -274,12 +277,27 @@ export class TerminalGutterAddon {
   // is the live screen, i.e. bounded by the viewport, never the scrollback, and
   // `plain append` never reaches this path at all.
   _prepareRedraw() {
-    if (this.redrawText) return;
-    this.redrawText = new Map();
+    if (!this.redrawText || this.redrawGeneration !== this.bufferGeneration) {
+      this.redrawGeneration = this.bufferGeneration;
+      this.redrawText = new Map();
+      this.redrawCapture = null;
+    }
     const buffer = this.terminal?.buffer?.active;
     if (!buffer || buffer.type !== 'normal') return;
     const start = this.trimmedRows + buffer.baseY;
-    this._snapshotRedrawText(start, start + Math.max(1, this.terminal.rows || 1));
+    const end = start + Math.max(1, this.terminal.rows || 1);
+    const previous = this.redrawCapture;
+    // Cursor motion on an unchanged live screen must not re-walk even the
+    // Map.has checks for rows already captured. If the screen scrolls within
+    // this batch, only snapshot newly exposed rows, before they are written.
+    if (previous && previous.start === start && previous.end === end) return;
+    if (!previous || previous.end <= start || previous.start >= end) {
+      this._snapshotRedrawText(start, end);
+    } else {
+      if (start < previous.start) this._snapshotRedrawText(start, previous.start);
+      if (end > previous.end) this._snapshotRedrawText(previous.end, end);
+    }
+    this.redrawCapture = { start, end };
   }
 
   // Bounded: at most one text conversion per viewport row, once per batch, and only
@@ -307,7 +325,7 @@ export class TerminalGutterAddon {
   // behaviour. Returns coalesced [start, end) spans, so a repaint of n adjacent
   // rows costs one range operation instead of n.
   _changedRedrawRows(from, to) {
-    const snapshot = this.redrawText;
+    const snapshot = this.redrawGeneration === this.bufferGeneration ? this.redrawText : null;
     const buffer = this.terminal?.buffer?.active;
     if (!snapshot || !buffer) return null;
     const origin = this.trimmedRows;
@@ -353,16 +371,11 @@ export class TerminalGutterAddon {
     // which lost the timestamp of every row written after any resize/insert/CSI
     // and left the view stale because `revision` never changed.
     const unknownScreen = this.screenUnknown === true;
-    const dirtyScreen = this.redrawRows;
-    // A repaint whose snapshot was discarded by a buffer switch must not fall through
-    // to the "no snapshot ⇒ stamp the addressed range" fallback: nothing about those
-    // rows is known any more, and the buffer round trip did not write them (V9-M-04).
-    const discarded = this.redrawDiscarded === true;
+    const dirtyScreen = this.redrawGeneration === this.bufferGeneration ? this.redrawRows : null;
     if (this.structureDirty || this.screenUnknown) {
       this.structureDirty = false;
       this.screenUnknown = false;
     }
-    this.redrawDiscarded = false;
     if (this.lastAbsolute === null || this.lastAbsolute === undefined) {
       // The first batch that populated the screen is real received output: anchor
       // at the row the screen started on and record it, instead of only setting
@@ -374,6 +387,7 @@ export class TerminalGutterAddon {
       // that received anything, and the audit's `ERROR CURSOR_REDRAW` case lost
       // its time exactly here (V7-M-05).
       if (!(absolute > first)) { this.ranges.add(absolute, absolute + 1, Date.now()); this.revision++; }
+      this._clearRedraw();
       this.lastAbsolute = absolute;
       return;
     }
@@ -388,14 +402,8 @@ export class TerminalGutterAddon {
       // handler marks the repaint explicitly; only then is the range re-stamped.
       // An ordinary backwards scroll keeps its first-seen times, because
       // `redrawRows` is unset.
-      if (unknownScreen || dirtyScreen) {
-        if (!discarded) this._stampRedraw(dirtyScreen, absolute);
-      } else if (discarded) {
-        // Nothing is re-stamped, but the view still has to refresh.
-        this.revision++;
-      }
-      this.redrawRows = null;
-      this.redrawText = null;
+      if (unknownScreen || dirtyScreen) this._stampRedraw(dirtyScreen, absolute);
+      this._clearRedraw();
       this.lastAbsolute = absolute;
       return;
     }
@@ -407,9 +415,8 @@ export class TerminalGutterAddon {
       // the time of the text it replaced — the audit's `NEW_ROW_REPAINT` case. The
       // rows whose cells really changed are re-stamped first, then the ordinary append
       // span is recorded below.
-      if (!discarded) this._stampRedraw(dirtyScreen, absolute);
-      this.redrawRows = null;
-      this.redrawText = null;
+      this._stampRedraw(dirtyScreen, absolute);
+      this._clearRedraw();
     }
     // The span covers [previousCursorRow, newCursorRow): the row we started on was
     // completed and every row between was created by this batch.
@@ -435,7 +442,7 @@ export class TerminalGutterAddon {
     if (spans) {
       // A recorded snapshot: unchanged rows keep their first-seen time.
       if (!spans.length) return;
-      for (const [from, to] of spans) this.ranges.repaint(from, to, now);
+      this.ranges.repaintMany(spans, now);
       this.revision++;
       return;
     }
@@ -672,8 +679,7 @@ export class TerminalGutterAddon {
   clear() {
     this.ranges.reset();
     this.lastAbsolute = null;
-    this.redrawText = null;
-    this.redrawRows = null;
+    this._clearRedraw();
     this.trimmedRows = 0;
     this.revision++;
     this.renderKey = '';

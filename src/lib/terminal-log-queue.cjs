@@ -93,7 +93,7 @@ class TerminalLogQueue {
     state = {
       id, queue: [], head: 0, queuedBytes: 0, queuedLogBytes: 0, droppedBytes: 0, generation: 0,
       write: null, pumping: false, waitingDrain: false, stallTimer: null,
-      failure: null, notified: false,
+      failure: null, notified: false, flushWaiters: null,
       // Retained *objects*, not only bytes. Each entry holds up to three buffers
       // plus its own header, so a handful of one-byte chunks costs far more than
       // their length suggests.
@@ -434,6 +434,14 @@ class TerminalLogQueue {
     if (state.queuedBytes < 0) state.queuedBytes = 0;
     if (state.queuedLogBytes < 0) state.queuedLogBytes = 0;
     if (this.totalQueued < 0) this.totalQueued = 0;
+    if (state.queuedBytes === 0) this._notifyFlushWaiters(state, true);
+  }
+
+  _notifyFlushWaiters(state, result) {
+    const waiters = state.flushWaiters;
+    if (!waiters || !waiters.size) return;
+    state.flushWaiters = null;
+    for (const wake of waiters) wake(result);
   }
 
   pump(state) {
@@ -537,6 +545,7 @@ class TerminalLogQueue {
     state.queue.length = 0;
     state.head = 0;
     state.fragments = 0;
+    this._notifyFlushWaiters(state, false);
     if (state.notified) return;
     state.notified = true;
     this.onProgress?.(state.id, state.generation);
@@ -570,17 +579,26 @@ class TerminalLogQueue {
 
   // Bounded wait used only when a session is ending; the display final status is
   // emitted independently of this.
-  async flush(id, timeoutMs = 1000) {
+  flush(id, timeoutMs = 1000) {
     const state = this.channels.get(id);
-    if (!state) return true;
-    const deadline = Date.now() + timeoutMs;
+    if (!state) return Promise.resolve(true);
     this.pump(state);
-    while (state.queuedBytes > 0 && !TERMINAL.has(state.failure)) {
-      if (Date.now() >= deadline) return false;
-      await new Promise(resolve => setTimeout(resolve, 5));
-      this.pump(state);
-    }
-    return state.queuedBytes === 0;
+    if (state.queuedBytes === 0) return Promise.resolve(true);
+    if (TERMINAL.has(state.failure)) return Promise.resolve(false);
+    if (!(timeoutMs > 0)) return Promise.resolve(false);
+    return new Promise(resolve => {
+      let settled = false;
+      const done = ok => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        state.flushWaiters?.delete(done);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(state.queuedBytes === 0), timeoutMs);
+      timer.unref?.();
+      (state.flushWaiters ||= new Set()).add(done);
+    });
   }
 
   // Returns the bytes that were accepted for the log but can no longer be
@@ -604,6 +622,7 @@ class TerminalLogQueue {
     state.fragments = 0;
     state.failure = 'closed';
     state.write = null;
+    this._notifyFlushWaiters(state, false);
     this.channels.delete(id);
     return lost;
   }

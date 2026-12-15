@@ -1768,10 +1768,15 @@ function renderSnippets() {
   }
   updateSnippetAvailability();
 }
+async function refreshSnippets() {
+  if (typeof api.listSnippets !== 'function') return refreshData();
+  state.snippets = await api.listSnippets();
+  renderSnippets();
+}
 async function sendSnippet(snippet) { const scope=snippetScope(snippet),reason=snippetUnavailableReason(snippet);if(reason)throw new Error(reason);await sendCommand(snippet.command,false,scope,'명령어 실행',true,snippetScopeLabel(scope)); }
 function showSnippetMenu(event, snippet) {
   const reason=snippetUnavailableReason(snippet);
-  showContextMenu(event, [[`${snippetScopeLabel(snippetScope(snippet))}에 전송`, () => sendSnippet(snippet), !!reason, {hint:reason}], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshData(); } }]]);
+  showContextMenu(event, [[`${snippetScopeLabel(snippetScope(snippet))}에 전송`, () => sendSnippet(snippet), !!reason, {hint:reason}], ['수정…', () => openSnippet(snippet)], ['명령어 복사', async () => { await api.writeClipboard(snippet.command); toast('명령어를 복사했습니다.'); }], null, ['삭제…', async () => { if (await message('명령어 삭제', `${snippet.name} 명령을 삭제하시겠습니까?`, { confirm: true, danger: true, action: '삭제' })) { await api.deleteSnippet(snippet.id); await refreshSnippets(); } }]]);
 }
 function openSnippet(snippet=null){state.snippetsVisible=true;switchView('sessions');state.snippetId=snippet?.id||null;$('snippet-form').reset();formValue($('snippet-form'),'name',snippet?.name||'');formValue($('snippet-form'),'command',snippet?.command||'');formValue($('snippet-form'),'folder',snippet?.folder||'');formValue($('snippet-form'),'target',snippet?.target||'active');$('snippet-dialog').showModal();}
 let sessionDataBusy = false;
@@ -2320,7 +2325,7 @@ initializeCommandHistory();listen('send-command',()=>sendCommand());$('command-i
   // operator is only committing hangul. Block the default action so the key
   // cannot fall through to the send button either.
   if(commandCompositionGuard(event)){event.preventDefault();return;}
-  if(event.defaultPrevented)return;event.preventDefault();sendCommand().catch(showError);});listen('new-snippet',()=>openSnippet());$('snippet-form').addEventListener('submit',async event=>{event.preventDefault();try{const values=Object.fromEntries(new FormData(event.target));if(state.snippetId)values.id=state.snippetId;await api.saveSnippet(values);$('snippet-dialog').close();await refreshData();toast('명령어를 저장했습니다.');}catch(error){showError(error);}});
+  if(event.defaultPrevented)return;event.preventDefault();sendCommand().catch(showError);});listen('new-snippet',()=>openSnippet());$('snippet-form').addEventListener('submit',async event=>{event.preventDefault();try{const values=Object.fromEntries(new FormData(event.target));if(state.snippetId)values.id=state.snippetId;await api.saveSnippet(values);$('snippet-dialog').close();await refreshSnippets();toast('명령어를 저장했습니다.');}catch(error){showError(error);}});
 listen('message-ok',()=>resolveMessage(true));listen('message-cancel',()=>resolveMessage(false));$('message-dialog').addEventListener('cancel',()=>{messageResolve?.(false);messageResolve=null;});$('prompt-form').addEventListener('submit',event=>{event.preventDefault();answerPrompt().catch(showError);});listen('prompt-cancel',()=>answerPrompt(true));$('prompt-dialog').addEventListener('cancel',event=>{event.preventDefault();answerPrompt(true).catch(showError);});
 function installPromptStateUpdates(){
   const refresh=()=>renderTabs();

@@ -22,10 +22,11 @@ class SessionTreeModel {
       return node;
     };
     for (const path of folders) ensure(path).explicit = true;
+    const sourceById = new Map(sources.map(source => [source.id, source]));
     const shared = new Map();
     const sharedRoot = id => {
       if (!shared.has(id)) {
-        const source = sources.find(source => source.id === id);
+        const source = sourceById.get(id);
         const node = { name: `공유 · ${source?.name || '세션'}`, path: `@shared/${id}`, sharedSourceId: id, source, children: new Map(), sessions: [], sharedRoot: true };
         shared.set(id, node); this.root.children.set(Symbol(id), node); this.folders.set(node.path, node);
       }
@@ -35,7 +36,7 @@ class SessionTreeModel {
       const root = sharedRoot(source.id);
       for (const path of source.folders || []) ensure(path, root).explicit = true;
     }
-    for (const session of [...sessions].sort((a, b) => SessionTreeModel.collator.compare(a.name, b.name))) {
+    for (const session of sessions) {
       let node;
       if (session.sharedSourceId) node = session.folder ? ensure(session.folder, sharedRoot(session.sharedSourceId)) : sharedRoot(session.sharedSourceId);
       else if (session.folder) node = ensure(session.folder);
@@ -47,11 +48,20 @@ class SessionTreeModel {
         node = this.unassigned;
       }
       node.sessions.push(session);
-      (node.searchTexts ??= []).push(
-        `${session.name} ${session.host} ${session.username} ${session.folder} ${(session.tags || []).join(' ')}`.toLowerCase()
-      );
     }
-    const sort = node => { node.children = [...node.children.values()].sort((a, b) => SessionTreeModel.collator.compare(a.name, b.name)); node.children.forEach(sort); node.total = node.sessions.length + node.children.reduce((sum,child)=>sum+child.total,0); };
+    const compare = SessionTreeModel.collator.compare;
+    const sort = node => {
+      if (node.sessions.length > 1) node.sessions.sort((a, b) => compare(a.name, b.name));
+      if (node.sessions.length) {
+        node.searchTexts = node.sessions.map(session =>
+          `${session.name} ${session.host} ${session.username} ${session.folder} ${(session.tags || []).join(' ')}`.toLowerCase()
+        );
+      }
+      node.children = [...node.children.values()].sort((a, b) => compare(a.name, b.name));
+      let total = node.sessions.length;
+      for (const child of node.children) { sort(child); total += child.total; }
+      node.total = total;
+    };
     sort(this.root);
   }
 

@@ -1,14 +1,10 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
-const { packagedDirectory } = require('./packaged-location.cjs');
-const { verifyFuses } = require('./package-security.cjs');
-const { signatureStatus } = require('./verify-release-signature.cjs');
 const packageInfo = require('../package.json');
 const signing = require('./release-integrity.cjs');
-const { atomicRenameSync } = require('../src/lib/atomic-rename.cjs');
-const hash = filename => crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+const hash = filename => signing.fileDigest(filename).sha256;
+const packagedDirectory = () => require('./packaged-location.cjs').packagedDirectory();
 
 function historicalReference(project) {
   const filename = path.join(project, 'analysis/securecrt-settings-0.8.1-evidence.json');
@@ -21,9 +17,35 @@ function historicalReference(project) {
 
 // Describes one published file. `signatureStatus` reads the file itself, so the
 // manifest can never claim a signature the binary does not carry.
+function describeArtifact(file, kind, { size, sha256 }) {
+  const { signatureStatus } = require('./verify-release-signature.cjs');
+  return { kind, file: path.basename(file), bytes: size, sha256, authenticode: signatureStatus(file) };
+}
+
 function artifactRecord(file, kind) {
-  const stat = fs.statSync(file);
-  return { kind, file: path.basename(file), bytes: stat.size, sha256: hash(file), authenticode: signatureStatus(file) };
+  return describeArtifact(file, kind, signing.fileDigest(file));
+}
+
+// Capture a single verified input for the in-memory audit. The caller still
+// checks canonical metadata and rehashes the actual path just before writing.
+function captureZipAudit(zip, version) {
+  const digest = Object.freeze(signing.fileDigest(zip));
+  if (require('./publish-portable.cjs').zipVersion(zip) !== version) throw new Error('ZIP의 제품 또는 버전이 빌드와 다릅니다.');
+  const buildID = 'sha256-' + digest.sha256;
+  const bytes = signing.manifestBytes({
+    schemaVersion: 1, product: 'SessionDock', platform: 'win32-x64', version, buildID,
+    zip: { file: 'SessionDock.zip', ...digest }
+  });
+  return Object.freeze({
+    buildID, digest,
+    verify() {
+      try {
+        return signing.verifyRelease({ manifestBytes: bytes, zip, expectedVersion: version, expectedBuildID: buildID });
+      } catch (error) {
+        throw new Error('ZIP changed during audit generation.', { cause: error });
+      }
+    }
+  });
 }
 
 // Existing candidates, ordered for the legacy single-artifact fields.
@@ -53,15 +75,15 @@ async function writeManifest({ project = path.resolve(__dirname, '..'), director
   if (!artifacts.some(artifact => artifact.kind === 'zip')) {
     throw new Error('즉시 실행 ZIP(SessionDock.zip)이 없어 매니페스트를 만들지 않습니다.');
   }
-  if (require('./publish-portable.cjs').zipVersion(artifacts.find(artifact => artifact.kind === 'zip').file) !== packageInfo.version) throw new Error('ZIP의 제품 또는 버전이 빌드와 다릅니다.');
   const zip = artifacts.find(artifact => artifact.kind === 'zip').file;
-  buildID = 'sha256-' + signing.fileDigest(zip).sha256;
-  const release = signing.createManifest({ zip, version: packageInfo.version, buildID });
-  const signedBytes = signing.manifestBytes(release);
-  signing.verifyRelease({ manifestBytes: signedBytes, zip, expectedVersion: packageInfo.version, expectedBuildID: buildID });
-  const records = artifacts.map(artifact => artifactRecord(artifact.file, artifact.kind));
+  const audit = captureZipAudit(zip, packageInfo.version);
+  buildID = audit.buildID;
+  const records = artifacts.map(artifact => artifact.kind === 'zip'
+    ? describeArtifact(artifact.file, artifact.kind, audit.digest)
+    : artifactRecord(artifact.file, artifact.kind));
   const reference = historicalReference(project);
   const application = path.join(directory, 'SessionDock.exe');
+  const { signatureStatus } = require('./verify-release-signature.cjs');
   const manifest = {
     product: 'SessionDock', version: packageInfo.version, platform: 'Windows x64', builtAt: new Date().toISOString(),
     // Each requested artifact has its own hash; the default release contains the ZIP.
@@ -72,11 +94,11 @@ async function writeManifest({ project = path.resolve(__dirname, '..'), director
     file: records[0].file, bytes: records[0].bytes, sha256: records[0].sha256,
     sourceEntrySha256: hash(path.join(project, 'src/main.cjs')), packageLockSha256: hash(path.join(project, 'package-lock.json')),
     signatures: { ...(records.find(record => record.kind === 'portable') ? { portable: records.find(record => record.kind === 'portable').authenticode } : {}), application: signatureStatus(application) },
-    fuses: fs.existsSync(application) ? await verifyFuses(application) : null,
+    fuses: fs.existsSync(application) ? await require('./package-security.cjs').verifyFuses(application) : null,
     historicalSecureCrtReference: reference, originalSecureCrtSha256: reference?.sha256 ?? null
   };
   // Local audit report only. No distribution sidecar is generated.
-  if (signing.fileDigest(zip).sha256 !== release.zip.sha256) throw new Error('ZIP changed during audit generation.');
+  audit.verify();
   fs.writeFileSync(path.join(destination, 'release-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   fs.writeFileSync(path.join(destination, 'SHA256SUMS.txt'),
     records.map(record => `${record.sha256}  ${record.file}`).join('\n') + '\n');
@@ -84,4 +106,4 @@ async function writeManifest({ project = path.resolve(__dirname, '..'), director
   return manifest;
 }
 if (require.main === module) main().catch(error => { console.error(error.message || error); process.exitCode = 1; });
-module.exports = { historicalReference, discoverArtifacts, artifactRecord, writeManifest };
+module.exports = { historicalReference, discoverArtifacts, artifactRecord, captureZipAudit, writeManifest };

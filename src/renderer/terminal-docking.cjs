@@ -20,18 +20,29 @@ function dockMove(tree, source, target, edge) {
   const before = edge === 'left' || edge === 'top', axis = ['left', 'right'].includes(edge) ? 'columns' : 'rows';
   return replaceDock(base, target, { axis, ratio: .5, first: { id: before ? source : target }, second: { id: before ? target : source } });
 }
-function projectDock(tree, rectangle, gap = 4, path = []) {
-  if (!tree) return { panes: [], dividers: [] };
-  if (own(tree, 'id')) return { panes: [{ id: tree.id, ...rectangle }], dividers: [] };
-  const horizontal = tree.axis === 'columns', extent = horizontal ? rectangle.width : rectangle.height;
-  const actualGap = Math.min(gap, Math.max(0, extent)), available = Math.max(0, extent - actualGap), firstSize = available * tree.ratio;
-  const first = { ...rectangle, [horizontal ? 'width' : 'height']: firstSize };
-  const second = { ...rectangle, [horizontal ? 'x' : 'y']: rectangle[horizontal ? 'x' : 'y'] + firstSize + actualGap,
-    [horizontal ? 'width' : 'height']: available - firstSize };
-  const divider = { ...(horizontal ? { x: rectangle.x + firstSize, y: rectangle.y, width: actualGap, height: rectangle.height }
-    : { x: rectangle.x, y: rectangle.y + firstSize, width: rectangle.width, height: actualGap }), axis: tree.axis, path, ratio: tree.ratio, parent: rectangle };
-  const a = projectDock(tree.first, first, gap, [...path, 'first']), b = projectDock(tree.second, second, gap, [...path, 'second']);
-  return { panes: [...a.panes, ...b.panes], dividers: [divider, ...a.dividers, ...b.dividers] };
+// Append to one projection in pre-order instead of copying both subtrees at
+// every split. Drag previews need no path index; the interactive layout does.
+function projectDock(tree, rectangle, gap = 4, path = [], dividerIndex = null) {
+  const panes = [], dividers = [];
+  function visit(node, rect, route) {
+    if (!node) return;
+    if (own(node, 'id')) { panes.push({ id: node.id, ...rect }); return; }
+    const horizontal = node.axis === 'columns', extent = horizontal ? rect.width : rect.height;
+    const actualGap = Math.min(gap, Math.max(0, extent)), available = Math.max(0, extent - actualGap);
+    const firstSize = available * node.ratio;
+    const first = { ...rect, [horizontal ? 'width' : 'height']: firstSize };
+    const second = { ...rect, [horizontal ? 'x' : 'y']: rect[horizontal ? 'x' : 'y'] + firstSize + actualGap,
+      [horizontal ? 'width' : 'height']: available - firstSize };
+    const divider = { ...(horizontal ? { x: rect.x + firstSize, y: rect.y, width: actualGap, height: rect.height }
+      : { x: rect.x, y: rect.y + firstSize, width: rect.width, height: actualGap }),
+      axis: node.axis, path: route, ratio: node.ratio, parent: rect };
+    dividers.push(divider);
+    if (dividerIndex) dividerIndex.set(JSON.stringify(route), divider);
+    visit(node.first, first, [...route, 'first']);
+    visit(node.second, second, [...route, 'second']);
+  }
+  visit(tree, rectangle, path);
+  return { panes, dividers };
 }
 function dockRatio(tree, path, ratio) {
   if (!tree || own(tree, 'id') || !Number.isFinite(ratio)) return tree;

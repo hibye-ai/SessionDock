@@ -21,6 +21,7 @@ const MAX_DECORATIONS = 2048;
 const MAX_RUNS = 48;
 const MAX_GROUP_ROWS = 16;
 const LOOKBEHIND_ROWS = 8;
+const LOOKAHEAD_ROWS = 4;
 // `requestAnimationFrame`/`cancelAnimationFrame` are host globals an embedder (or a
 // test harness) may remove between a pass and its disposal; a missing cancel must
 // not turn teardown into a TypeError.
@@ -57,6 +58,11 @@ export class SemanticColorAddon {
   // Records a row as dirty together with the generation that dirtied it, so a
   // mid-pass re-dirty is distinguishable from a row that was already pending.
   _markRowDirty(row) {
+    // Scroll/resize always rebuilds the exposed viewport. A dirty row outside
+    // it cannot be consumed by this pass and must not keep the renderer awake.
+    const terminal = this.terminal;
+    const buffer = terminal?.buffer?.active;
+    if (buffer && (row < buffer.viewportY || row >= buffer.viewportY + terminal.rows || row >= buffer.length)) return;
     this.dirtyRows.add(row);
     if (!this.rowDirtyGeneration) this.rowDirtyGeneration = new Map();
     this.rowDirtyGeneration.set(row, this.dirtyGeneration);
@@ -67,14 +73,25 @@ export class SemanticColorAddon {
     }
   }
 
+  _pruneDirtyRows(first, last) {
+    for (const row of this.dirtyRows) {
+      if (row >= first && row < last) continue;
+      this.dirtyRows.delete(row);
+      this.rowDirtyGeneration?.delete(row);
+    }
+  }
+
   activate(terminal) {
     this.terminal = terminal;
     this.listeners.push(
       terminal.onWriteParsed(() => {
         if (!this.enabled || this.suspended || !this.needed()) return;
+        const buffer = terminal.buffer.active;
+        // A write cannot edit scrollback. A viewport overlapping the live
+        // screen still needs a pass, even if the final cursor is off screen.
+        if (buffer.viewportY + terminal.rows <= buffer.baseY) return;
         this.markDirty();
         if (this.mode === 'burst') { this.needsViewportRefresh = true; return; }
-        const buffer = terminal.buffer.active;
         this._markRowDirty(buffer.baseY + buffer.cursorY);
         this.schedule();
       }),
@@ -133,6 +150,7 @@ export class SemanticColorAddon {
     if (this.mode === next) return;
     const previous = this.mode;
     this.mode = next;
+    if (next !== 'settling') this.cancelSettling?.();
     if (next === 'burst') {
       // Drop the visible decorations once so normal ANSI shows through; new
       // semantic work is forbidden until the stream settles.
@@ -149,11 +167,14 @@ export class SemanticColorAddon {
   }
 
   schedule() {
-    if (!this.terminal || this.disposed || this.frame || !this.needed() || this.suspended) return;
+    if (!this.terminal || this.disposed || this.frame != null || !this.needed() || this.suspended) return;
     if (this.mode === 'burst') return; // burst never schedules a refresh
     this.frame = globalThis.requestAnimationFrame(() => {
       this.frame = null;
       this.refreshBudgeted();
+      // A progressive pass schedules its successor before returning. Notify
+      // the controller directly on the final frame, without a 16ms poll.
+      if (this.frame == null && !this.suspended) this.settleDone?.();
     });
   }
 
@@ -163,6 +184,7 @@ export class SemanticColorAddon {
     if (this.suspended === !visible) return;
     this.suspended = !visible;
     if (!visible) {
+      this.cancelSettling?.();
       cancelFrame(this.frame);
       this.frame = null;
       this.awaitRender = false;
@@ -176,8 +198,8 @@ export class SemanticColorAddon {
   }
 
   remove(entry) {
-    for (const decoration of entry.decorations) decoration.dispose();
-    entry.marker.dispose();
+    for (const decoration of entry.decorations) if (!decoration.isDisposed) decoration.dispose();
+    if (!entry.marker.isDisposed) entry.marker.dispose();
   }
 
   clearDecorations() {
@@ -204,9 +226,8 @@ export class SemanticColorAddon {
 
   touchContent() { this.contentGeneration = (this.contentGeneration || 0) + 1; }
 
-  // Progressive viewport refresh inside a 2ms / 8-row budget. One logical group
-  // (up to 16 wrapped rows) is built per step, so a huge wrapped line cannot blow
-  // the frame and the next frame continues where this one stopped.
+  // Progressive viewport refresh: bounded emitted rows with a small wrapped
+  // context on both sides. Context is parsed but never emitted twice.
   refreshBudgeted() {
     const terminal = this.terminal;
     if (!terminal || this.disposed || !this.needed() || this.suspended) return;
@@ -216,7 +237,9 @@ export class SemanticColorAddon {
     if (buffer.type !== 'normal') { this.clearDecorations(); return; }
     // Standalone embedders may not provide visibility notifications. The app's
     // controller does, avoiding a synchronous layout query on every refresh.
-    if (!this.visibilityManaged && !terminal.element?.offsetParent) { this.dirtyRows.clear(); this.scanAll = true; this.cursorRow = -1; return; }
+    if (!this.visibilityManaged && !terminal.element?.offsetParent) {
+      this.dirtyRows.clear(); this.rowDirtyGeneration.clear(); this.scanAll = true; this.cursorRow = -1; return;
+    }
 
     const first = buffer.viewportY;
     const last = Math.min(buffer.length, first + terminal.rows);
@@ -230,6 +253,8 @@ export class SemanticColorAddon {
       this.cursorRow = first;
       this.pending = [];
       this._passGeneration = null;
+      this._passDirty = null;
+      this._pruneDirtyRows(first, last);
     }
     if (this.cursorRow < first) { this.cursorRow = first; this.pending = []; this._passGeneration = null; }
     // Only restart between passes, never during one: a progressive scan spans
@@ -267,15 +292,15 @@ export class SemanticColorAddon {
     const rowBudget = Math.max(ROWS_PER_FRAME, Math.min(terminal.rows || ROWS_PER_FRAME, ROWS_PER_FRAME * 8));
     let processed = 0;
     while (this.cursorRow < last && processed < rowBudget) {
-      // Lookbehind for a wrapped logical line, bounded to 8 rows.
-      let start = this.cursorRow;
-      let lookbehind = 0;
-      while (start > 0 && first - start < LOOKBEHIND_ROWS - 1 && lookbehind < LOOKBEHIND_ROWS
-        && buffer.getLine(start)?.isWrapped) { start--; lookbehind++; }
-      const group = this._buildGroup(start, last);
-      this._applyGroup(group, first, last);
-      this.cursorRow = group.end;
-      processed += group.end - start;
+      const emitFrom = this.cursorRow;
+      let start = emitFrom;
+      while (start > 0 && emitFrom - start < LOOKBEHIND_ROWS && buffer.getLine(start)?.isWrapped) start--;
+      let group = this._buildGroup(start, emitFrom, last);
+      // Very wide context can exhaust MAX_TEXT before reaching a new row.
+      if (start < emitFrom && group.emitEnd <= emitFrom) group = this._buildGroup(emitFrom, emitFrom, last);
+      this._applyGroup(group, emitFrom, group.emitEnd);
+      this.cursorRow = Math.max(emitFrom + 1, group.emitEnd);
+      processed += Math.max(1, group.end - group.row);
       if (performance.now() > deadline) break;
     }
     // Mid-pass: keep both snapshots so every later frame of THIS pass reads them.
@@ -283,13 +308,16 @@ export class SemanticColorAddon {
     this._finishViewport(first, last, passGeneration, dirtyAtStart);
   }
 
-  // Builds one logical (wrapped) group of at most MAX_GROUP_ROWS rows.
-  _buildGroup(row, last) {
+  // The first and last rows of the emitted chunk can both share a word with
+  // adjacent wrapped rows, including rows just outside the viewport.
+  _buildGroup(row, emitFrom, last) {
     const terminal = this.terminal;
     const buffer = terminal.buffer.active;
     const lines = [];
     let text = '';
-    let end = row;
+    let end = row, emitEnd = emitFrom;
+    const emitLimit = Math.min(last, emitFrom + MAX_GROUP_ROWS);
+    const readLimit = Math.min(buffer.length, emitLimit + LOOKAHEAD_ROWS);
     do {
       const line = buffer.getLine(end);
       if (!line) break;
@@ -302,8 +330,12 @@ export class SemanticColorAddon {
       lines.push({ row: end, line, offset: text.length });
       text += value;
       end++;
-    } while (end < last && end - row < MAX_GROUP_ROWS && text.length < MAX_TEXT && buffer.getLine(end)?.isWrapped);
-    return { row, end: Math.max(end, row + 1), lines, text };
+      if (end > emitFrom && end <= emitLimit) emitEnd = end;
+    } while (end < readLimit && text.length < MAX_TEXT && buffer.getLine(end)?.isWrapped);
+    // At a text-cap boundary, reserve the last read row as context too when
+    // possible rather than emitting its truncated token on a wide terminal.
+    if (text.length >= MAX_TEXT && end === emitEnd && end > emitFrom + 1 && buffer.getLine(end)?.isWrapped) emitEnd--;
+    return { row, end, emitEnd, lines, text };
   }
 
   _applyGroup(group, first, last) {
@@ -346,6 +378,7 @@ export class SemanticColorAddon {
     // Converge on our own: a pass that started before a change landed, or that
     // left a row dirty, must not idle until the next keystroke. Without this the
     // decoration stayed stale until unrelated input arrived (V7-M-04).
+    this._pruneDirtyRows(first, last);
     if (this.dirtyGeneration > passGeneration || this.dirtyRows.size > 0 || this.scanAll) {
       this.schedule();
     }
@@ -353,13 +386,23 @@ export class SemanticColorAddon {
 
   _commitViewport(terminal, first, last, passGeneration = this.dirtyGeneration, dirtyAtStart = null) {
     const previousByRow = new Map();
-    for (const entry of this.entries) if (!entry.marker.isDisposed) previousByRow.set(entry.marker.line, entry);
+    for (const entry of this.entries) {
+      if (entry.marker.isDisposed) { this.remove(entry); continue; }
+      const row = entry.marker.line;
+      const duplicate = previousByRow.get(row);
+      if (duplicate && duplicate !== entry) this.remove(duplicate);
+      previousByRow.set(row, entry);
+    }
     const next = [];
     const rowCache = new Map();
     let count = 0;
-    const readRows = new Set();
+    // Defend against duplicate pending rows as well: only the last value
+    // owns the row and consumes the decoration budget.
+    const pendingByRow = new Map();
     for (const item of this.pending) {
-      readRows.add(item.row);
+      if (item.row >= first && item.row < last) pendingByRow.set(item.row, item);
+    }
+    for (const item of pendingByRow.values()) {
       if (!item.runs.length || count + item.runs.length > MAX_DECORATIONS) {
         rowCache.set(item.row, { line: item.line, text: item.text, offset: item.offset, tokens: item.tokens, gen: this.contentGeneration, cols: terminal.cols, palette: this.paletteGeneration, runs: item.runs });
         continue;
@@ -367,7 +410,7 @@ export class SemanticColorAddon {
       const key = item.runs.map(run => `${run.x}:${run.width}:${run.kind}`).join(',');
       const old = previousByRow.get(item.row);
       rowCache.set(item.row, { line: item.line, text: item.text, offset: item.offset, tokens: item.tokens, gen: this.contentGeneration, cols: terminal.cols, palette: this.paletteGeneration, runs: item.runs });
-      if (old && old.key === key && old.decorations.every(decoration => !decoration.isDisposed)) {
+      if (old && !old.marker.isDisposed && old.key === key && old.decorations.every(decoration => !decoration.isDisposed)) {
         old.text = item.text; old.offset = item.offset;
         next.push(old);
         previousByRow.delete(item.row);
@@ -375,12 +418,11 @@ export class SemanticColorAddon {
         continue;
       }
       if (old) {
-        for (const decoration of old.decorations) decoration.dispose();
+        this.remove(old);
         previousByRow.delete(item.row);
       }
       const buffer = terminal.buffer.active;
-      const marker = old && !old.marker.isDisposed ? old.marker
-        : terminal.registerMarker(item.row - buffer.baseY - buffer.cursorY);
+      const marker = terminal.registerMarker(item.row - buffer.baseY - buffer.cursorY);
       if (!marker || marker.isDisposed) continue;
       const decorations = item.runs
         .map(run => terminal.registerDecoration({ marker, x: run.x, width: run.width, foregroundColor: this.palette[run.kind], layer: 'bottom' }))
@@ -398,7 +440,7 @@ export class SemanticColorAddon {
     // made the addon display stale text and still report the viewport clean — the
     // audit's mid-pass mutation (V7-M-04).
     if (dirtyAtStart) {
-      for (const row of readRows) {
+      for (const row of pendingByRow.keys()) {
         if (!this._dirtiedSince(row, dirtyAtStart, passGeneration)) {
           this.dirtyRows.delete(row);
           this.rowDirtyGeneration?.delete(row);
@@ -434,24 +476,30 @@ export class SemanticColorAddon {
 
   // Called by the stream controller when it leaves `settling`: the final viewport
   // must match the off/on baseline before the state becomes normal.
-  completeSettling(done) {
-    const terminal = this.terminal;
-    if (!terminal || this.disposed || !this.needed()) { done?.(); return; }
+  completeSettling(done, { timeout = 500 } = {}) {
+    this.cancelSettling?.();
+    if (!this.terminal || this.disposed || this.suspended || !this.needed()) { done?.(); return; }
+    let timer = null;
+    const cancel = () => {
+      if (timer != null) clearTimeout(timer);
+      if (this.cancelSettling !== cancel) return;
+      this.cancelSettling = null;
+      this.settleDone = null;
+    };
+    this.cancelSettling = cancel;
+    this.settleDone = () => {
+      if (this.cancelSettling !== cancel) return;
+      cancel();
+      done?.();
+    };
+    // A standalone caller gets the original deadline. The stream controller
+    // supplies its own generation-checked deadline and cancels on hide/reset.
+    if (timeout > 0) timer = setTimeout(this.settleDone, timeout);
     this.scanAll = true;
     this.viewportKey = null;
     this.cursorRow = 0;
     this.schedule();
-    // Wait for the progressive pass to consume the viewport, bounded.
-    const deadline = performance.now() + 500;
-    const poll = () => {
-      if (this.disposed) { done?.(); return; }
-      const buffer = terminal.buffer.active;
-      const last = Math.min(buffer.length, buffer.viewportY + terminal.rows);
-      if (this.cursorRow >= last && !this.frame) { done?.(); return; }
-      if (performance.now() >= deadline) { done?.(); return; }
-      setTimeout(poll, 16);
-    };
-    setTimeout(poll, 0);
+    return cancel;
   }
 
   snapshot() {
@@ -473,7 +521,9 @@ export class SemanticColorAddon {
 
   dispose() {
     this.disposed = true;
+    this.cancelSettling?.();
     cancelFrame(this.frame);
+    this.frame = null;
     this.clear();
     for (const listener of this.listeners) listener.dispose();
   }

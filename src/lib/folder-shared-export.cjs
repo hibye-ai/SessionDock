@@ -3,7 +3,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
-const { assertOutputPathAsync } = require('./session-file.cjs');
 const { atomicRename } = require('./atomic-rename.cjs');
 
 // Match SharedSessions (src/lib/shared-sessions.cjs) and Admin (admin/core.py) limits.
@@ -106,7 +105,7 @@ function projectSharedSession(session) {
   return projected;
 }
 
-function buildFolderSharedExport(store, folderPath) {
+function folderInputs(store, folderPath) {
   const target = normalizeFolderPath(folderPath);
   const allFolders = store.listFolders();
   if (!allFolders.includes(target)) {
@@ -122,6 +121,11 @@ function buildFolderSharedExport(store, folderPath) {
   if (localSessions.length > MAX_SHARED_SESSIONS) {
     throw failure('한 파일에 최대 5,000개 세션까지 게시할 수 있습니다.', 'ERR_SHARED_LIMIT');
   }
+  return { target, subtreeFolders, localSessions };
+}
+
+function buildFolderSharedExport(store, folderPath) {
+  const { target, subtreeFolders, localSessions } = folderInputs(store, folderPath);
   const ids = new Set();
   const sessions = localSessions.map(item => {
     const projected = projectSharedSession(item);
@@ -158,6 +162,40 @@ function buildFolderSharedExport(store, folderPath) {
   return { preview, catalog, bytes, revision };
 }
 
+// The revision covers target, ordered subtree folders, expanded folders and
+// sorted public sessions. The last two are deterministic for the same folders
+// and unique, unchanged projected records. Never trust array or store identity.
+function createFolderRevisionCheck({ preview, catalog, revision }) {
+  const byId = new Map(catalog.sessions.map(item => [item.id, item]));
+  return store => {
+    const { target, subtreeFolders, localSessions } = folderInputs(store, preview.folder);
+    if (target !== preview.folder || preview.revision !== revision ||
+        subtreeFolders.length !== preview.folders.length ||
+        subtreeFolders.some((name, index) => name !== preview.folders[index]) ||
+        localSessions.length !== byId.size) return false;
+    const seen = new Set();
+    for (const source of localSessions) {
+      const current = projectSharedSession(source);
+      const saved = byId.get(current.id);
+      if (!saved || seen.has(current.id)) return false;
+      seen.add(current.id);
+      // The projection contains only scalars in the store schema. If extended
+      // to nested values, fall back to the original full revision calculation:
+      // even an in-place mutation must not reuse the bytes from preview.
+      const keys = Object.keys(current);
+      if (keys.length !== Object.keys(saved).length) return false;
+      for (const key of keys) {
+        const value = current[key];
+        if (value !== null && (typeof value === 'object' || typeof value === 'function')) {
+          return buildFolderSharedExport(store, target).revision === revision;
+        }
+        if (!own(saved, key) || saved[key] !== value) return false;
+      }
+    }
+    return true;
+  };
+}
+
 function safeDefaultFilename(folderPath) {
   const leaf = String(folderPath || '').split('/').filter(Boolean).at(-1) || 'shared-sessions';
   let base = leaf.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/[\s.]+$/g, '').trim().slice(0, 80);
@@ -178,6 +216,7 @@ async function inspectJsonDestination(filename, protectedFiles = []) {
       (/^\\\\[?.]\\/.test(filename) || resolvedInput.slice(path.parse(resolvedInput).root.length).includes(':'))) {
     throw failure('일반 파일 경로를 선택해 주세요.', 'ERR_VALIDATION');
   }
+  const { assertOutputPathAsync } = require('./session-file.cjs');
   const target = await assertOutputPathAsync(resolvedInput, protectedFiles);
   if (path.extname(target).toLowerCase() !== '.json') {
     throw failure('JSON(.json) 파일 경로를 선택해 주세요.', 'ERR_VALIDATION');
@@ -272,6 +311,7 @@ module.exports = {
   normalizeFolderPath,
   projectSharedSession,
   buildFolderSharedExport,
+  createFolderRevisionCheck,
   safeDefaultFilename,
   inspectJsonDestination,
   replaceConfirmedJson,
