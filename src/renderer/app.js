@@ -9,6 +9,8 @@ import { installAdvancedTerminalUI } from './advanced-terminal-ui.js';
 import { installTerminalDockUI } from './terminal-dock-ui.js';
 import { installBatchUI } from './batch-ui.js';
 import { dockIds, mapDock, replaceDock, gridDock, dockSnapshot, restoreDock } from './terminal-docking.cjs';
+import { createSplitTabStore } from './split-tabs.cjs';
+import { renderSplitTabBar, syncSplitTabSelection } from './split-tab-bar.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
@@ -74,8 +76,25 @@ const $ = id => document.getElementById(id);
 const EARLY_BUFFER_MAX_EVENTS=64,EARLY_BUFFER_MAX_BYTES=512*1024,EARLY_BUFFER_GLOBAL_BYTES=2*1024*1024,EARLY_BUFFER_TTL_MS=10000;
 const state = { sessions: [], snippets: [], settings: { fontSize: 14, scrollback: 10000, theme: 'dark' }, settingsLoaded: false, runtimeTransparent: false, connections: new Map(), active: null, filter: 'all', search: '', selected: null, view: 'sessions', split: false, files: false, remotePath: '.', editId: null, snippetId: null, eventBuffer: new Map(), earlyBufferBytes: 0, encryptionAvailable: false };
 Object.assign(state, { folders: [], selectedFolder: '', folderEdit: '', moveId: null, emptyWorkspace: true, collapsed: new Set(), snippetsVisible: false, commandVisible: true, splitDirection: 'columns', quick: false });
-Object.assign(state, { selection: new Set(), selectionAnchor: null, moveIds: [], treeDrag: null, treeMoveBusy: false, tabDrag: null, splitTracks: { columns: [1, 1], rows: [1] }, sharedSources: [] });
+Object.assign(state, { selection: new Set(), selectionAnchor: null, moveIds: [], treeDrag: null, treeMoveBusy: false, tabDrag: null, tabDragMeta: null, groupDrag: null, splitTracks: { columns: [1, 1], rows: [1] }, sharedSources: [] });
+const splitTabs = createSplitTabStore();
 state.dockLayout = null;
+function syncSplitState() {
+  const group = splitTabs.activeGroup();
+  const tree = splitTabs.activeTree();
+  state.dockLayout = tree;
+  state.split = !!tree;
+  if (tree?.axis) state.splitDirection = tree.axis;
+  if (group?.axisRatios?.columns) state.splitTracks.columns = [2 * group.axisRatios.columns, 2 * (1 - group.axisRatios.columns)];
+  if (group?.axisRatios?.rows) state.splitTracks.rows = [2 * group.axisRatios.rows, 2 * (1 - group.axisRatios.rows)];
+}
+function syncConnectionOrder() {
+  const orderedIds = splitTabs.orderedConnectionIds().filter(id => state.connections.has(id));
+  for (const id of state.connections.keys()) if (!orderedIds.includes(id)) orderedIds.push(id);
+  const currentIds = [...state.connections.keys()];
+  if (currentIds.length === orderedIds.length && currentIds.every((id, i) => id === orderedIds[i])) return;
+  state.connections = new Map(orderedIds.map(id => [id, state.connections.get(id)]));
+}
 const layoutPersistence = createLayoutPersistence({api,onSaved:layout=>{state.settings.layout=layout;}});
 let dockUI;
 let shortcutResolver = createShortcutResolver([]), shortcutBindings = [], shortcutSettings, shortcutWarning = '';
@@ -119,7 +138,7 @@ const paths = {
   file:'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6', folder:'M3 6h7l2 2h9v12H3z', plus:'M12 5v14M5 12h14', search:'M10.5 3a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM16 16l5 5',
   zap:'M13 2 4 14h7l-1 8 10-13h-7z', import:'M12 3v12M7 10l5 5 5-5M4 16v5h16v-5', export:'M12 16V3M7 8l5-5 5 5M4 16v5h16v-5', upload:'M12 16V3M7 8l5-5 5 5M4 18v3h16v-3',
   activity:'M2 12h5l3-8 4 16 3-8h5', star:'m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z', shield:'M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6zM8 12l3 3 5-6',
-  chevron:'m8 10 4 4 4-4', split:'M3 4h18v16H3zM12 4v16', splitRows:'M3 4h18v16H3zM3 12h18', refresh:'M20 9a8 8 0 1 0 0 6M20 3v6h-6', arrow:'M4 12h16M14 6l6 6-6 6', play:'m8 4 12 8-12 8z', edit:'m15 3 6 6-12 12H3v-6zM12 6l6 6', check:'m5 12 4 4 10-10', warning:'m12 3 10 18H2zM12 9v5M12 17h.01', close:'M6 6l12 12M18 6 6 18', copy:'M8 8h12v13H8zM4 16V3h12', lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
+  chevron:'m8 10 4 4 4-4', split:'M3 4h18v16H3zM12 4v16', splitRows:'M3 4h18v16H3zM3 12h18', detach:'M14 4h6v6M10 14 20 4M18 14v5H5V6h5', refresh:'M20 9a8 8 0 1 0 0 6M20 3v6h-6', arrow:'M4 12h16M14 6l6 6-6 6', play:'m8 4 12 8-12 8z', edit:'m15 3 6 6-12 12H3v-6zM12 6l6 6', check:'m5 12 4 4 10-10', warning:'m12 3 10 18H2zM12 9v5M12 17h.01', close:'M6 6l12 12M18 6 6 18', copy:'M8 8h12v13H8zM4 16V3h12', lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   eye:'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', eyeOff:'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24 M1 1l22 22'
 };
 function icon(name) { return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name] || paths.file}"/></svg>`; }
@@ -957,19 +976,20 @@ async function connectSession(sessionId) {
 }
 function attachConnection(result, profile) {
   const foreground = state.settings.focusNewTab || !state.connections.has(state.active);
-  // Ordinary connections open as tabs. Workspace restore reapplies its saved
-  // split after opening the requested connections.
+  // Ordinary connections open as independent single tabs without disturbing any
+  // existing split tab group. Workspace restore reapplies saved groups afterward.
   endTabDrag();
-  state.split = false;
-  state.dockLayout = null;
   createTerminal(result.id, profile, result.logLoss);
-  if (foreground) activateTerminal(result.id); else layoutTerminals();
+  splitTabs.addConnection(result.id, { activate: foreground });
+  syncConnectionOrder();
+  syncSplitState();
+  if (foreground) activateTerminal(result.id); else { renderTabs(); layoutTerminals(); }
   switchView('sessions');
   const buffered = drainUnknownEvents(result.id); buffered.forEach(handleEvent); renderSessions();
 }
 function createTerminal(id, session, logLoss) {
   const pane = el('div', 'terminal-pane'); pane.dataset.connectionId = id; const heading = el('div', 'pane-heading');
-  const leaveSplit=button('분할 해제 · 일반 탭으로 보기','close','pane-unsplit icon-button',()=>{if(!state.connections.has(pane.dataset.connectionId))return;activateTerminal(pane.dataset.connectionId,false);setSplit('off');state.connections.get(pane.dataset.connectionId)?.terminal.focus();});
+  const leaveSplit=button('독립 탭으로 분리','detach','pane-unsplit pane-detach icon-button',()=>{if(!state.connections.has(pane.dataset.connectionId))return;detachPaneFromSplit(pane.dataset.connectionId);});
   leaveSplit.addEventListener('mousedown',event=>event.stopPropagation());leaveSplit.addEventListener('dragstart',event=>event.preventDefault());
   heading.append(el('span', 'tiny-dot'), el('span', 'pane-title', session.name),leaveSplit); const mount = el('div', 'terminal-mount'),body=el('div','terminal-body'),gutter=el('div','terminal-gutter hidden');gutter.setAttribute('aria-hidden','true');body.append(gutter,mount);pane.append(heading,body);
   const terminal = new Terminal({ ...terminalAppearance(state.settings,session), theme: state.terminalTheme, allowTransparency: true, allowProposedApi: true, convertEol: false, minimumContrastRatio: terminalContrast(state.settings), screenReaderMode: false });
@@ -1145,19 +1165,12 @@ async function resizeTerminal(c, cols, rows) {
     if (stillActive || !expectedClose) showError(error);
   }
 }
-function activateTerminal(id, focus = true) { shortcutResolver.reset(); if(!state.connections.has(id)) return; if(document.activeElement!==$('connection-address')){const c=state.connections.get(id);if(c){$('connection-address').value=c.name;hideAddressSuggestions();}} if(state.dockLayout&&!dockIds(state.dockLayout).includes(id)){const target=dockIds(state.dockLayout).includes(state.active)?state.active:dockIds(state.dockLayout)[0];state.dockLayout=replaceDock(state.dockLayout,target,{id});} for(const c of state.connections.values())if(c.id!==id)c.search.clearDecorations();hideCommandSuggestions();commandHistoryIndex=-1;state.active = id;state.emptyWorkspace=false;switchView('sessions');layoutTerminals();updateStatus();syncActiveTab();fitVisibleTerminal(state.connections.get(id));if(focus)state.connections.get(id).terminal.focus();if(!$('terminal-search-box').classList.contains('hidden'))findTerminal(false,true);if(state.files)loadFiles().catch(showError); }
+function activateTerminal(id, focus = true) { shortcutResolver.reset(); if(!state.connections.has(id)) return; if(document.activeElement!==$('connection-address')){const c=state.connections.get(id);if(c){$('connection-address').value=c.name;hideAddressSuggestions();}} splitTabs.activateConnection(id); syncSplitState(); for(const c of state.connections.values())if(c.id!==id)c.search.clearDecorations();hideCommandSuggestions();commandHistoryIndex=-1;state.active = id;state.emptyWorkspace=false;switchView('sessions');layoutTerminals();updateStatus();syncActiveTab();fitVisibleTerminal(state.connections.get(id));if(focus)state.connections.get(id).terminal.focus();if(!$('terminal-search-box').classList.contains('hidden'))findTerminal(false,true);if(state.files)loadFiles().catch(showError); }
 // Reflect the active tab immediately. `switchView()` rebuilds the tab strip, but
 // a rebuild can be skipped while a drag is in flight, and the click that started
 // the switch must still land on a selected, announced tab.
 function syncActiveTab() {
-  for (const tab of $('tabs').querySelectorAll('.terminal-tab')) {
-    const active = tab.dataset.connectionId === state.active && !state.emptyWorkspace;
-    tab.classList.toggle('active', active);
-    tab.tabIndex=active?0:-1;
-    tab.setAttribute('aria-selected', String(active));
-  }
-  const current = $('tabs').querySelector('.terminal-tab.active');
-  if (current && current.scrollIntoView) current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  syncSplitTabSelection($('tabs'), { activeId: state.active, activeGroupId: splitTabs.activeGroupId(), emptyWorkspace: state.emptyWorkspace });
 }
 function applyAuthState(c, event) {
   const phases=['transport-ready','host-key','credential-await','authenticating','ready'];
@@ -1173,35 +1186,70 @@ function tabVisualState(c) {
   const key=c.status==='connecting'&&c.authState==='credential-await'?'auth-waiting':Object.hasOwn(names,c.status)?c.status:'connecting';
   return {key,label:label||names[key]};
 }
+function tabTitleText(c, visual) {
+  return `${c.name} · ${visual.label}\n${c.username?`${c.username}@`:''}${c.host}:${c.port}${c.profile.temporary?' · 임시 연결':''}${c.protocol==='telnet'?'\nTelnet · 암호화 없음':''}${c.autoFallbackFrom?`\nSSH(${c.autoFallbackFrom.port}) 닫힘 · Telnet 자동 전환`:''}${c.commandSelected?'\n선택한 탭 그룹 (Ctrl+클릭으로 해제)':''}`;
+}
 function renderTabs() {
   $('tabbar').classList.toggle('hidden', state.connections.size === 0);
   // Preserve the native drag source while status events continue to arrive.
   if (state.tabDrag && state.connections.has(state.tabDrag)) return;
-  if (state.tabDrag) { state.tabDrag = null; dockUI?.clearPreview(); }
-  const tabs = $('tabs'), focused=tabs.contains(document.activeElement)?document.activeElement?.dataset.connectionId:null, scrollLeft=tabs.scrollLeft;
-  tabs.replaceChildren();
-  for(const c of state.connections.values()) {
-    const visual=tabVisualState(c);
-    const tab = el('button', `terminal-tab ${visual.key}${state.active === c.id && !state.emptyWorkspace ? ' active' : ''}`);
-    tab.dataset.connectionId=c.id; tab.type='button'; tab.draggable = true; tab.tabIndex=c.id === state.active && !state.emptyWorkspace ? 0 : -1; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(c.id === state.active && !state.emptyWorkspace)); tab.setAttribute('aria-label',`${c.name} · ${visual.label}`);
-    const tabTitle=()=>`${c.name} · ${visual.label}\n${c.username?`${c.username}@`:''}${c.host}:${c.port}${c.profile.temporary?' · 임시 연결':''}${c.protocol==='telnet'?'\nTelnet · 암호화 없음':''}${c.autoFallbackFrom?`\nSSH(${c.autoFallbackFrom.port}) 닫힘 · Telnet 자동 전환`:''}${c.commandSelected?'\n선택한 탭 그룹 (Ctrl+클릭으로 해제)':''}`;tab.title=tabTitle();
-    const groupMark=el('span','tab-group-mark','✓');groupMark.setAttribute('aria-hidden','true');
-    const dot=el('span','tiny-dot');dot.setAttribute('aria-hidden','true');
-    tab.append(dot,groupMark,el('span','tab-label',c.name));
-    if (!['connected','disconnected'].includes(c.status) && !(c.status==='error' && !c.authCancelled)) { const stateLabel=el('span','tab-state-label',visual.label);stateLabel.setAttribute('aria-hidden','true');tab.append(stateLabel); }
-    const close = el('span','tab-close'); close.innerHTML=icon('close'); close.setAttribute('aria-label',`${c.name} 탭 닫기`);
-    close.addEventListener('click',event=>{event.stopPropagation();closeTerminal(c.id).catch(showError);}); tab.append(close);
-    tab.classList.toggle('automation-running',!!c.automationRunning);tab.classList.toggle('command-selected',!!c.commandSelected);
-    tab.addEventListener('click',event=>{if(event.ctrlKey||event.metaKey){c.commandSelected=!c.commandSelected;tab.classList.toggle('command-selected',c.commandSelected);tab.title=tabTitle();updateCommandTargetLabel();return;}activateTerminal(c.id);}); tab.addEventListener('contextmenu', event => { event.preventDefault(); showTabMenu(event, c); });
-    tab.addEventListener('dragstart', event => dockUI.startDrag(event, c.id));
-    tab.addEventListener('dragover', event => { if (!state.tabDrag || state.tabDrag === c.id) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const after = event.clientX > tab.getBoundingClientRect().left + tab.clientWidth / 2; tab.dataset.dropSide = after ? 'after' : 'before'; });
-    tab.addEventListener('dragleave', () => delete tab.dataset.dropSide);
-    tab.addEventListener('drop', event => { if (!state.tabDrag) return; event.preventDefault(); const from = state.tabDrag, after = event.clientX > tab.getBoundingClientRect().left + tab.clientWidth / 2; endTabDrag(); reorderTab(from, c.id, after); });
-    tab.addEventListener('dragend', endTabDrag); tabs.append(tab);
-  }
-  if(focused){const replacement=[...tabs.children].find(tab=>tab.dataset.connectionId===focused);replacement?.focus({preventScroll:true});}
-  tabs.scrollLeft=scrollLeft;
-  requestAnimationFrame(updateTabControls);
+  if (state.tabDrag) { state.tabDrag = null; state.tabDragMeta = null; dockUI?.clearPreview(); }
+  renderSplitTabBar({
+    tabsEl: $('tabs'),
+    tabbarEl: $('tabbar'),
+    groups: splitTabs.groups(),
+    connections: state.connections,
+    activeId: state.active,
+    activeGroupId: splitTabs.activeGroupId(),
+    emptyWorkspace: state.emptyWorkspace,
+    icon,
+    tabVisualState(c) {
+      const visual = tabVisualState(c);
+      const showState = !['connected', 'disconnected'].includes(c.status) && !(c.status === 'error' && !c.authCancelled);
+      return {
+        key: visual.key,
+        name: c.name,
+        statusLabel: showState ? visual.label : '',
+        title: tabTitleText(c, visual),
+        ariaLabel: `${c.name} · ${visual.label}`,
+        commandSelected: !!c.commandSelected,
+        automationRunning: !!c.automationRunning
+      };
+    },
+    onActivate: id => activateTerminal(id),
+    onActivateGroup: groupId => { const id = splitTabs.activateGroup(groupId); if (id) activateTerminal(id); },
+    onGroupContextMenu: (event, group) => {
+      const rep = state.connections.get(group.activeId || group.paneIds[0]);
+      if (!rep) return;
+      showContextMenu(event, [
+        ...splitActions(rep),
+        null,
+        ['이 분할 탭 모두 닫기', () => closeTerminals([...group.paneIds]), false, { danger: true }]
+      ]);
+    },
+    onGroupDragStart: (_event, groupId) => { state.groupDrag = groupId; dockUI?.clearPreview(); },
+    onReorderGroup: (fromGroupId, targetGroupId, after) => {
+      state.groupDrag = null; endTabDrag();
+      splitTabs.reorderGroup(fromGroupId, targetGroupId, after);
+      syncConnectionOrder(); syncSplitState(); renderTabs(); layoutTerminals();
+    },
+    getGroupDragState: () => state.groupDrag,
+    onToggleCommandSelect: (c, tab) => {
+      c.commandSelected = !c.commandSelected;
+      tab.classList.toggle('command-selected', c.commandSelected);
+      tab.title = tabTitleText(c, tabVisualState(c));
+      updateCommandTargetLabel();
+    },
+    onClose: id => closeTerminal(id).catch(showError),
+    onContextMenu: (event, c) => showTabMenu(event, c),
+    onDragStart: (event, id, meta) => dockUI.startDrag(event, id, meta),
+    onDragEnd: endTabDrag,
+    onDropOnTab: (from, to, after) => { endTabDrag(); reorderTab(from, to, after); },
+    onDropOnGroup: (from, targetGroupId, after) => { endTabDrag(); reorderTabOnGroup(from, targetGroupId, after); },
+    onDropDetachToStrip: id => { endTabDrag(); detachPaneFromSplit(id); },
+    getDragState: () => state.tabDrag ? { id: state.tabDrag, ...(state.tabDragMeta || {}) } : null,
+    onUpdateControls: () => requestAnimationFrame(updateTabControls)
+  });
 }
 function handleTabKey(event) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
@@ -1210,11 +1258,19 @@ function handleTabKey(event) {
   const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
   event.preventDefault(); activateTerminal(tabs[next].dataset.connectionId,false); $('tabs').querySelector('.terminal-tab.active')?.focus({preventScroll:true});
 }
-function endTabDrag() { const dragging = state.tabDrag; state.tabDrag = null; dockUI?.clearPreview(); document.querySelectorAll('.terminal-tab, .pane-heading').forEach(node => { node.classList.remove('dragging'); delete node.dataset.dropSide; }); if (dragging) renderTabs(); }
+function endTabDrag() { const dragging = state.tabDrag || state.groupDrag; state.tabDrag = null; state.tabDragMeta = null; state.groupDrag = null; dockUI?.clearPreview(); document.querySelectorAll('.terminal-tab, .pane-heading, .split-tab-group').forEach(node => { node.classList.remove('dragging'); delete node.dataset.dropSide; }); $('tabs')?.classList.remove('detach-drop-target'); if (dragging) renderTabs(); }
 function reorderTab(from, to, after) {
   if (from === to || !state.connections.has(from) || !state.connections.has(to)) return;
-  const ids = [...state.connections.keys()].filter(id => id !== from), target = ids.indexOf(to); ids.splice(target + (after ? 1 : 0), 0, from);
-  state.connections = new Map(ids.map(id => [id, state.connections.get(id)])); renderTabs(); layoutTerminals();
+  splitTabs.reorderConnectionOrGroup(from, to, after);
+  syncConnectionOrder(); syncSplitState(); renderTabs(); layoutTerminals();
+}
+function reorderTabOnGroup(from, targetGroupId, after) {
+  if (!state.connections.has(from) || !targetGroupId) return;
+  const sourceGroup = splitTabs.groupForConnection(from);
+  if (!sourceGroup) return;
+  if (sourceGroup.isSplit && sourceGroup.id !== targetGroupId) splitTabs.detachPane(from, { targetGroupId, after });
+  else if (!sourceGroup.isSplit && sourceGroup.id !== targetGroupId) splitTabs.reorderGroup(sourceGroup.id, targetGroupId, after);
+  syncConnectionOrder(); syncSplitState(); renderTabs(); layoutTerminals();
 }
 function updateTabControls() {
   const tabs = $('tabs'); $('tab-scroll-left').disabled = tabs.scrollLeft <= 1; $('tab-scroll-right').disabled = tabs.scrollLeft + tabs.clientWidth >= tabs.scrollWidth - 1;
@@ -1223,16 +1279,16 @@ function updateTabControls() {
 }
 function layoutTerminals() {
   dockUI?.clearPreview();
-  if (state.dockLayout) state.dockLayout = mapDock(state.dockLayout, id => state.connections.has(id) ? id : null);
-  const docked = state.split && dockIds(state.dockLayout).length > 1;
-  if (!docked) state.dockLayout = null;
-  const visible = docked ? new Set(dockIds(state.dockLayout)) : null;
+  syncSplitState();
+  const tree = splitTabs.activeTree();
+  const docked = !!tree;
+  const visible = docked ? new Set(dockIds(tree)) : null;
   $('terminal-panes').classList.toggle('docked', docked);
   if (!docked) dockUI?.reset();
   $('toggle-split').querySelector('[data-icon]').innerHTML=icon(state.split&&state.splitDirection==='rows'?'splitRows':'split');
-  const sshActive=state.connections.get(state.active)?.protocol!=='telnet';$('terminal-panes').classList.toggle('split',state.split && state.connections.size>1); $('toggle-split').classList.toggle('active',state.split); $('toggle-files').classList.toggle('active',state.files&&sshActive); $('file-panel').classList.toggle('hidden',!state.files||!sshActive);
-  $('terminal-panes').classList.toggle('split-rows', state.splitDirection === 'rows'); $('terminal-panes').style.setProperty('--pane-count', state.connections.size);
-  for(const c of state.connections.values()) { c.pane.classList.toggle('hidden',docked ? !visible.has(c.id) : !state.split && c.id !== state.active); c.pane.classList.toggle('active',c.id===state.active); c.pane.classList.toggle('in-split',state.split && state.connections.size>1); }
+  const sshActive=state.connections.get(state.active)?.protocol!=='telnet';$('terminal-panes').classList.toggle('split',docked); $('toggle-split').classList.toggle('active',docked); $('toggle-files').classList.toggle('active',state.files&&sshActive); $('file-panel').classList.toggle('hidden',!state.files||!sshActive);
+  $('terminal-panes').classList.toggle('split-rows', state.splitDirection === 'rows'); $('terminal-panes').style.setProperty('--pane-count', visible ? visible.size : 1);
+  for(const c of state.connections.values()) { const shown = docked ? visible.has(c.id) : c.id === state.active; c.pane.classList.toggle('hidden', !shown); c.pane.classList.toggle('active', c.id === state.active); c.pane.classList.toggle('in-split', docked && shown); }
   // Re-appending every pane on every tab switch re-ran the container's mutation
   // observers and detached/reattached live canvases, which is what made a switch
   // under load stall. The DOM order must still follow tab order (split layout and
@@ -1247,6 +1303,7 @@ function layoutTerminals() {
   for(const c of state.connections.values())c.stream?.setVisible(!c.pane.classList.contains('hidden'));
   terminalResources.syncVisible(state.connections.values());
   for(const c of state.connections.values())if(!c.pane.classList.contains('hidden')){c.semantic.schedule();c.gutter.schedule();}
+  updateCommandTargetLabel();
   scheduleFit();
   persistLayout();
 }
@@ -1289,7 +1346,7 @@ async function closeTerminal(id, { confirm = true } = {}) {
   try {
     if(confirm && state.settings.confirmTabClose && ['connected','connecting'].includes(c.status) && !(await message('탭 닫기',`${c.name} 탭을 닫고 연결을 종료할까요?`,{confirm:true,action:'탭 닫기'})))return;
     if(state.connections.get(c.id)!==c)return;
-    c.closing = true; id = c.id; await disconnectTerminal(c); if(c.reconnectDone)await c.reconnectDone; retireConnection(id); c.stream?.dispose(); c.observer.disconnect(); terminalResources.release(c); c.compatibility?.dispose(); c.terminal.dispose(); c.pane.remove(); state.connections.delete(id); if (c.profile.temporary) await api.releaseTemporary(c.sessionId); if(state.dockLayout){state.dockLayout=mapDock(state.dockLayout,key=>key===id?null:key);if(state.active===id)state.active=dockIds(state.dockLayout)[0]||[...state.connections.keys()].at(-1)||null;if(dockIds(state.dockLayout).length<2){state.dockLayout=null;state.split=false;}}else if(state.active===id)state.active=[...state.connections.keys()].at(-1)||null; if(!state.connections.size){state.files=false;state.split=false;$('connection-address').value='';hideAddressSuggestions();}
+    c.closing = true; id = c.id; await disconnectTerminal(c); if(c.reconnectDone)await c.reconnectDone; retireConnection(id); c.stream?.dispose(); c.observer.disconnect(); terminalResources.release(c); c.compatibility?.dispose(); c.terminal.dispose(); c.pane.remove(); state.connections.delete(id); if (c.profile.temporary) await api.releaseTemporary(c.sessionId); state.active = splitTabs.removeConnection(id); syncConnectionOrder(); syncSplitState(); if(!state.connections.size){state.files=false;state.split=false;$('connection-address').value='';hideAddressSuggestions();}
     renderTabs(); if(state.active)activateTerminal(state.active);else layoutTerminals(); switchView(state.view); renderSessions(); updateStatus();
   } finally { c.closePending = false; c.closing = false; }
 }
@@ -1627,9 +1684,15 @@ function findTerminal(previous = false, incremental = false) {
   }
   const found = previous ? c.search.findPrevious(term,options) : c.search.findNext(term,options); input.style.borderColor = found ? '' : 'var(--danger)'; updateSearchResult(c);
 }
-function commandTargets(scope){return [...state.connections.values()].filter(c=>c.status==='connected'&&(scope==='all'||scope==='selected'&&c.commandSelected||scope==='active'&&c.id===state.active));}
+function commandTargets(scope){
+  if (scope === 'split') {
+    const visible = new Set(splitTabs.visibleConnectionIds());
+    return [...state.connections.values()].filter(c => c.status === 'connected' && visible.has(c.id));
+  }
+  return [...state.connections.values()].filter(c=>c.status==='connected'&&(scope==='all'||scope==='selected'&&c.commandSelected||scope==='active'&&c.id===state.active));
+}
 function snippetScope(snippet){return snippet.target||'active';}
-function snippetScopeLabel(scope){return {active:'현재 세션',selected:'선택한 탭 그룹',all:'연결된 모든 세션'}[scope]||'사용할 수 없는 대상';}
+function snippetScopeLabel(scope){return {active:'현재 세션',split:'현재 분할 화면 전체',selected:'선택한 탭 그룹',all:'연결된 모든 세션'}[scope]||'사용할 수 없는 대상';}
 function snippetUnavailableReason(snippet){
   const scope=snippetScope(snippet);
   if(!['active','selected','all'].includes(scope))return '저장된 전송 대상을 확인해 주세요.';
@@ -1678,7 +1741,7 @@ function syncCommandPrivacy(){
 function updateCommandTargetLabel(){
   const scope=$('command-target').value,c=state.emptyWorkspace?null:state.connections.get(state.active),label=$('command-target-label');
   const sensitive=isSensitiveConnection(c)||commandInputSensitive,broadcast=!sensitive&&scope!=='active',count=broadcast?commandTargets(scope).length:0;
-  label.textContent=sensitive?`${c?.authenticationPrompt?.sensitive?'인증 입력 감지':'민감 입력'} · 이력 제외 · 현재 세션만`:scope==='all'?`모든 연결 ${count}개 · 전송 전 확인`:scope==='selected'?(count?`선택한 탭 ${count}개 · 전송 전 확인`:'연결된 선택 탭 없음 · 탭을 Ctrl+클릭'):'현재 세션으로 전송';
+  label.textContent=sensitive?`${c?.authenticationPrompt?.sensitive?'인증 입력 감지':'민감 입력'} · 이력 제외 · 현재 세션만`:scope==='split'?(count?`현재 분할 화면 ${count}개 · 전송 전 확인`:'현재 분할 화면에 연결된 세션 없음'):scope==='all'?`모든 연결 ${count}개 · 전송 전 확인`:scope==='selected'?(count?`선택한 탭 ${count}개 · 전송 전 확인`:'연결된 선택 탭 없음 · 탭을 Ctrl+클릭'):'현재 세션으로 전송';
   label.title=sensitive?'':'여러 세션 전송은 실행 전에 대상 목록과 명령을 다시 확인합니다.';
   label.classList.toggle('hidden',!sensitive&&!broadcast);
   $('command-bar').classList.toggle('broadcast',broadcast);$('command-bar').classList.toggle('sensitive',sensitive);
@@ -1691,6 +1754,7 @@ async function sendCommand(command,forceAll=false,targetOverride=null,title='명
   if(!sensitive&&!command.trim())return;
   if(state.emptyWorkspace)throw new Error('명령어를 보낼 탭을 선택해 주세요.');
   const scope=forceAll?'all':targetOverride||$('command-target').value, targets=commandTargets(scope);
+  if(!targetLabel&&scope==='split')targetLabel='현재 분할 화면 전체';
   if(!targets.length)throw new Error('명령어를 보낼 연결된 세션이 없습니다.');
   if((sensitive||targets.some(isSensitiveConnection))&&scope!=='active')throw new Error('민감 입력이나 인증을 기다리는 세션에는 일괄 전송할 수 없습니다. 해당 탭을 선택해 현재 세션으로 전송하세요.');
   if(sensitive&&/[\r\n]/.test(command))throw new Error('민감 입력은 줄바꿈 없이 한 번에 한 줄씩 전송하세요.');
@@ -1859,19 +1923,13 @@ applyIcons();
 bindPasswordToggles($('session-form'));
 function closeMenus(){document.querySelectorAll('.menu-trigger').forEach(node=>node.setAttribute('aria-expanded','false'));document.querySelectorAll('.menu-popup').forEach(node=>node.classList.add('hidden'));}
 function captureWorkspace() {
+  syncConnectionOrder();
   const records=[...state.connections.values()].filter(c=>!c.profile.temporary&&sessionById(c.sessionId));
   if(!records.length)throw new Error('저장된 세션을 먼저 탭으로 열어 주세요.');if(records.length>64)throw new Error('작업공간에는 최대 64개 탭을 저장할 수 있습니다.');
-  const workspace={sessionIds:records.map(c=>c.sessionId),activeIndex:Math.max(0,records.findIndex(c=>c.id===state.active)),split:state.split,splitDirection:state.splitDirection,splitColumns:[...state.splitTracks.columns],splitRows:[...state.splitTracks.rows]};
-  // `dockLayout` only means something for a split workspace. `layoutTerminals()`
-  // clears the tree when the panes are not docked, but a capture that runs
-  // between those two steps would pair `split:false` with a live tree, which the
-  // layout validator used to reject as a whole — the workspace save then failed
-  // with "화면 배치 설정이 올바르지 않습니다." instead of saving the tabs.
-  const snapshot=state.split?dockSnapshot(state.dockLayout,records.map(c=>c.id)):null;
-  if(snapshot){workspace.dockLayout=snapshot;const visible=dockIds(state.dockLayout).map(id=>records.findIndex(c=>c.id===id)).filter(i=>i>=0);if(!visible.includes(workspace.activeIndex))workspace.activeIndex=visible[0];}return workspace;
+  return splitTabs.captureWorkspace(records.map(c=>c.sessionId), new Map(records.map((c,i)=>[c.id,i])));
 }
 async function saveWorkspace(){const workspace=captureWorkspace();clearTimeout(layoutTimer);await layoutPersistence.save({workspace,splitDirection:state.splitDirection,splitColumns:[...state.splitTracks.columns],splitRows:[...state.splitTracks.rows]});state.savedWorkspace=workspace;lastSaved='';lastAttempt=null;persistLayout();toast('탭 순서와 분할 배치를 작업공간에 저장했습니다.');}
-async function restoreWorkspace(workspace=state.savedWorkspace){if(state.restoringWorkspace)return;if(!workspace?.sessionIds?.length)throw new Error('저장한 작업공간이 없습니다.');const sessions=workspace.sessionIds.map((id,index)=>({profile:sessionById(id),index})).filter(item=>item.profile);if(!sessions.length)throw new Error('작업공간에 저장한 세션이 삭제되었습니다.');state.restoringWorkspace=true;try{const opened=[];for(const {profile:session,index} of sessions){const before=new Set(state.connections.keys());await connectSession(session.id);const record=[...state.connections.values()].at(-1);if(record?.sessionId===session.id&&!before.has(record.id))opened.push({id:record.id,index});}state.dockLayout=restoreDock(workspace.dockLayout,Object.fromEntries(opened.map(item=>[item.index,item.id])));state.split=workspace.dockLayout?dockIds(state.dockLayout).length>1:workspace.split;state.splitDirection=workspace.splitDirection;state.splitTracks={columns:[...workspace.splitColumns],rows:[...workspace.splitRows]};if(opened.length)activateTerminal((opened.find(item=>item.index===workspace.activeIndex)||opened[Math.min(workspace.activeIndex,opened.length-1)]).id);if(sessions.length!==workspace.sessionIds.length)toast('삭제된 세션을 제외하고 작업공간을 열었습니다.');}finally{state.restoringWorkspace=false;}}
+async function restoreWorkspace(workspace=state.savedWorkspace){if(state.restoringWorkspace)return;if(!workspace?.sessionIds?.length)throw new Error('저장한 작업공간이 없습니다.');const sessions=workspace.sessionIds.map((id,index)=>({profile:sessionById(id),index})).filter(item=>item.profile);if(!sessions.length)throw new Error('작업공간에 저장한 세션이 삭제되었습니다.');state.restoringWorkspace=true;try{const opened=[];for(const {profile:session,index} of sessions){const before=new Set(state.connections.keys());await connectSession(session.id);const record=[...state.connections.values()].at(-1);if(record?.sessionId===session.id&&!before.has(record.id))opened.push({id:record.id,index});}splitTabs.restoreWorkspace(workspace,Object.fromEntries(opened.map(item=>[item.index,item.id])),[...state.connections.keys()]);syncConnectionOrder();syncSplitState();renderTabs();const targetId=splitTabs.activeConnectionId()||(opened.length?(opened.find(item=>item.index===workspace.activeIndex)||opened[Math.min(workspace.activeIndex,opened.length-1)]).id:null);if(targetId)activateTerminal(targetId);else layoutTerminals();if(sessions.length!==workspace.sessionIds.length)toast('삭제된 세션을 제외하고 작업공간을 열었습니다.');}finally{state.restoringWorkspace=false;}}
 function toggleSidebar(){document.body.classList.toggle('sidebar-hidden');scheduleFit();persistLayout();}
 const retiredConnectionIds = new Set();
 function retireConnection(id) { retiredConnectionIds.add(id); const early=state.eventBuffer.get(id); if(early){state.earlyBufferBytes=Math.max(0,(state.earlyBufferBytes||0)-early.bytes);} state.eventBuffer.delete(id); if (retiredConnectionIds.size > 2048) retiredConnectionIds.delete(retiredConnectionIds.values().next().value); }
@@ -1966,7 +2024,8 @@ async function reconnectTerminal(c, { automatic = false } = {}) {
     c.terminal.options = terminalAppearance(state.settings,profile);
     c.terminal.writeln('\r\n\x1b[90m재접속 중…\x1b[0m');
     state.connections = new Map([...state.connections].map(([id, record]) => [id === oldId ? result.id : id, record]));
-    state.dockLayout = mapDock(state.dockLayout, id => id === oldId ? result.id : id);
+    splitTabs.replaceConnectionId(oldId, result.id);
+    syncSplitState();
     if (state.active === oldId) state.active = result.id;
     // renderTabs restores keyboard focus by connection ID. The same tab now owns
     // a new connection, so keep the focus anchor valid before draining any events.
@@ -1983,20 +2042,43 @@ async function cloneTerminal(c) {
   if (c.profile.temporary) { const result = await api.quickConnect(c.profile, { cols: c.terminal.cols, rows: c.terminal.rows }); attachConnection(result, result.session); }
   else await connectSession(c.sessionId);
 }
+function detachPaneFromSplit(id) {
+  endTabDrag();
+  const res = splitTabs.detachPane(id);
+  if (!res?.detached) return;
+  syncConnectionOrder(); syncSplitState(); renderTabs();
+  activateTerminal(id);
+}
 function setSplit(direction) {
   if (direction !== 'off' && state.connections.size < 2) return;
-  endTabDrag(); state.dockLayout = null;
-  state.split = direction !== 'off';
-  if (direction !== 'off') state.splitDirection = direction;
+  endTabDrag();
+  const res = splitTabs.splitActive(direction);
+  if (!res?.changed) {
+    if (res?.reason === 'no-single-neighbor') toast('현재 탭과 묶을 다른 일반 탭이 없습니다. 탭을 화면 가장자리로 드래그해 분할할 수 있습니다.');
+    return;
+  }
+  syncConnectionOrder(); syncSplitState(); renderTabs();
   if (state.emptyWorkspace && state.connections.has(state.active)) activateTerminal(state.active, false);
   else layoutTerminals();
+  updateStatus();
 }
 function splitActions(c) {
-  return [['탭 좌우 분할', 'columns'], ['탭 상하 분할', 'rows'], ['일반 탭 보기', 'off']].map(([label, direction]) => [
+  const group = c ? splitTabs.groupForConnection(c.id) : splitTabs.activeGroup();
+  const isGroupSplit = !!group?.isSplit;
+  const hasSingleNeighbor = isGroupSplit || splitTabs.groups().filter(item => !item.isSplit).length >= 2;
+  const actions = [
+    ['현재 탭 좌우 분할', 'columns'],
+    ['현재 탭 상하 분할', 'rows'],
+    ['현재 분할 탭 풀기', 'off']
+  ].map(([label, direction]) => [
     label, () => { if (c) { checkTerminal(c); activateTerminal(c.id, false); } setSplit(direction); },
-    direction !== 'off' && state.connections.size < 2,
-    { icon: direction === 'off' ? 'terminal' : direction === 'rows' ? 'splitRows' : 'split', checked: direction === 'off' ? !state.split : state.split && !state.dockLayout && state.splitDirection === direction }
+    direction === 'off' ? !isGroupSplit : !hasSingleNeighbor,
+    { icon: direction === 'off' ? 'terminal' : direction === 'rows' ? 'splitRows' : 'split', checked: direction === 'off' ? !isGroupSplit : isGroupSplit && group.axis === direction }
   ]);
+  if (c && isGroupSplit) {
+    actions.push(['이 패인을 독립 탭으로 분리', () => { checkTerminal(c); detachPaneFromSplit(c.id); }, false, { icon: 'terminal' }]);
+  }
+  return actions;
 }
 function showSplitMenu() {
   const bounds = $('toggle-split').getBoundingClientRect();
@@ -2082,14 +2164,16 @@ Object.assign(menuCommands, { 'new-folder': () => openFolder(state.selectedFolde
 Object.assign(menuCommands,{'save-workspace':saveWorkspace,'restore-workspace':restoreWorkspace,'clear-command-history':()=>{const c=state.connections.get(state.active);if(c)c.commandHistory=[];commandHistoryIndex=-1;hideCommandSuggestions();toast('현재 탭의 명령 이력을 지웠습니다.');}});
 function syncMenuStates() {
   const c = state.emptyWorkspace ? null : state.connections.get(state.active);
-  const checks = { 'toggle-sidebar': !document.body.classList.contains('sidebar-hidden'), 'nav-snippets': state.snippetsVisible, 'toggle-command': state.commandVisible, 'split-columns': state.split && !state.dockLayout && state.splitDirection === 'columns', 'split-rows': state.split && !state.dockLayout && state.splitDirection === 'rows', 'split-off': !state.split, 'toggle-log':!!c?.logging };
+  const activeGroup = splitTabs.activeGroup();
+  const hasSingleNeighbor = !!activeGroup?.isSplit || splitTabs.groups().filter(item => !item.isSplit).length >= 2;
+  const checks = { 'toggle-sidebar': !document.body.classList.contains('sidebar-hidden'), 'nav-snippets': state.snippetsVisible, 'toggle-command': state.commandVisible, 'split-columns': !!activeGroup?.isSplit && activeGroup.axis === 'columns', 'split-rows': !!activeGroup?.isSplit && activeGroup.axis === 'rows', 'split-off': !activeGroup?.isSplit, 'toggle-log':!!c?.logging };
   for (const node of document.querySelectorAll('.menu-popup [data-command]')) {
     const command = node.dataset.command, reference = $(command); node.disabled = !!reference?.disabled;
     if(command==='batch-run')node.disabled=false;
     if (['copy-terminal', 'select-all-terminal', 'clear-terminal', 'clone-active'].includes(command)) node.disabled = !c;
     if (command === 'paste-terminal') node.disabled = c?.status !== 'connected';
     if (command === 'disconnect-all') node.disabled = ![...state.connections.values()].some(record => ['connected', 'connecting'].includes(record.status) || record.reconnectTimer);
-    if (command.startsWith('split-')) node.disabled = command !== 'split-off' && state.connections.size < 2;
+    if (command.startsWith('split-')) node.disabled = command === 'split-off' ? !activeGroup?.isSplit : !hasSingleNeighbor;
     if(['automation','python-script'].includes(command))node.disabled=c?.status!=='connected';
     if(command==='cancel-automation')node.disabled=!c?.automationRunning;
     if(command==='bulk-settings')node.disabled=!state.selection.size||[...state.selection].some(id=>sessionById(id)?.sharedSourceId);
@@ -2117,14 +2201,24 @@ function executeAppShortcut(actionId, record) {
   const c=state.emptyWorkspace?null:state.connections.get(state.active);
   const menu=document.querySelector('.menu-popup button[data-command="'+actionId+'"]');
   if(menu){syncMenuStates();if(!menu.disabled)menu.click();return;}
-  const cycle=delta=>{const ids=[...state.connections.keys()];if(ids.length)activateTerminal(ids[(Math.max(0,ids.indexOf(state.active))+delta+ids.length)%ids.length]);};
+  const focusDir = direction => {
+    const rect = $('terminal-panes').getBoundingClientRect();
+    const next = splitTabs.focusPaneDirection(direction, { x: 0, y: 0, width: rect.width || 1000, height: rect.height || 1000 });
+    if (next) activateTerminal(next);
+  };
   switch(actionId){
     case 'session-search':$('session-search').focus();$('session-search').select();break;
     case 'show-session-search':document.body.classList.remove('sidebar-hidden');scheduleFit();$('session-search').focus();break;
     case 'command-focus':state.commandVisible=true;switchView('sessions');$('command-input').focus();break;
     case 'terminal-focus':c?.terminal.focus();break;
-    case 'previous-tab':cycle(-1);break;
-    case 'next-tab':cycle(1);break;
+    case 'previous-tab':{const next=splitTabs.cycleGroup(-1);if(next)activateTerminal(next);break;}
+    case 'next-tab':{const next=splitTabs.cycleGroup(1);if(next)activateTerminal(next);break;}
+    case 'focus-pane-left':focusDir('left');break;
+    case 'focus-pane-right':focusDir('right');break;
+    case 'focus-pane-up':focusDir('up');break;
+    case 'focus-pane-down':focusDir('down');break;
+    case 'focus-next-pane':{const next=splitTabs.cyclePane(1);if(next)activateTerminal(next);break;}
+    case 'detach-pane':if(c)detachPaneFromSplit(c.id);break;
     case 'close-tab':if(c)closeTerminal(c.id).catch(showError);break;
     case 'focus-mode':document.body.classList.toggle('terminal-focus-mode');scheduleFit();break;
     case 'zoom-in':case 'zoom-out':if(c){c.fontZoomSize=Math.max(10,Math.min(48,c.terminal.options.fontSize+(actionId==='zoom-in'?1:-1)));c.terminal.options.fontSize=c.fontZoomSize;scheduleFit();}break;
@@ -2165,10 +2259,17 @@ $('session-list').addEventListener('dragleave', event => { if (!$('session-list'
 $('session-list').addEventListener('drop', event => { const folder = treeDropFolder(event); if (!canTreeDrop(folder)) return; event.preventDefault(); const source = state.treeDrag; endTreeDrag(); moveTree(source, folder).catch(showError); });
 dockUI = installTerminalDockUI({
   sessionDragId:()=>state.treeConnectionDrag,sessionExists:id=>!!sessionById(id),endSessionDrag:endTreeDrag,openSession:connectSession,onError:showError,
-  connections: () => state.connections, active: () => state.active, dragId: () => state.tabDrag, setDragId: id => { state.tabDrag = id; },
-  split: () => state.split, tree: () => state.dockLayout, setTree: tree => { state.dockLayout = tree; },
-  legacyTree: () => state.split ? gridDock([...state.connections.keys()], state.splitDirection, state.splitTracks.columns, state.splitTracks.rows) : { id: state.active },
-  commit(tree, id) { state.dockLayout = tree; state.split = true; state.splitDirection = tree.axis; activateTerminal(id); },
+  connections: () => state.connections, active: () => state.active, dragId: () => state.tabDrag, setDragId: (id, meta) => { state.tabDrag = id; state.tabDragMeta = meta || null; },
+  split: () => state.split, tree: () => splitTabs.activeTree(),
+  treeForConnection: id => splitTabs.groupForConnection(id)?.tree || null,
+  fallbackTarget: sourceId => splitTabs.groups().find(group => !group.isSplit && group.activeId !== sourceId)?.activeId || null,
+  setTree: tree => { splitTabs.setActiveTree(tree); syncSplitState(); },
+  legacyTree: () => splitTabs.activeTree() || (state.active ? { id: state.active } : null),
+  commit(tree, id, meta) {
+    if (meta?.targetId && meta?.edge) splitTabs.dockConnection(meta.originalSourceId || id, meta.targetId, meta.edge);
+    else splitTabs.setActiveTree(tree);
+    syncConnectionOrder(); syncSplitState(); renderTabs(); activateTerminal(id);
+  },
   endDrag: endTabDrag, fit: () => { scheduleFit(); persistLayout(); }
 });
 const canDropSession=event=>state.treeConnectionDrag&&sessionById(state.treeConnectionDrag)&&!document.querySelector('dialog[open]')&&[...event.dataTransfer.types].includes('application/x-sessiondock-session');
@@ -2194,7 +2295,10 @@ $('session-list').addEventListener('focusin',event=>{const key=event.target.clos
 let treeResizeFrame=0;new ResizeObserver(()=>{scheduleTreeViewport();if(treeResizeFrame)return;treeResizeFrame=requestAnimationFrame(()=>{treeResizeFrame=0;const list=$('session-list'),focused=document.activeElement?.closest('[data-tree-key]');if(focused&&list.contains(focused))focusTreeItem(focused.dataset.treeKey);});}).observe($('session-list'));
 $('tabs').addEventListener('wheel', event => { if (!event.ctrlKey && $('tabs').scrollWidth > $('tabs').clientWidth) { event.preventDefault(); $('tabs').scrollLeft += event.deltaY || event.deltaX; } }, { passive: false });
 listen('tab-scroll-left', () => $('tabs').scrollBy({ left: -240, behavior: 'smooth' })); listen('tab-scroll-right', () => $('tabs').scrollBy({ left: 240, behavior: 'smooth' }));
-listen('tab-list', event => showContextMenu(event, [...state.connections.values()].map(c => [`${c.status === 'connected' ? '●' : '○'} ${c.name}`, () => activateTerminal(c.id)])));
+listen('tab-list', event => showContextMenu(event, [...state.connections.values()].map(c => {
+  const splitTag = splitTabs.groupForConnection(c.id)?.isSplit ? ' · 분할' : '';
+  return [`${c.status === 'connected' ? '●' : '○'} ${c.name}${splitTag}`, () => activateTerminal(c.id)];
+})));
 $('snippet-list').addEventListener('contextmenu', event => { const snippet = state.snippets.find(item => item.id === event.target.closest('.snippet-card')?.dataset.snippetId); if (!snippet) return; event.preventDefault(); showSnippetMenu(event, snippet); });
 $('tabs').addEventListener('mousedown', event => { if (event.button === 1 && event.target.closest('.terminal-tab')) event.preventDefault(); });
 $('tabs').addEventListener('auxclick', event => {

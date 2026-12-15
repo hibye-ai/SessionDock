@@ -80,6 +80,14 @@ function credentialsFrom(result) {
   });
 }
 
+export function workspaceLayoutSummary(descriptor) {
+  const tabs = Array.isArray(descriptor?.sessionIds) ? descriptor.sessionIds.length : 0;
+  const groups = Array.isArray(descriptor?.splitGroups) ? descriptor.splitGroups.length : 0;
+  const layout = groups ? `분할 탭 ${groups}개` :
+    descriptor?.split ? (descriptor.splitDirection === 'rows' ? '위아래 분할' : '좌우 분할') : '일반 탭 보기';
+  return `탭 ${tabs}개 · ${layout}`;
+}
+
 function layoutFrom(layout) {
   if (!layout || typeof layout !== 'object' || Array.isArray(layout)) throw new Error('화면 배치 설정을 불러오지 못했습니다.');
   return clone(layout);
@@ -680,7 +688,7 @@ export function installOperationsUI(ctx) {
       const descriptor = item.workspace;
       const ids = Array.isArray(descriptor?.sessionIds) ? descriptor.sessionIds : [];
       const byId = stateSessionIndex(ids.slice(0, 12));
-      workspaceDetails.append(hint(`탭 ${ids.length}개 · ${descriptor?.split ? (descriptor.splitDirection === 'rows' ? '위아래 분할' : '좌우 분할') : '일반 탭 보기'}`));
+      workspaceDetails.append(hint(workspaceLayoutSummary(descriptor)));
       limitedNames(workspaceDetails.appendChild(node('div')), ids, id => byId.get(id)?.name || `사용할 수 없는 세션: ${id}`);
     } else workspaceDetails.append(hint('이름을 입력하고 현재 탭으로 추가를 누르세요.'));
     syncWorkspaces();

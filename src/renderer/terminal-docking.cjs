@@ -95,4 +95,79 @@ function restoreDock(snapshot, ids) {
   const read = node => own(node, 'tabIndex') ? { id: node.tabIndex } : { ...node, first: read(node.first), second: read(node.second) };
   return mapDock(read(snapshot), index => ids[index] ?? null);
 }
-module.exports = { dockIds, mapDock, replaceDock, dockMove, projectDock, dockRatio, dockEdge, gridDock, dockSnapshot, normalizeDockSnapshot, restoreDock };
+
+function dockTreeAxis(tree) {
+  return tree && !own(tree, 'id') && AXES.includes(tree.axis) ? tree.axis : null;
+}
+
+const NEIGHBOR_RECT = { x: 0, y: 0, width: 1000, height: 1000 };
+function findNeighborPane(tree, currentId, direction, rectangle = NEIGHBOR_RECT, gap = 4) {
+  const horizontal = direction === 'left' || direction === 'right';
+  if (!horizontal && direction !== 'up' && direction !== 'down') return null;
+  const box = rectangle && { x: rectangle.x ?? rectangle.left ?? 0, y: rectangle.y ?? rectangle.top ?? 0, width: rectangle.width, height: rectangle.height };
+  if (!box || !Object.values(box).every(Number.isFinite) || box.width <= 0 || box.height <= 0 || !Number.isFinite(gap) || gap < 0) return null;
+  const { panes } = projectDock(tree, box, gap);
+  const origin = panes.find(pane => pane.id === currentId);
+  if (!origin || origin.width <= 0 || origin.height <= 0) return null;
+  const along = horizontal ? 'x' : 'y', across = horizontal ? 'y' : 'x';
+  const extent = horizontal ? 'width' : 'height', crossExtent = horizontal ? 'height' : 'width';
+  const forward = direction === 'right' || direction === 'down';
+  const epsilon = 1e-7;
+  let best = null, bestScore = null;
+  for (const pane of panes) {
+    if (pane === origin || pane.width <= 0 || pane.height <= 0) continue;
+    const distance = forward ? pane[along] - origin[along] - origin[extent] : origin[along] - pane[along] - pane[extent];
+    if (distance < -epsilon) continue;
+    const intersection = Math.min(pane[across] + pane[crossExtent], origin[across] + origin[crossExtent]) - Math.max(pane[across], origin[across]);
+    // Keep a shared edge ahead of diagonal candidates. On the same edge
+    // prefer the closest aligned centre, then preserve projection order.
+    const score = [intersection > epsilon ? 0 : 1, Math.max(0, distance), Math.max(0, -intersection),
+      Math.abs(pane[across] + pane[crossExtent] / 2 - origin[across] - origin[crossExtent] / 2)];
+    let better = !bestScore;
+    if (bestScore) {
+      for (let i = 0; i < score.length; i++) {
+        if (Math.abs(score[i] - bestScore[i]) <= epsilon) continue;
+        better = score[i] < bestScore[i];
+        break;
+      }
+    }
+    if (better) { best = pane; bestScore = score; }
+  }
+  return best ? best.id : null;
+}
+
+const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value)
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+function normalizeAxisRatios(input) {
+  const result = {};
+  if (!isRecord(input)) return result;
+  for (const axis of AXES) {
+    if (!own(input, axis)) continue;
+    const ratio = input[axis];
+    if (Number.isFinite(ratio) && ratio >= .05 && ratio <= .95) result[axis] = ratio;
+  }
+  return result;
+}
+
+const MAX_SPLIT_GROUPS = 32;
+function normalizeSplitGroups(input, count) {
+  const invalid = () => { throw Object.assign(new Error('분할 탭 배치가 올바르지 않습니다.'), { code: 'ERR_VALIDATION' }); };
+  if (!Array.isArray(input) || input.length > MAX_SPLIT_GROUPS || !Number.isSafeInteger(count) || count < 0) invalid();
+  const seen = new Set(), groups = [];
+  const checkLeaves = node => {
+    if (!own(node, 'tabIndex')) { checkLeaves(node.first); checkLeaves(node.second); return; }
+    if (seen.has(node.tabIndex)) invalid();
+    seen.add(node.tabIndex);
+  };
+  for (const item of input) {
+    if (!isRecord(item) || !own(item, 'layout')) invalid();
+    const layout = normalizeDockSnapshot(item.layout, count);
+    checkLeaves(layout);
+    const axisRatios = own(item, 'axisRatios') ? normalizeAxisRatios(item.axisRatios) : {};
+    groups.push(Object.keys(axisRatios).length ? { layout, axisRatios } : { layout });
+  }
+  return groups;
+}
+
+module.exports = { dockIds, mapDock, replaceDock, dockMove, projectDock, dockRatio, dockEdge, gridDock, dockSnapshot, normalizeDockSnapshot, restoreDock,
+  findNeighborPane, normalizeAxisRatios, normalizeSplitGroups, dockTreeAxis };

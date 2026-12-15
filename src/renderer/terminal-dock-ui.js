@@ -5,6 +5,11 @@ const SESSION_TYPE = 'application/x-sessiondock-session';
 const LABELS = { left: '왼쪽에 분할', right: '오른쪽에 분할', top: '위에 분할', bottom: '아래에 분할' };
 const MIN_WIDTH = 96, MIN_HEIGHT = 64;
 const place = (node, r) => { for (const [property, key] of [['left', 'x'], ['top', 'y'], ['width', 'width'], ['height', 'height']]) node.style[property] = `${r[key]}px`; };
+const clearPaneGeometry = pane => { for (const key of ['left', 'top', 'width', 'height']) pane.style.removeProperty(key); };
+function ratioAt(tree, path) {
+  for (const part of path) tree = tree?.[part];
+  return tree?.ratio;
+}
 
 export function installTerminalDockUI(ctx) {
   const root = document.getElementById('terminal-panes');
@@ -14,6 +19,7 @@ export function installTerminalDockUI(ctx) {
   let pendingRatio = null, resizePending = false, dividerIndex = new Map();
   const dividerNodes = new Map();
   let structure = [], structureGeneration = 0;
+  const groupId = () => typeof ctx.activeGroupId === 'function' ? ctx.activeGroupId() : null;
   function cancelDividerDrag() {
     const drag = dividerDrag;
     dividerDrag = null;
@@ -24,7 +30,7 @@ export function installTerminalDockUI(ctx) {
   function syncStructure(tree) {
     // Ratios are deliberately absent. The same path/axis can still refer to
     // different panes after a close, drop, or workspace change.
-    const next = [];
+    const next = [groupId()];
     const visit = node => {
       if (!node) { next.push(null); return; }
       if (Object.hasOwn(node, 'id')) { next.push('pane', node.id); return; }
@@ -39,44 +45,59 @@ export function installTerminalDockUI(ctx) {
     return true;
   }
   const clearPreview = () => { lastPreview = null; preview.classList.add('hidden'); delete preview.dataset.edge; delete preview.dataset.sourceId; };
-  const canDrag = () => !!ctx.dragId() && ctx.connections().has(ctx.dragId());
-  const sessionPlan = event => {
-    const sessionId=ctx.sessionDragId?.();
-    if(!sessionId||!ctx.sessionExists(sessionId)||document.querySelector('dialog[open]')||![...event.dataTransfer.types].includes(SESSION_TYPE))return null;
-    const pane=event.target.closest('.terminal-pane');if(!pane||pane.classList.contains('hidden')||!root.contains(pane))return null;
-    const target=pane.dataset.connectionId,c=ctx.connections().get(target);if(!c||c.closing||c.closePending)return null;
-    const rect=pane.getBoundingClientRect(),x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height;
-    if(x<0||x>1||y<0||y>1)return null;
-    const basis=ctx.tree()||ctx.legacyTree(),source='@new-session',edge=x>.22&&x<.78&&y>.22&&y<.78?'center':dockEdge({x:rect.left,y:rect.top,width:rect.width,height:rect.height},event.clientX,event.clientY);
-    if(edge==='center')return {sessionId,source,target,edge,tree:null,area:{x:0,y:0,width:root.clientWidth,height:root.clientHeight}};
-    const tree=dockMove(basis,source,target,edge);if(!tree)return null;
-    const ids=dockIds(tree);try{normalizeDockSnapshot(dockSnapshot(tree,ids),ids.length);}catch{return null;}
-    const projected=projectDock(tree,{x:0,y:0,width:root.clientWidth,height:root.clientHeight}),area=projected.panes.find(p=>p.id===source);
-    if(!area||projected.panes.some(p=>p.width<MIN_WIDTH||p.height<MIN_HEIGHT))return null;
-    return {sessionId,source,target,edge,basis,tree,area};
+  const canDrag = () => !!ctx.dragId?.() && ctx.connections().has(ctx.dragId());
+  const hasType = (event, type) => Array.from(event.dataTransfer?.types || []).includes(type);
+  const available = record => !!record && !record.closing && !record.closePending;
+  const targetPane = event => {
+    const pane = event.target.closest?.('.terminal-pane');
+    return pane && !pane.classList.contains('hidden') && root.contains(pane) ? pane : null;
   };
-  const plan = event => {
-    if (!canDrag() || ctx.connections().size < 2 || ![...event.dataTransfer.types].includes(TYPE) || document.querySelector('dialog[open]')) return null;
-    const source = ctx.dragId(), record = ctx.connections().get(source), rect = root.getBoundingClientRect();
-    if (record.closing || record.closePending || rect.width < MIN_WIDTH * 2 || rect.height < MIN_HEIGHT * 2 || event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return null;
-    let pane = event.target.closest('.terminal-pane');
-    if (!pane || pane.classList.contains('hidden') || !root.contains(pane)) return null;
-    let target = pane.dataset.connectionId, basis = ctx.tree() || ctx.legacyTree();
-    // Dragging the currently visible tab in normal mode pairs it with the
-    // next existing tab; it never clones or reconnects the source connection.
-    if (target === source && !ctx.split()) {
-      target = [...ctx.connections().keys()].find(id => id !== source); basis = { id: target };
-    }
-    if (!ctx.connections().has(target) || ctx.connections().get(target).closing || ctx.connections().get(target).closePending || target === source) return null;
-    const p = pane.getBoundingClientRect(), edge = dockEdge({ x: p.left, y: p.top, width: p.width, height: p.height }, event.clientX, event.clientY);
+  const candidateBasis = target => ctx.tree() || (ctx.split?.() ? ctx.legacyTree?.() : null) || { id: target };
+  const projectMove = (basis, source, target, edge) => {
     const tree = dockMove(basis, source, target, edge);
     if (!tree) return null;
     const ids = dockIds(tree);
     try { normalizeDockSnapshot(dockSnapshot(tree, ids), ids.length); } catch { return null; }
-    const projection = projectDock(tree, { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight });
-    const area = projection.panes.find(item => item.id === source);
-    if (!area || projection.panes.some(item => item.width < MIN_WIDTH || item.height < MIN_HEIGHT)) return null;
-    return { tree, source, target, edge, area };
+    const { panes } = projectDock(tree, { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight });
+    const area = panes.find(pane => pane.id === source);
+    return area && !panes.some(pane => pane.width < MIN_WIDTH || pane.height < MIN_HEIGHT) ? { tree, area } : null;
+  };
+  const sessionPlan = event => {
+    const sessionId = ctx.sessionDragId?.();
+    if (!sessionId || !ctx.sessionExists(sessionId) || document.querySelector('dialog[open]') || !hasType(event, SESSION_TYPE)) return null;
+    const pane = targetPane(event);
+    if (!pane) return null;
+    const target = pane.dataset.connectionId;
+    if (!available(ctx.connections().get(target))) return null;
+    const rect = pane.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
+    if (!rect.width || !rect.height || x < 0 || x > 1 || y < 0 || y > 1) return null;
+    const source = '@new-session', edge = x > .22 && x < .78 && y > .22 && y < .78 ? 'center' :
+      dockEdge({ x: rect.left, y: rect.top, width: rect.width, height: rect.height }, event.clientX, event.clientY);
+    if (edge === 'center') return { sessionId, source, target, edge, tree: null,
+      area: { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight } };
+    const basis = candidateBasis(target), move = projectMove(basis, source, target, edge);
+    return move && { sessionId, source, target, edge, basis, groupId: groupId(), ...move };
+  };
+  const plan = event => {
+    if (!canDrag() || !hasType(event, TYPE) || document.querySelector('dialog[open]')) return null;
+    const source = ctx.dragId(), connections = ctx.connections();
+    if (connections.size < 2 || !available(connections.get(source))) return null;
+    const pane = targetPane(event);
+    if (!pane) return null;
+    let target = pane.dataset.connectionId, basis = candidateBasis(target);
+    if (target === source && !ctx.split?.() && !ctx.tree()) {
+      // Null from a group-aware caller means there is no eligible neighbor.
+      // Never fall back to taking a pane that belongs to another split tab.
+      target = typeof ctx.fallbackTarget === 'function' ? ctx.fallbackTarget(source) :
+        [...connections.keys()].find(id => id !== source);
+      basis = { id: target };
+    }
+    if (target === source || !available(connections.get(target))) return null;
+    const p = pane.getBoundingClientRect();
+    const edge = dockEdge({ x: p.left, y: p.top, width: p.width, height: p.height }, event.clientX, event.clientY);
+    const move = projectMove(basis, source, target, edge);
+    return move && { source, target, edge, ...move };
   };
   const showPreview = action => {
     if (!action) { clearPreview(); return; }
@@ -90,20 +111,32 @@ export function installTerminalDockUI(ctx) {
   });
   root.addEventListener('drop', event => {
     const pending = lastPreview, action = ctx.sessionDragId?.()?sessionPlan(event):plan(event); clearPreview();
-    if (!pending || !action || pending.sessionId !== action.sessionId || pending.source !== action.source || pending.target !== action.target || JSON.stringify(pending.tree) !== JSON.stringify(action.tree)
+    if (!pending || !action || pending.sessionId !== action.sessionId || pending.source !== action.source ||
+      pending.target !== action.target || pending.groupId !== action.groupId || JSON.stringify(pending.tree) !== JSON.stringify(action.tree)
       || ['x', 'y', 'width', 'height'].some(key => Math.abs(pending.area[key] - action.area[key]) > 1)) return;
     event.preventDefault(); event.stopPropagation();
-    if(action.sessionId){
+    const { target, edge } = action;
+    if (action.sessionId) {
       ctx.endSessionDrag();
-      Promise.resolve(ctx.openSession(action.sessionId)).then(id=>{
-        if(!id||action.edge==='center'||!ctx.connections().has(id))return;
-        // A closed target during IPC must not reappear as an orphan pane.
-        if(!ctx.connections().has(action.target)||dockIds(action.basis).some(key=>!ctx.connections().has(key)))return;
-        const tree=dockMove(action.basis,id,action.target,action.edge);if(tree)ctx.commit(tree,id);
+      Promise.resolve().then(() => ctx.openSession(action.sessionId)).then(id => {
+        if (!id || edge === 'center') return; // Center never changes any split.
+        const connections = ctx.connections();
+        if (!available(connections.get(id)) || !available(connections.get(target))) return;
+        // Connecting may activate a fresh tab. Resolve the original target,
+        // not whichever tab happens to be active when the IPC finishes.
+        const targetGroup = ctx.groupIdForConnection?.(target);
+        if (action.groupId != null && targetGroup != null && targetGroup !== action.groupId) return;
+        const current = ctx.tree();
+        const basis = typeof ctx.treeForConnection === 'function' ? ctx.treeForConnection(target) || { id: target } :
+          dockIds(current).includes(target) ? current : action.basis;
+        if (dockIds(basis).some(key => !available(connections.get(key)))) return;
+        const move = projectMove(basis, id, target, edge);
+        if (move) ctx.commit(move.tree, id, { targetId: target, originalSourceId: id, edge });
       }).catch(ctx.onError);
       return;
     }
-    ctx.commit(action.tree, action.source); ctx.endDrag();
+    try { ctx.commit(action.tree, action.source, { targetId: target, originalSourceId: action.source, edge }); }
+    finally { ctx.endDrag(); }
   });
   document.addEventListener('dragover', event => { if (!root.contains(event.target)) clearPreview(); }, true);
   root.addEventListener('dragleave', event => {
@@ -122,10 +155,10 @@ export function installTerminalDockUI(ctx) {
       const pending = pendingRatio, resize = resizePending;
       pendingRatio = null;
       resizePending = false;
-      if (!tree) return;
-      const apply = pending && pending.tree === tree && pending.generation === structureGeneration;
+      const apply = tree && pending && pending.generation === structureGeneration &&
+        ratioAt(tree, pending.path) === pending.baseRatio;
       if (apply) ctx.setTree(dockRatio(tree, pending.path, pending.value));
-      if (apply || resize || changed) renderLayout(resize || changed, true);
+      if (apply || (tree && resize) || changed) renderLayout(resize || changed, true);
     });
   }
   new ResizeObserver(() => { clearPreview(); resizePending = true; schedule(); }).observe(root);
@@ -169,7 +202,8 @@ export function installTerminalDockUI(ctx) {
       const delta = (columns ? event.clientX : event.clientY) - dividerDrag.start;
       const minimum = Math.min(.45, dividerDrag.minimum / dividerDrag.available);
       const value = Math.max(minimum, Math.min(1 - minimum, dividerDrag.ratio + delta / dividerDrag.available));
-      pendingRatio = { key, tree: ctx.tree(), generation: dividerDrag.generation, path: dividerDrag.path, value };
+      pendingRatio = { key, generation: dividerDrag.generation, path: dividerDrag.path, value,
+        baseRatio: ratioAt(ctx.tree(), dividerDrag.path) };
       schedule();
     });
     const finish = event => { if (dragging(event)) dividerDrag = null; };
@@ -196,7 +230,16 @@ export function installTerminalDockUI(ctx) {
   function renderLayout(rebuild = true, structureChecked = false) {
     const tree = ctx.tree();
     if (!structureChecked && syncStructure(tree)) rebuild = true;
-    if (!tree) return;
+    if (!tree) {
+      // Leaving a split clears only its owned dividers and the currently
+      // visible standalone pane's geometry; a hidden group stays untouched.
+      for (const node of dividerNodes.values()) node.remove();
+      dividerNodes.clear(); dividerIndex.clear();
+      if (!ctx.split?.()) for (const c of ctx.connections().values()) {
+        if (root.contains(c.pane) && !c.pane.classList.contains('hidden')) clearPaneGeometry(c.pane);
+      }
+      return;
+    }
     dividerIndex = new Map();
     const layout = projectDock(tree, { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight }, 4, [], dividerIndex);
     const connections = ctx.connections();
@@ -227,9 +270,13 @@ export function installTerminalDockUI(ctx) {
   }
   return {
     clearPreview, renderLayout,
-    startDrag(event, id) {
-      const c = ctx.connections().get(id); if (!c || c.closing || event.target.closest('.tab-close')) { event.preventDefault(); return; }
-      ctx.setDragId(id); clearPreview(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData(TYPE, 'move'); event.currentTarget.classList.add('dragging');
+    startDrag(event, id, meta) {
+      const c = ctx.connections().get(id);
+      if (!available(c) || !event.dataTransfer ||
+          event.target.closest?.('.tab-close, .pane-detach, .pane-unsplit, .pane-close')) { event.preventDefault(); return; }
+      ctx.setDragId(id, meta); clearPreview();
+      event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData(TYPE, 'move');
+      event.currentTarget.classList.add('dragging');
     },
     reset() {
       if (frame != null) cancelAnimationFrame(frame);
@@ -238,6 +285,7 @@ export function installTerminalDockUI(ctx) {
       cancelDividerDrag();
       dividerNodes.clear(); dividerIndex.clear();
       clearPreview(); root.querySelectorAll('.dock-divider').forEach(node => node.remove());
-      for (const c of ctx.connections().values()) for (const key of ['left', 'top', 'width', 'height']) c.pane.style.removeProperty(key); }
+      for (const c of ctx.connections().values()) clearPaneGeometry(c.pane);
+    }
   };
 }
