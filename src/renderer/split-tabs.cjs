@@ -36,6 +36,11 @@ function removeLeaf(tree, id) {
   return mapDock(tree, value => value === id ? null : value);
 }
 
+function snapshotContainsIndex(node, index) {
+  return own(node, 'tabIndex') ? node.tabIndex === index :
+    snapshotContainsIndex(node.first, index) || snapshotContainsIndex(node.second, index);
+}
+
 function siblingNeighbor(tree, id) {
   if (!dockTreeAxis(tree)) return null;
   const first = tree.first.id === id, second = tree.second.id === id;
@@ -345,21 +350,25 @@ function createSplitTabStore(initial = {}) {
       if (!isId(id) || seen.has(id) || (available && !available.has(id))) return null;
       seen.add(id); return id;
     });
-    const preferred = ids[workspace.activeIndex] ?? null;
+    let preferred = ids[workspace.activeIndex] ?? null;
     const defaultAxis = isAxis(workspace.splitDirection) ? workspace.splitDirection : defaultDirection;
     const a = trackRatio(workspace.splitColumns), b = trackRatio(workspace.splitRows);
     const legacyRatios = { ...(a === undefined ? {} : { columns: a }), ...(b === undefined ? {} : { rows: b }) };
     const groups = [];
+    function restoreSplit(layout, axisRatios) {
+      const ready = prepareTree(restoreDock(layout, ids));
+      if (!ready) return;
+      // The saved active pane may have failed to reopen. Match its index in
+      // the original snapshot before pruning so focus stays in its split.
+      if (!preferred && snapshotContainsIndex(layout, workspace.activeIndex)) preferred = ready.paneIds[0];
+      groups.push(makeGroup(ready, { activeId: preferred, axisRatios }));
+    }
     // Validate first so a bad stored snapshot cannot partially replace the
     // live state. Existing tabs whose IDs aren't mapped remain standalone.
     if (workspace.splitGroups !== undefined) {
-      for (const { layout, axisRatios } of normalizeSplitGroups(workspace.splitGroups, count)) {
-        const ready = prepareTree(restoreDock(layout, ids));
-        if (ready) groups.push(makeGroup(ready, { activeId: preferred, axisRatios }));
-      }
+      for (const { layout, axisRatios } of normalizeSplitGroups(workspace.splitGroups, count)) restoreSplit(layout, axisRatios);
     } else if (workspace.dockLayout && workspace.split !== false) {
-      const ready = prepareTree(restoreDock(normalizeDockSnapshot(workspace.dockLayout, count), ids));
-      if (ready) groups.push(makeGroup(ready, { activeId: preferred, axisRatios: legacyRatios }));
+      restoreSplit(normalizeDockSnapshot(workspace.dockLayout, count), legacyRatios);
     } else if (workspace.split === true) {
       const cols = Array.isArray(workspace.splitColumns) ? workspace.splitColumns : [];
       const rows = Array.isArray(workspace.splitRows) ? workspace.splitRows : [];

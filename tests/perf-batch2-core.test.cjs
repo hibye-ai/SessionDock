@@ -41,8 +41,8 @@ test('SessionStore publicSession cache preserves deep mutation isolation and lis
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-store-cache-'));
   try {
     const store = new SessionStore(tmp);
-    const a = store.saveSession({ name: 'A', host: '10.0.0.1', tags: ['core'], forwards: [{ bindHost: '127.0.0.1', bindPort: 8080, destHost: '10.0.0.2', destPort: 80 }] });
-    const b = store.saveSession({ name: 'B', host: '10.0.0.2', tags: ['edge'] });
+    const a = store.saveSession({ name: 'A', host: '192.0.2.10', tags: ['core'], forwards: [{ bindHost: '127.0.0.1', bindPort: 8080, destHost: '192.0.2.11', destPort: 80 }] });
+    const b = store.saveSession({ name: 'B', host: '192.0.2.11', tags: ['edge'] });
     const list1 = store.listSessions();
     list1[0].tags.push('mutated');
     list1[0].forwards[0].bindPort = 9999;
@@ -65,8 +65,8 @@ test('SharedSessions listSessions and listSessionsByIds preserve mutation isolat
       version: 1,
       folders: ['Core'],
       sessions: [
-        { id: 's1', name: 'Core-1', host: '10.0.1.1', protocol: 'ssh', port: 22, folder: 'Core', tags: ['t1'] },
-        { id: 's2', name: 'Core-2', host: '10.0.1.2', protocol: 'ssh', port: 22, folder: 'Core', tags: ['t2'] }
+        { id: 's1', name: 'Core-1', host: '198.51.100.10', protocol: 'ssh', port: 22, folder: 'Core', tags: ['t1'] },
+        { id: 's2', name: 'Core-2', host: '198.51.100.11', protocol: 'ssh', port: 22, folder: 'Core', tags: ['t2'] }
       ]
     }));
     const shared = new SharedSessions({ root: tmp });
@@ -125,10 +125,10 @@ test('TerminalLogQueue flush wakes immediately on drain completion without 5ms p
 
 test('SessionTreeModel per-folder sort and SessionFinder ASCII fast path preserve ordering', () => {
   const sessions = [
-    { id: '2', name: '나-스위치', host: '10.0.0.2', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteB', tags: [] },
-    { id: '1', name: '가-스위치', host: '10.0.0.1', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteB', tags: [] },
-    { id: '3', name: 'Core-1', host: '10.0.0.3', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteA', tags: ['prod'] },
-    { id: '4', name: 'Core-1', host: '10.0.0.4', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteA', tags: ['prod'] }
+    { id: '2', name: '나-스위치', host: '192.0.2.11', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteB', tags: [] },
+    { id: '1', name: '가-스위치', host: '192.0.2.10', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteB', tags: [] },
+    { id: '3', name: 'Core-1', host: '192.0.2.12', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteA', tags: ['prod'] },
+    { id: '4', name: 'Core-1', host: '192.0.2.13', username: 'admin', protocol: 'ssh', port: 22, folder: 'SiteA', tags: ['prod'] }
   ];
   const tree = new SessionTreeModel(sessions, ['SiteA', 'SiteB'], []);
   const view = tree.view();
@@ -143,11 +143,11 @@ test('SessionTreeModel per-folder sort and SessionFinder ASCII fast path preserv
 });
 
 test('parseCsv slice-based scanner handles quoted escapes, CRLF, BOM and rejects unclosed quotes', () => {
-  const csv = '\ufeff폴더1,이름,호스트,프로토콜,포트\r\n"A,B","SW ""1""",10.0.0.1,ssh,22\r\nCore,SW2,10.0.0.2,telnet,23\r\n';
+  const csv = '\ufeff폴더1,이름,호스트,프로토콜,포트\r\n"A,B","SW ""1""",192.0.2.10,ssh,22\r\nCore,SW2,192.0.2.11,telnet,23\r\n';
   const parsed = parseCsv(csv);
   assert.equal(parsed.sessions.length, 2);
   assert.equal(parsed.sessions[0].folder, 'A,B');
   assert.equal(parsed.sessions[0].name, 'SW "1"');
   assert.equal(parsed.sessions[1].protocol, 'telnet');
-  assert.throws(() => parseCsv('이름,호스트,프로토콜,포트\n"unclosed,10.0.0.1,ssh,22'), /따옴표/);
+  assert.throws(() => parseCsv('이름,호스트,프로토콜,포트\n"unclosed,192.0.2.10,ssh,22'), /따옴표/);
 });

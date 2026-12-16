@@ -871,6 +871,9 @@ body.light .split-tab-group.active > .terminal-tab.active::after { height: 3px; 
 body.light .split-tab-group { --split-tab-sep: #b7c3d1; --split-tab-fill: #17212e0d; }
 body.light .split-tab-group:not(.active):hover { background: #17212e16; }
 body.light .split-tab-group.active { background: var(--terminal-surface, var(--terminal)); border-color: var(--line); }
+body.light .terminal-panes[data-broadcast="split"] .terminal-pane.in-split.broadcast-target.active .pane-heading {
+  box-shadow: inset 3px 0 var(--accent), inset 0 2px var(--broadcast);
+}
 body.light #tabs.detach-drop-target { outline-width: 2px; }
 body.light .filter-tabs .selected, body.light .filter-tabs .selected:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 body.light :is(.session-row, .folder-heading).selected { box-shadow: inset 0 0 0 1px var(--accent); }

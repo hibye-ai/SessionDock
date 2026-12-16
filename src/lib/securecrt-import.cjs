@@ -341,35 +341,58 @@ function importSecureCrtXml(input) {
 
 // Keep the synchronous parsers for existing callers and the worker. The desktop
 // passes a path, not the source bytes, so reading and decoding are off-thread too.
+let activeFileImport;
 function runImport(kind, input, { signal } = {}) {
   return new Promise((resolve, reject) => {
     const { Worker } = require('node:worker_threads');
     const failed = () => Object.assign(new Error('SecureCRT 설정을 가져오지 못했습니다.'), { code: 'ERR_SECURECRT_IMPORT' });
-    let worker, settled = false;
+    const cancelled = () => Object.assign(new Error('가져오기를 취소했습니다.'), { code: 'ABORT_ERR' });
+    if (signal?.aborted) { reject(cancelled()); return; }
+    const fileImport = kind === 'directory' || kind === 'xml-file';
+    if (fileImport && activeFileImport) {
+      reject(Object.assign(new Error('이전 SecureCRT 가져오기를 정리 중입니다. 잠시 후 다시 시도해 주세요.'), { code: 'ERR_SECURECRT_IMPORT_BUSY' }));
+      return;
+    }
+    let worker, settled = false, stopping = false, outcome;
     function finish(error, result) {
       if (settled) return;
       settled = true;
       signal?.removeEventListener('abort', abort);
-      if (worker) void worker.terminate().catch(() => {});
       if (error) reject(error);
       else resolve(result);
     }
-    function abort() {
-      finish(Object.assign(new Error('가져오기를 취소했습니다.'), { code: 'ABORT_ERR' }));
+    function stop() {
+      if (stopping) return;
+      stopping = true;
+      // terminate() asks for shutdown; only the worker's exit event releases
+      // the lease, including on cancellation while a filesystem read is active.
+      try { void worker.terminate().catch(() => {}); } catch { /* exit still owns the lease */ }
     }
-    if (signal?.aborted) return abort();
-    worker = new Worker(path.join(__dirname, 'securecrt-import-worker.cjs'), {
-      workerData: { kind, input },
-      resourceLimits: { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 64, stackSizeMb: 8 }
-    });
+    function abort() {
+      finish(cancelled());
+      stop();
+    }
+    try {
+      worker = new Worker(path.join(__dirname, 'securecrt-import-worker.cjs'), {
+        workerData: { kind, input },
+        resourceLimits: { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 64, stackSizeMb: 8 }
+      });
+    } catch { finish(failed()); return; }
+    if (fileImport) activeFileImport = worker;
     signal?.addEventListener('abort', abort, { once: true });
     worker.once('message', message => {
-      if (message?.type === 'result') finish(null, message.result);
-      else if (message?.type === 'error') finish(Object.assign(new Error(message.message), { code: message.code }));
+      if (settled || outcome) return;
+      if (message?.type === 'result') outcome = { result: message.result };
+      else if (message?.type === 'error') outcome = { error: Object.assign(new Error(message.message), { code: message.code }) };
+      else outcome = { error: failed() };
+      stop();
+    });
+    worker.once('error', () => { outcome ??= { error: failed() }; });
+    worker.once('exit', () => {
+      if (activeFileImport === worker) activeFileImport = undefined;
+      if (outcome) finish(outcome.error, outcome.result);
       else finish(failed());
     });
-    worker.once('error', () => finish(failed()));
-    worker.once('exit', () => { if (!settled) finish(failed()); });
   });
 }
 

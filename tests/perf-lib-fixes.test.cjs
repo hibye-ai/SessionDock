@@ -252,3 +252,133 @@ test('split UTF-8 and CP949 reconstruct the original character with iconv-lite',
     assert.equal(Buffer.concat([...display, decoder.end()]).toString(), '가');
   }
 });
+
+function automationOutputHarness(t) {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { AutomationService } = require('../src/lib/automation-service.cjs');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-automation-output-'));
+  const events = [];
+  const service = new AutomationService({
+    getConnectionInfo: id => ({ id, sessionId: id, status: 'connected' }),
+    input() { assert.fail('these export-only flows must not send terminal input'); },
+    logDirectory: directory, emit: event => events.push(event)
+  });
+  t.after(async () => { await service.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  return {
+    fs, path, directory, service,
+    start(connectionId, outputFile) {
+      return service.start({ connectionId, outputFile, steps: [{ type: 'waitFor', pattern: ' export ready', timeoutMs: 1000 }] });
+    },
+    receive(connectionId, text) { service.onData({ id: connectionId, data: text + ' export ready' }); },
+    async drain() { await Promise.all([...service.runs]); },
+    final: jobId => events.filter(event => event.jobId === jobId && event.status !== 'running').at(-1),
+    names: () => fs.readdirSync(directory).sort()
+  };
+}
+
+test('automation reserves only the selected output path across normal flows', async t => {
+  const h = automationOutputHarness(t);
+  const first = h.start('a', 'shared.txt');
+  assert.throws(() => h.start('b', h.path.join(h.directory, 'shared.txt')), { code: 'ERR_AUTOMATION_OUTPUT' });
+  const second = h.start('b', 'second.txt');
+  const secondRun = [...h.service.runs].at(-1);
+  h.receive('b', 'second');
+  await secondRun;
+  assert.equal(h.final(first), undefined);
+  h.receive('a', 'first');
+  await h.drain();
+  assert.equal(h.final(first).saved, true);
+  assert.equal(h.final(second).saved, true);
+  assert.equal(h.fs.readFileSync(h.path.join(h.directory, 'shared.txt'), 'utf8'), 'first export ready');
+  assert.equal(h.fs.readFileSync(h.path.join(h.directory, 'second.txt'), 'utf8'), 'second export ready');
+  assert.deepEqual(h.names(), ['second.txt', 'shared.txt']);
+});
+
+test('automation protects files created during a normal export and releases after save failure', async t => {
+  const h = automationOutputHarness(t), destination = h.path.join(h.directory, 'report.txt');
+  assert.equal(h.service.rememberOutputSelection(destination), destination);
+  const id = h.start('a', destination);
+  h.fs.writeFileSync(destination, 'another finished export');
+  h.receive('a', 'original');
+  await h.drain();
+  assert.equal(h.final(id).status, 'error');
+  assert.equal(h.final(id).code, 'ERR_AUTOMATION_OUTPUT');
+  assert.notEqual(h.final(id).saved, true);
+  assert.equal(h.fs.readFileSync(destination, 'utf8'), 'another finished export');
+  assert.deepEqual(h.names(), ['report.txt']);
+  assert.throws(() => h.start('b', destination), { code: 'ERR_AUTOMATION_OUTPUT' });
+  h.service.rememberOutputSelection(destination);
+  const retry = h.start('b', destination);
+  h.receive('b', 'explicit replacement');
+  await h.drain();
+  assert.equal(h.final(retry).saved, true);
+  assert.equal(h.fs.readFileSync(destination, 'utf8'), 'explicit replacement export ready');
+});
+
+test('automation rechecks the file approved in the picker before admission and before saving', async t => {
+  const h = automationOutputHarness(t), destination = h.path.join(h.directory, 'report.txt');
+  h.fs.writeFileSync(destination, 'approved old contents');
+  h.service.rememberOutputSelection(destination);
+  h.fs.writeFileSync(destination, 'contents edited before starting');
+  assert.throws(() => h.start('a', destination), { code: 'ERR_AUTOMATION_OUTPUT' });
+  assert.deepEqual(h.service.listJobs(), []);
+
+  h.service.rememberOutputSelection(destination);
+  const id = h.start('a', destination);
+  h.service.clearOutputSelections(); // Renderer retired; admitted jobs keep their own snapshot.
+  h.fs.writeFileSync(destination, 'contents edited during the export');
+  h.receive('a', 'stale export');
+  await h.drain();
+  assert.equal(h.final(id).code, 'ERR_AUTOMATION_OUTPUT');
+  assert.equal(h.fs.readFileSync(destination, 'utf8'), 'contents edited during the export');
+  assert.deepEqual(h.names(), ['report.txt']);
+});
+
+test('automation releases cancelled reservations after the temporary file cleanup', async t => {
+  const h = automationOutputHarness(t), target = h.path.join(h.directory, 'output.txt');
+  const idle = h.start('idle', target);
+  assert.equal(h.service.cancel(idle), true);
+
+  let resume, firstPartOpened;
+  const paused = new Promise(resolve => { resume = resolve; });
+  const opened = new Promise(resolve => { firstPartOpened = resolve; });
+  const open = h.fs.promises.open.bind(h.fs.promises);
+  let pauseNext = true;
+  t.mock.method(h.fs.promises, 'open', async (filename, ...args) => {
+    const handle = await open(filename, ...args);
+    if (pauseNext && h.path.basename(filename).startsWith('.sessiondock-automation-')) {
+      pauseNext = false; firstPartOpened(); await paused;
+    }
+    return handle;
+  });
+  const writing = h.start('writing', target);
+  const writingRun = [...h.service.runs].at(-1);
+  h.receive('writing', 'cancelled');
+  try {
+    assert.equal(await Promise.race([opened.then(() => true), writingRun.then(() => false)]), true);
+    assert.equal(h.service.cancel(writing), true);
+    assert.throws(() => h.start('retry', target), { code: 'ERR_AUTOMATION_OUTPUT' });
+    assert.equal(h.fs.existsSync(target), false);
+  } finally { resume(); }
+  await h.drain();
+  assert.deepEqual(h.names(), []);
+  assert.equal(h.final(writing).status, 'cancelled');
+
+  const retry = h.start('retry', target);
+  h.receive('retry', 'retry');
+  await h.drain();
+  assert.equal(h.final(retry).saved, true);
+  assert.equal(h.fs.readFileSync(target, 'utf8'), 'retry export ready');
+  assert.deepEqual(h.names(), ['output.txt']);
+});
+
+test('automation still saves a new file on a filesystem without hard links', async t => {
+  const h = automationOutputHarness(t);
+  t.mock.method(h.fs, 'linkSync', () => { throw Object.assign(new Error('no hard links'), { code: 'ENOTSUP' }); });
+  const id = h.start('fallback', 'plain.txt');
+  h.receive('fallback', 'normal local output');
+  await h.drain();
+  assert.equal(h.final(id).saved, true);
+  assert.equal(h.fs.readFileSync(h.path.join(h.directory, 'plain.txt'), 'utf8'), 'normal local output export ready');
+  assert.deepEqual(h.names(), ['plain.txt']);
+});

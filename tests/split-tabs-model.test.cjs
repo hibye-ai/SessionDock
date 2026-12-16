@@ -375,6 +375,25 @@ test('workspace omits unsaved panes, handles failed reconnects and never duplica
   assertInvariants(store);
 });
 
+test('a failed active pane restores focus within its own saved split before another tab', () => {
+  const split = savedBranch('columns', .31, 1, 2);
+  const base = { sessionIds: ['sa', 'sb', 'sc'], activeIndex: 2, split: true, splitDirection: 'columns' };
+  for (const workspace of [{ ...base, splitGroups: [{ layout: split }] }, { ...base, dockLayout: split }]) {
+    const store = createSplitTabStore();
+    // A is first in the tab bar; C was selected within B | C at save time.
+    store.restoreWorkspace(workspace, ['A', 'B', null], ['A', 'B']);
+    assert.deepEqual(groupsOf(store), [['A'], ['B']]);
+    assert.equal(store.activeConnectionId(), 'B', 'the surviving member of the intended split must stay current');
+    assert.deepEqual(store.visibleConnectionIds(), ['B']);
+    store.restoreWorkspace(workspace, ['A', 'B', 'C'], ['A', 'B', 'C']);
+    assert.equal(store.activeConnectionId(), 'C', 'a successful active pane remains preferred');
+    assert.deepEqual(store.visibleConnectionIds(), ['B', 'C']);
+    store.restoreWorkspace(workspace, ['A', null, null], ['A']);
+    assert.equal(store.activeConnectionId(), 'A', 'use the first remaining tab only when the whole group failed');
+    assertInvariants(store);
+  }
+});
+
 test('legacy dock snapshots and grid retain layout, active pane and independent axis ratios', () => {
   const old = {
     sessionIds: ['sa', 'sb', 'sc'], activeIndex: 1, split: true, splitDirection: 'columns',

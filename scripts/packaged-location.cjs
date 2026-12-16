@@ -1,4 +1,5 @@
 'use strict';
+require('./register-glob-compat.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const asar = require('@electron/asar');

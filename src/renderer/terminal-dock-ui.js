@@ -10,6 +10,17 @@ function ratioAt(tree, path) {
   for (const part of path) tree = tree?.[part];
   return tree?.ratio;
 }
+function dividerLimits(area) {
+  const columns = area.axis === 'columns', extent = columns ? 'width' : 'height';
+  return { available: Math.max(1, area.parent[extent] - area[extent]), minimum: columns ? MIN_WIDTH : MIN_HEIGHT };
+}
+function clampDividerRatio(value, { available, minimum }) {
+  // Keep both minima when they fit (up to an exact half). Preserve the
+  // existing near-half adjustment range only if neither ratio can fit both.
+  const required = minimum / available;
+  const lower = required <= .5 ? Math.max(.05, required) : .45;
+  return Math.max(lower, Math.min(1 - lower, value));
+}
 
 export function installTerminalDockUI(ctx) {
   const root = document.getElementById('terminal-panes');
@@ -167,6 +178,7 @@ export function installTerminalDockUI(ctx) {
     const tree = ctx.tree();
     if (!tree) return;
     pendingRatio = null; // immediate keyboard/reset action supersedes a drag
+    if (ratioAt(tree, path) === value) return;
     ctx.setTree(dockRatio(tree, path, value));
     renderLayout(false);
   }
@@ -193,15 +205,14 @@ export function installTerminalDockUI(ctx) {
       dividerDrag = { divider, pointerId: event.pointerId, generation: structureGeneration,
         path: current.path, start: columns ? event.clientX : event.clientY,
         ratio: pendingRatio?.key === key ? pendingRatio.value : current.ratio,
-        available: Math.max(1, current.parent[columns ? 'width' : 'height'] - 4), minimum: columns ? MIN_WIDTH : MIN_HEIGHT };
+        ...dividerLimits(current) };
       divider.setPointerCapture(event.pointerId);
     });
     const dragging = event => dividerDrag?.divider === divider && dividerDrag.pointerId === event.pointerId;
     divider.addEventListener('pointermove', event => {
       if (!dragging(event)) return;
       const delta = (columns ? event.clientX : event.clientY) - dividerDrag.start;
-      const minimum = Math.min(.45, dividerDrag.minimum / dividerDrag.available);
-      const value = Math.max(minimum, Math.min(1 - minimum, dividerDrag.ratio + delta / dividerDrag.available));
+      const value = clampDividerRatio(dividerDrag.ratio + delta / dividerDrag.available, dividerDrag);
       pendingRatio = { key, generation: dividerDrag.generation, path: dividerDrag.path, value,
         baseRatio: ratioAt(ctx.tree(), dividerDrag.path) };
       schedule();
@@ -211,14 +222,16 @@ export function installTerminalDockUI(ctx) {
     divider.addEventListener('pointercancel', finish);
     divider.addEventListener('lostpointercapture', finish);
     divider.addEventListener('keydown', event => {
+      // Modified arrows belong to the app's pane-navigation shortcuts.
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+        || event.isComposing || event.keyCode === 229) return;
       const keys = columns ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
       if (!keys.includes(event.key)) return;
-      event.preventDefault();
       const current = dividerIndex.get(key);
-      if (current) {
-        const ratio = pendingRatio?.key === key ? pendingRatio.value : current.ratio;
-        updateRatio(current.path, ratio + (event.key === keys[0] ? -.025 : .025));
-      }
+      if (!current) return;
+      event.preventDefault();
+      const ratio = pendingRatio?.key === key ? pendingRatio.value : current.ratio;
+      updateRatio(current.path, clampDividerRatio(ratio + (event.key === keys[0] ? -.025 : .025), dividerLimits(current)));
     });
     divider.addEventListener('dblclick', () => {
       const current = dividerIndex.get(key);

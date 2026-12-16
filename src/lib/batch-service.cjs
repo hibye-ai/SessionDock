@@ -17,6 +17,7 @@ const {TerminalTail,PromptMatcher,candidate,hasResponse,denied,commandError,need
 // This is not a job history. Keep at most two unresolved, displaced TXT
 // snapshots in addition to the current job, never their retry/credential state.
 const MAX_PREVIOUS_SAVES=2;
+const MANUAL_SAVE_SHUTDOWN_MS=15000;
 const LIMIT_ROW=2*1024*1024,LIMIT_TOTAL=32*1024*1024;
 // How long an unconfirmed teardown blocks its endpoint when the transport exposes
 // no close promise at all. It matches the transport's own close-record TTL: past
@@ -293,7 +294,7 @@ function privilegedPrompt(row,group,line){
 }
 class BatchService{
   constructor({autoSaveDirectory,saveResult,knownHosts,ask,emit,resolveCredential,connectionFactory,onDisconnect,autoTrustHostKey=false,autoTrustChangedHostKey=false,draftTtlMs=DRAFT_TTL_MS}={}){
-    this.autoSaveDirectory=autoSaveDirectory;this.saveResult=saveResult;this.saves=new Set();this.autoSaveSnapshots=new Map();
+    this.autoSaveDirectory=autoSaveDirectory;this.saveResult=saveResult;this.saves=new Set();this.manualSaves=new Set();this.autoSaveSnapshots=new Map();
     this.emit=emit||(()=>{});this.resolveCredential=resolveCredential;this.draft=null;this.job=null;this.closed=false;
     this.draftTtlMs=Number.isFinite(draftTtlMs)&&draftTtlMs>0?draftTtlMs:DRAFT_TTL_MS;this.draftTimer=null;
     this.ask=ask;this.connections=new Map();this.profiles=new Map();this.notificationTimer=null;this.lastNotification=-Infinity;this.searchCache=null;this.liveResultCache=null;
@@ -520,6 +521,28 @@ class BatchService{
     this.previousSaveRows(id);
     this.autoSaveSnapshots.delete(id);
     this.notify(true);
+  }
+  trackManualSave(write){
+    if(this.closed)throw new Error('일괄 작업 서비스가 종료되었습니다.');
+    const operation=Promise.resolve().then(write);
+    // IPC still receives the original write error. The separate completion
+    // never rejects unhandled and remembers outcomes for the quit snapshot.
+    const completion=operation.then(()=>true,()=>false);
+    this.manualSaves.add(completion);
+    completion.then(()=>this.manualSaves.delete(completion));
+    return operation;
+  }
+  hasManualSaves(){return this.manualSaves.size>0;}
+  async waitForManualSaves(timeoutMs=MANUAL_SAVE_SHUTDOWN_MS){
+    const saves=[...this.manualSaves];
+    if(!saves.length)return {timedOut:false,failed:0};
+    let timer;
+    try{
+      return await Promise.race([
+        Promise.all(saves).then(results=>({timedOut:false,failed:results.filter(saved=>!saved).length})),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve({timedOut:true,failed:0}),timeoutMs);})
+      ]);
+    }finally{clearTimeout(timer);}
   }
   manualExportSaved(input){
     // The job can move off screen while its native save dialog is open. Only
@@ -1489,6 +1512,6 @@ class BatchService{
     }));
   }
   exportRows(input){input=input||{};const j=this.assertJob(input.jobId);if(j.active)throw new Error('작업이 종료된 뒤 결과를 저장해 주세요.');return this.filtered(input).map(row=>({...this.rowMetadata(row),output:row.output,outputBytes:row.outputBytes??Buffer.byteLength(row.output||''),outputs:row.outputs.map(o=>({...o,timing:o.timing?{...o.timing,prompt:this.redact(row,o.timing.prompt||'')}:o.timing}))}));}
-  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();await this.job?.finished;await Promise.allSettled(this.saves);this.autoSaveSnapshots.clear();this.jobTrust.clear();await this.transport.close();}
+  async close(){this.closed=true;clearTimeout(this.notificationTimer);this.notificationTimer=null;this.searchCache=null;this.liveResultCache=null;this.releaseDraft();this.cancel();await this.job?.finished;await Promise.allSettled([...this.saves,...this.manualSaves]);this.autoSaveSnapshots.clear();this.jobTrust.clear();await this.transport.close();}
 }
 module.exports={BatchService,clean,scrub,scrubStream,secretForms,obscureTail,obscureFragments,privilegedLine,STATUS,DONE,LIMIT_ROW,LIMIT_TOTAL};

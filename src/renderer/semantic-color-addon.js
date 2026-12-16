@@ -81,15 +81,29 @@ export class SemanticColorAddon {
     }
   }
 
+  _liveWriteAffectsWrapContext(buffer, last) {
+    const live = buffer.baseY;
+    if (last <= buffer.viewportY || live >= last + LOOKAHEAD_ROWS) return false;
+    // A live rewrite can break a wrap that already informed committed rows
+    // or rows read in the current pass but not yet painted.
+    const previous = this.wrapContext;
+    if (previous?.first === buffer.viewportY && previous.last === last && live < previous.end) return true;
+    if (this._passGeneration != null && live < this._passWrapEnd &&
+        this.viewportKey === `${buffer.viewportY}:${last}:${this.terminal.cols}:${this.paletteGeneration}`) return true;
+    for (let row = last; row <= live; row++) if (!buffer.getLine(row)?.isWrapped) return false;
+    return true;
+  }
+
   activate(terminal) {
     this.terminal = terminal;
     this.listeners.push(
       terminal.onWriteParsed(() => {
         if (!this.enabled || this.suspended || !this.needed()) return;
         const buffer = terminal.buffer.active;
-        // A write cannot edit scrollback. A viewport overlapping the live
-        // screen still needs a pass, even if the final cursor is off screen.
-        if (buffer.viewportY + terminal.rows <= buffer.baseY) return;
+        // History rows don't change from a live write, but their colors
+        // can use wrapped context immediately below the visible viewport.
+        const end = buffer.viewportY + terminal.rows;
+        if (end <= buffer.baseY && !this._liveWriteAffectsWrapContext(buffer, end)) return;
         this.markDirty();
         if (this.mode === 'burst') { this.needsViewportRefresh = true; return; }
         this._markRowDirty(buffer.baseY + buffer.cursorY);
@@ -218,6 +232,7 @@ export class SemanticColorAddon {
     this.cursorRow = -1;
     this.viewportKey = null;
     this.pending = [];
+    this.wrapContext = null;
     // A cleared viewport invalidates any in-flight pass snapshot as well.
     this._passGeneration = null;
     this._passDirty = null;
@@ -279,6 +294,7 @@ export class SemanticColorAddon {
     // generation, cleared every dirty row (including rows it never read) and
     // declared the viewport clean with a stale display (V7-M-04).
     const passGeneration = this._passGeneration ?? this.dirtyGeneration;
+    if (this._passGeneration == null) this._passWrapEnd = last;
     this._passGeneration = passGeneration;
     // Rows dirtied during the pass are not dropped: they belong to the next pass,
     // which is exactly what a generation ahead of this snapshot guarantees. Only
@@ -299,6 +315,7 @@ export class SemanticColorAddon {
       // Very wide context can exhaust MAX_TEXT before reaching a new row.
       if (start < emitFrom && group.emitEnd <= emitFrom) group = this._buildGroup(emitFrom, emitFrom, last);
       this._applyGroup(group, emitFrom, group.emitEnd);
+      if (group.emitEnd > emitFrom && group.end > this._passWrapEnd) this._passWrapEnd = group.end;
       this.cursorRow = Math.max(emitFrom + 1, group.emitEnd);
       processed += Math.max(1, group.end - group.row);
       if (performance.now() > deadline) break;
@@ -372,6 +389,9 @@ export class SemanticColorAddon {
     } finally {
       this.committing = false;
     }
+    // Only remember context that contributed to this committed viewport.
+    this.wrapContext = this._passWrapEnd > last ? { first, last, end: this._passWrapEnd } : null;
+    this._passWrapEnd = last;
     // The pass is complete: the next one starts a fresh snapshot.
     this._passGeneration = null;
     this._passDirty = null;

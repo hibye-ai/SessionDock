@@ -131,6 +131,82 @@ test('off-screen cursor output stops rAF and scans; scrolling back restores the 
   addon.dispose();
 });
 
+test('visible semantic color follows a wrapped live row just outside scrollback', t => {
+  const time = clock(t);
+  const { addon, buffer, hooks, texts } = semantic(8, { base: 8, wrapped: true });
+  texts[7] = '      ER';
+  texts[8] = 'ROR     ';
+  const getLine = buffer.getLine.bind(buffer);
+  let connected = true;
+  buffer.getLine = row => {
+    const line = getLine(row);
+    return row === 8 && !connected ? { ...line, isWrapped: false } : line;
+  };
+  const hasError = () => addon.snapshot().find(entry => entry.row === 7)?.runs.some(run => run.kind === 'error') ?? false;
+  time.drain();
+  assert.ok(hasError());
+  const originalGeneration = addon.stats().textConversions;
+
+  // The live text changes without moving the cursor or changing the viewport.
+  texts[8] = 'ASE     ';
+  hooks.parsed();
+  time.drain();
+  assert.equal(hasError(), false);
+  assert.ok(addon.stats().textConversions > originalGeneration);
+
+  texts[8] = 'ROR     ';
+  hooks.parsed(); time.drain();
+  assert.ok(hasError());
+  // Removing the wrap itself also invalidates the previously used context.
+  connected = false;
+  hooks.parsed(); time.drain();
+  assert.equal(hasError(), false);
+  const disconnected = addon.stats().textConversions;
+  texts[8] = 'WARN    ';
+  hooks.parsed();
+  assert.equal(time.frames.size, 0, 'an unrelated live line must not wake a history pass');
+  assert.equal(addon.stats().textConversions, disconnected);
+
+  connected = true; texts[8] = 'ROR     ';
+  hooks.parsed(); time.drain();
+  assert.ok(hasError(), 'a newly wrapped continuation must invalidate too');
+  addon.dispose();
+});
+
+test('a wrap broken before the first multi-frame viewport commit drops stale coloring', t => {
+  const time = clock(t);
+  const { addon, buffer, hooks, texts } = semantic(17, { base: 17, wrapped: true });
+  texts[15] = '       U';
+  texts[16] = 'NREACHAB';
+  texts[17] = 'LE      ';
+  const getLine = buffer.getLine.bind(buffer);
+  let continuation = true;
+  buffer.getLine = row => {
+    const line = getLine(row);
+    return row === 17 && !continuation ? { ...line, isWrapped: false } : line;
+  };
+  time.frame(); // The first 16 emitted rows read the live word ending as lookahead.
+  assert.ok(time.frames.size, 'the next chunk has not committed yet');
+  assert.ok(addon.pending.some(entry => entry.row === 15 && entry.runs.some(run => run.kind === 'error')));
+  continuation = false;
+  hooks.parsed();
+  time.drain();
+  assert.equal(addon.snapshot().some(entry => entry.row === 15 && entry.runs.some(run => run.kind === 'error')), false);
+  addon.dispose();
+});
+
+test('live writes beyond the wrap lookahead still leave a fully scrolled-back viewport idle', t => {
+  const time = clock(t);
+  const { addon, hooks, texts } = semantic(8, { base: 12, wrapped: true });
+  time.drain();
+  const scans = addon.stats().textConversions;
+  texts[12] = ' WARN   ';
+  hooks.parsed();
+  assert.equal(time.frames.size, 0);
+  assert.equal(addon.stats().textConversions, scans);
+  addon.dispose();
+});
+
 test('a visible row dirtied again during a multi-frame pass is not lost', t => {
   const time = clock(t);
   const { addon, buffer, hooks, texts } = semantic(72);

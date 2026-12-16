@@ -21,6 +21,9 @@ const { createTerminalDecoder, normalizeTerminalEncoding } = require('./terminal
  * listJobs(): active metadata only; close(): Promise (also reaps children/workers).
  * Output is the exact received transcript since start, saved ONLY on success. Relative
  * output paths require logDirectory; no outputFile means no disk transcript at all.
+ * rememberOutputSelection(file) captures a UI-approved destination; callers
+ * without a file picker are guarded from job admission. clearOutputSelections()
+ * retires picker approvals only, not running jobs or their reservations.
  *
  * JSON step schema (timeouts in ms, default 30000; sendLine appends CR):
  * send/sendLine {text,waitFor?,timeoutMs?}; waitFor {pattern,timeoutMs?,token?};
@@ -64,6 +67,36 @@ const CODES = new Set(['ERR_AUTOMATION_CANCELLED', 'ERR_AUTOMATION_DISCONNECTED'
   'ERR_AUTOMATION_PROTOCOL', 'ERR_AUTOMATION_TOKEN']);
 function fault(code) { const error = new Error(code); error.code = code; return error; }
 function check(value, code = 'ERR_AUTOMATION_VALIDATION') { if (!value) throw fault(code); }
+// Compare only destination identity/content metadata, not access time. Reading
+// a result elsewhere should not invalidate a previously approved replacement.
+const OUTPUT_ID = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
+const NO_HARD_LINK = new Set(['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM']);
+const outputKey = filename => process.platform === 'win32' ? filename.toLowerCase() : filename;
+function outputState(filename) {
+  try {
+    const directory = fs.realpathSync.native(path.dirname(filename));
+    const target = path.join(directory, path.basename(filename));
+    const parent = fs.statSync(directory, { bigint: true });
+    const stat = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+    check(parent.isDirectory() && (!stat || stat.isFile()), 'ERR_AUTOMATION_OUTPUT');
+    return { filename, target, key: outputKey(target), dev: parent.dev, ino: parent.ino, stat };
+  } catch { throw fault('ERR_AUTOMATION_OUTPUT'); }
+}
+function sameOutput(expected, current) {
+  if (expected.key !== current.key || expected.dev !== current.dev || expected.ino !== current.ino) return false;
+  if (!expected.stat || !current.stat) return expected.stat === current.stat;
+  return OUTPUT_ID.every(key => expected.stat[key] === current.stat[key]);
+}
+function publishNewOutput(temp, target) {
+  // A hard link publishes the synced file without replacing an existing path.
+  // Filesystems without links still support exclusive copy; never fall back to
+  // an overwriting rename on a destination that was selected as a new file.
+  try { fs.linkSync(temp, target); }
+  catch (error) {
+    if (!NO_HARD_LINK.has(error?.code)) throw error;
+    fs.copyFileSync(temp, target, fs.constants.COPYFILE_EXCL);
+  }
+}
 function boundedText(value, limit, empty = true) {
   check(typeof value === 'string' && (empty || value.length > 0) && Buffer.byteLength(value) <= limit);
   return value;
@@ -180,6 +213,7 @@ class AutomationService {
     this.readScreen = readScreen;
     this.regex = new AutomationRegex();
     this.jobs = new Map(); this.connections = new Map(); this.cleanups = new Set(); this.runs = new Set(); this.closed = false;
+    this.activeOutputs = new Map(); this.outputSelections = new Map();
   }
   _info(id) {
     try {
@@ -204,17 +238,37 @@ class AutomationService {
     check(path.isAbsolute(outputFile) || this.logDirectory);
     return path.resolve(this.logDirectory || '.', outputFile);
   }
+  rememberOutputSelection(outputFile) {
+    const filename = this._path(outputFile);
+    check(filename && !this.closed, 'ERR_AUTOMATION_OUTPUT');
+    this.outputSelections.set(outputKey(filename), outputState(filename));
+    return filename;
+  }
+  clearOutputSelections() { this.outputSelections.clear(); }
+  _prepareOutput(outputFile) {
+    const filename = this._path(outputFile);
+    if (filename === undefined) return undefined;
+    const current = outputState(filename), selected = this.outputSelections.get(outputKey(filename));
+    check(!this.activeOutputs.has(current.key), 'ERR_AUTOMATION_OUTPUT');
+    check(!selected || sameOutput(selected, current), 'ERR_AUTOMATION_OUTPUT');
+    return selected ?? current;
+  }
+  _releaseOutput(job) {
+    const key = job.output?.key;
+    if (key !== undefined && this.activeOutputs.get(key) === job) this.activeOutputs.delete(key);
+  }
   _create(connectionId, outputFile, mode) {
     check(!this.closed && this.jobs.size < LIMITS.jobs);
     boundedText(connectionId, 256, false); check(!this.connections.has(connectionId));
-    const info = this._info(connectionId), target = this._path(outputFile);
+    const info = this._info(connectionId), output = this._prepareOutput(outputFile);
     const job = { id: randomUUID(), connectionId, sessionId: info.sessionId, mode,
       status: 'running', step: 0, transcript: '', cursor: 0, receivedBytes: 0, sentBytes: 0,
-      tokens: new Map(), tokenBytes: 0, outputFile: target,
+      tokens: new Map(), tokenBytes: 0, output,
       screen: mode === 'python' && !this.readScreen ? new RollingScreen(info.rows, info.cols) : null,
       abort: new AbortController(), requests: 0, stderrBytes: 0 };
     job.deadline = setTimeout(() => this._finish(job, 'error', 'ERR_AUTOMATION_TIMEOUT'), LIMITS.runtimeMs);
     this.jobs.set(job.id, job); this.connections.set(connectionId, job);
+    if (output) this.activeOutputs.set(output.key, job);
     return job;
   }
   start({ connectionId, steps, name, outputFile } = {}) {
@@ -279,6 +333,7 @@ class AutomationService {
   }
   async close() {
     this.closed = true;
+    this.clearOutputSelections();
     for (const job of this.jobs.values()) this.cancel(job.id);
     const workers = this.regex.close();
     while (this.runs.size || this.cleanups.size) await Promise.allSettled([...this.runs, ...this.cleanups]);
@@ -287,6 +342,9 @@ class AutomationService {
   _retire(job) {
     this.jobs.delete(job.id);
     if (this.connections.get(job.connectionId) === job) this.connections.delete(job.connectionId);
+    // A cancelled save keeps its reservation until its file handle and .part
+    // are cleaned up; a waiter that never reached a save releases immediately.
+    if (!job.savingOutput) this._releaseOutput(job);
     job.transcript = ''; job.tokens.clear(); job.decoder = null; job.screen = null;
     job.rpcParts = job.rpcBlocks = null; job.rpcBytes = job.rpcPartBytes = 0;
   }
@@ -475,17 +533,22 @@ class AutomationService {
   async _complete(job) {
     this._assert(job);
     job.collecting = false;
-    if (!job.outputFile) { this._finish(job, 'completed', undefined, { saved: false }); return; }
-    const temp = path.join(path.dirname(job.outputFile), `.sessiondock-automation-${job.id}.part`);
+    const output = job.output;
+    if (!output) { this._finish(job, 'completed', undefined, { saved: false }); return; }
+    const temp = path.join(path.dirname(output.target), `.sessiondock-automation-${job.id}.part`);
+    job.savingOutput = true;
     let handle, ownsTemp = false;
     try {
       handle = await fs.promises.open(temp, 'wx', 0o600);
       ownsTemp = true;
       this._assert(job); await handle.writeFile(job.transcript, 'utf8'); await handle.sync();
       await handle.close(); handle = undefined; this._assert(job);
-      // No asynchronous boundary between the cancellation check, atomic commit,
-      // and completed state. A failed rename never deletes the original.
-      fs.renameSync(temp, job.outputFile);
+      // No yield between the final job check, destination recheck, and commit.
+      // Existing files keep the atomic rename path, but only an unchanged
+      // destination is eligible. New files are published without replacement.
+      check(sameOutput(output, outputState(output.filename)), 'ERR_AUTOMATION_OUTPUT');
+      if (output.stat) fs.renameSync(temp, output.target);
+      else publishNewOutput(temp, output.target);
       this._finish(job, 'completed', undefined, { saved: true });
     } catch (error) {
       if (job.status === 'running') this._finish(job, 'error',
@@ -493,6 +556,8 @@ class AutomationService {
     } finally {
       if (handle) await handle.close().catch(() => {});
       if (ownsTemp) await fs.promises.unlink(temp).catch(() => {});
+      job.savingOutput = false;
+      this._releaseOutput(job);
     }
   }
   _python(job, scriptPath) {

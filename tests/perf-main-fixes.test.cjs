@@ -319,3 +319,39 @@ test('ZIP: reuse only matching content within the same scope; final checks extra
   assert.throws(() => verifyZip({ sourceDirectory, zip: copy, verificationScope }), /SHA256/);
   assert.equal(extractions, 4);
 });
+
+test('SecureCRT abort rejects promptly but directory and XML-file imports share the worker-exit lease', async t => {
+  const { EventEmitter } = require('node:events');
+  const threads = require('node:worker_threads'), workers = [];
+  class WorkerDouble extends EventEmitter {
+    constructor(_file, { workerData }) {
+      super();
+      this.kind = workerData.kind;
+      this.stops = 0;
+      workers.push(this);
+    }
+    terminate() { this.stops++; return Promise.resolve(0); }
+  }
+  t.mock.method(threads, 'Worker', function makeWorker(...args) { return new WorkerDouble(...args); });
+  t.after(() => { for (const worker of workers) worker.emit('exit', 0); });
+  const controller = new AbortController();
+  const first = crt.importSecureCrtDirectoryAsync('/fixture/sessions', { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(first, { code: 'ABORT_ERR' });
+  assert.equal(workers[0].stops, 1);
+
+  await assert.rejects(crt.importSecureCrtXmlFileAsync('/fixture/sessions.xml'), { code: 'ERR_SECURECRT_IMPORT_BUSY' });
+  workers[0].emit('message', { type: 'result', result: { unwanted: true } });
+  await assert.rejects(crt.importSecureCrtDirectoryAsync('/fixture/next'), { code: 'ERR_SECURECRT_IMPORT_BUSY' });
+  assert.equal(workers.length, 1);
+  workers[0].emit('exit', 0);
+
+  const next = crt.importSecureCrtXmlFileAsync('/fixture/sessions.xml');
+  assert.equal(workers[1].kind, 'xml-file');
+  const result = { sessions: [], skipped: [], warnings: [] };
+  workers[1].emit('message', { type: 'result', result });
+  assert.equal(workers[1].stops, 1);
+  await assert.rejects(crt.importSecureCrtDirectoryAsync('/fixture/next'), { code: 'ERR_SECURECRT_IMPORT_BUSY' });
+  workers[1].emit('exit', 0);
+  assert.deepEqual(await next, result);
+});

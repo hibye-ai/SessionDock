@@ -537,6 +537,83 @@ test('both divider axes support keyboard and pointer ratio updates on cloned tre
   assert.equal(h.x.style.left, '17px');
 });
 
+test('divider ignores handled and modified arrows while taking ordinary resize arrows', t => {
+  const h = dockHarness(t, { tree: { axis: 'columns', ratio: .5, first: { id: 'a' }, second: { id: 'b' } } });
+  h.ui.renderLayout();
+  const divider = h.root.querySelector('.split-divider');
+  for (const options of [{ ctrlKey: true, altKey: true }, { ctrlKey: true }, { altKey: true },
+    { metaKey: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+    const event = divider.fire('keydown', { key: 'ArrowRight', ...options });
+    assert.equal(event.defaultPrevented, !!options.defaultPrevented);
+    assert.equal(h.tree().ratio, .5);
+    assert.equal(h.fits(), 1);
+  }
+  assert.equal(divider.fire('keydown', { key: 'ArrowRight' }).defaultPrevented, true);
+  assert.equal(h.tree().ratio, .525);
+  assert.equal(h.fits(), 2);
+});
+
+test('plain arrows and pointer drags enforce the same pixel bounds on both panes and axes', t => {
+  const h = dockHarness(t);
+  for (const [axis, decrease, increase, position, extent, minimum] of [
+    ['rows', 'ArrowUp', 'ArrowDown', 'clientY', 'height', 64],
+    ['columns', 'ArrowLeft', 'ArrowRight', 'clientX', 'width', 96],
+  ]) {
+    const tree = { axis, ratio: .5, first: { id: 'a' }, second: { id: 'b' } };
+    if (axis === 'rows') h.root.clientHeight = 320;
+    else h.root.clientWidth = 320;
+    h.b.classList.remove('hidden');
+    h.setActualTree(tree); h.ui.renderLayout();
+    const arrows = (key, pane) => {
+      const divider = h.root.querySelector('.split-divider');
+      for (let n = 0; n < 60; n++) divider.fire('keydown', { key });
+      assert.ok(Math.abs(Number.parseFloat(pane.style[extent]) - minimum) < 1e-8, 'keyboard ' + axis);
+      return h.tree().ratio;
+    };
+    const pointer = (direction, pane) => {
+      h.setActualTree(tree); h.ui.renderLayout();
+      const divider = h.root.querySelector('.split-divider');
+      divider.fire('pointerdown', { button: 0, pointerId: 1, [position]: 160 });
+      divider.fire('pointermove', { pointerId: 1, [position]: 160 + 500 * direction });
+      divider.fire('pointerup', { pointerId: 1 });
+      h.tick();
+      assert.ok(Math.abs(Number.parseFloat(pane.style[extent]) - minimum) < 1e-8, 'pointer ' + axis);
+      return h.tree().ratio;
+    };
+    const low = arrows(decrease, h.a), high = arrows(increase, h.b);
+    assert.equal(pointer(-1, h.a), low);
+    assert.equal(pointer(1, h.b), high);
+  }
+});
+
+test('compact dividers preserve both pixel minima whenever two panes fit', t => {
+  const h = dockHarness(t);
+  h.b.classList.remove('hidden');
+  for (const [axis, size, extent, minimum, decrease, position] of [
+    ['rows', 'clientHeight', 'height', 64, 'ArrowUp', 'clientY'],
+    ['columns', 'clientWidth', 'width', 96, 'ArrowLeft', 'clientX'],
+  ]) {
+    const tree = { axis, ratio: .5, first: { id: 'a' }, second: { id: 'b' } };
+    for (const slack of [0, 8]) {
+      h.root[size] = 2 * minimum + 4 + slack; // Four pixels belong to the divider.
+      h.setActualTree(tree); h.ui.renderLayout();
+      const divider = h.root.querySelector('.split-divider');
+      const verify = input => {
+        const actual = [h.a, h.b].map(pane => Math.round(Number.parseFloat(pane.style[extent]) * 1000) / 1000);
+        assert.deepEqual(actual, [minimum, minimum + slack], input + ' ' + axis + ' at ' + h.root[size] + 'px');
+      };
+      for (let n = 0; n < 20; n++) divider.fire('keydown', { key: decrease });
+      verify('keyboard');
+      h.setActualTree(tree); h.ui.renderLayout();
+      divider.fire('pointerdown', { button: 0, pointerId: 1, [position]: minimum + 2 });
+      divider.fire('pointermove', { pointerId: 1, [position]: 0 });
+      divider.fire('pointerup', { pointerId: 1 });
+      h.tick();
+      verify('pointer');
+    }
+  }
+});
+
 test('desktop entry preserves stable menu selectors and the split command target order', () => {
   const html = readFileSync('src/renderer/index.html', 'utf8');
   const css = readFileSync('src/renderer/desktop.css', 'utf8');
@@ -635,4 +712,15 @@ test('Graphite Teal keeps selection, pane focus and amber broadcast visibly dist
   // for its main rule, not the existing responsive override.
   assert.ok(blocks.some(rule => rule.selectors === '.command-sender' &&
     /(?:^|;)\s*height:\s*auto;\s*min-height:\s*38px;/.test(rule.body)));
+});
+
+test('light split headers keep an active focus cue alongside the broadcast cue', () => {
+  const rules = cssBlocks(readFileSync('src/renderer/desktop.css', 'utf8'));
+  const broadcast = '.terminal-panes[data-broadcast="split"] .terminal-pane.in-split.broadcast-target';
+  const combined = declarations(rules, 'body.light ' + broadcast + '.active .pane-heading');
+  assert.match(combined['box-shadow'] ?? '', /inset 3px 0 var\(--accent\),\s*inset 0 2px var\(--broadcast\)/);
+  // The other mock pane (send target but not active), and the ordinary active
+  // pane when sending is off, each retain just their original single cue.
+  assert.equal(declarations(rules, broadcast + ' .pane-heading')['box-shadow'], 'inset 0 2px var(--broadcast)');
+  assert.equal(declarations(rules, '.terminal-pane.active .pane-heading')['box-shadow'], 'inset 0 2px var(--accent)');
 });

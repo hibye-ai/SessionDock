@@ -1,4 +1,5 @@
 'use strict';
+require('./register-glob-compat.cjs');
 const { build, Platform, Arch } = require('electron-builder');
 const pythonFiles = require('../build-inputs/python-runtime-manifest.json').files;
 
