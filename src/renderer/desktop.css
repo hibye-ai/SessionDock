@@ -912,3 +912,73 @@ body :is(.session-list :is(.folder-heading, .session-row), .session-categories b
   .session-properties { max-height: 30px; }
   .session-properties .dock-heading { height: 0; min-height: 0; overflow: hidden; }
 }
+
+/* ---------- Graphite Teal: dark application chrome ---------- */
+/* Keep the layout, light theme and xterm foreground/ANSI palette untouched. */
+body:not(.light) {
+  --bg: #15181d;
+  --sidebar-surface: #1b1f26;
+  --rail: #16191f;
+  --panel: #20252d;
+  --panel2: #282e38;
+  --terminal: #111419;
+  --line: #303640;
+  --control-line: #45515f;
+  --control-bg: #15181d;
+  --accent-bg: #21393c;
+  --accent: #58c9bb;
+  --accent-strong: #24786e;
+  --accent-hover: #1f695f;
+  --selection-line: #58c9bb66;
+  --dock-preview: #58c9bb38;
+  --text: #e3e7ed;
+  --muted: #99a6b5;
+  --subtle: #99a6b5;
+  --success: #77d5a1;
+  --dialog-header: #252b34;
+}
+body:not(.light) :is(.sidebar, .sidebar-header, .session-properties, .filter-tabs) {
+  background-color: var(--sidebar-surface);
+}
+body:not(.light) .session-list :is(.session-row, .folder-heading):hover:not(.selected):not(.tree-drop-target) {
+  box-shadow: none;
+}
+body:not(.light) .session-list :is(.session-row, .folder-heading).selected {
+  background-color: var(--accent-bg);
+  box-shadow: inset 3px 0 var(--accent);
+}
+body:not(.light) .session-row.online:not(.selected) .session-symbol::after {
+  box-shadow: 0 0 0 1.5px var(--sidebar-surface);
+}
+body:not(.light) .filter-tabs .selected {
+  background-color: transparent;
+  box-shadow: inset 0 -1px var(--accent);
+}
+body:not(.light) .pane-heading .pane-meta,
+body:not(.light) .pane-heading .pane-actions:focus-within {
+  opacity: 1;
+}
+body:not(.light) .terminal-pane.in-split.active .pane-heading {
+  box-shadow: inset 3px 0 var(--accent);
+}
+/* Keep both channels of state visible when the focused pane is a send target.
+   The amber tint and line are unchanged on other panes in the send group. */
+body:not(.light) .terminal-panes[data-broadcast="split"] .terminal-pane.in-split.broadcast-target.active .pane-heading {
+  box-shadow: inset 3px 0 var(--accent), inset 0 2px var(--broadcast);
+}
+body:not(.light) :is(.terminal-tab, .split-tab-badge, .pane-heading button, .command-bar button):focus-visible {
+  outline: 1px solid var(--text);
+  outline-offset: -2px;
+}
+body:not(.light) .command-bar.broadcast #send-command:not(:disabled):focus-visible {
+  outline-color: #1d1500;
+}
+
+/* terminalSurface() supplies this exact value only for the opaque default
+   Wind dark backdrop. Substitute it here, not on xterm or in the saved
+   preset. Other schemes, user opacity and the modal's opaque fallback win. */
+@supports (background-color: if(style(--terminal-surface: #1c1c1cff): #111419; else: #1c1c1c)) {
+  body:not(.light):not(:has(dialog[open])) :is(.terminal-workspace, .empty-workspace:not(.session-drop-target), .terminal-tab.active:not(.in-split-group), .split-tab-group.active) {
+    background-color: if(style(--terminal-surface: #1c1c1cff): var(--terminal); else: var(--terminal-surface, var(--terminal)));
+  }
+}

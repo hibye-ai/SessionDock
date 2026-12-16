@@ -554,3 +554,85 @@ test('desktop entry preserves stable menu selectors and the split command target
   assert.match(css, /\.split-divider\[data-axis="rows"\]::after \{ width: 28px; height: 2px;/);
   assert.match(css, /\.tabbar\[data-broadcast=split\] \.split-tab-group\.active \.terminal-tab\.connected/);
 });
+
+
+function cssBlocks(css) {
+  // The terminal shell contracts below are simple declaration blocks, not
+  // computed styles. Strip comments so commented-out selectors can't pass.
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(([, selectors, body]) => ({ selectors: selectors.trim().replace(/\s+/g, ' '), body }));
+}
+
+function declarations(blocks, selector) {
+  return Object.fromEntries(blocks.filter(block => block.selectors === selector)
+    .flatMap(block => [...block.body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)]
+      .map(([, property, value]) => [property, value.trim()])));
+}
+
+test('Graphite Teal is confined to dark chrome and retains the light and terminal overrides', () => {
+  const blocks = cssBlocks(readFileSync('src/renderer/desktop.css', 'utf8'));
+  const dark = declarations(blocks, 'body:not(.light)');
+  for (const [token, value] of Object.entries({
+    '--bg': '#15181d', '--sidebar-surface': '#1b1f26', '--rail': '#16191f', '--panel': '#20252d',
+    '--terminal': '#111419', '--line': '#303640', '--accent-bg': '#21393c', '--accent': '#58c9bb',
+    '--text': '#e3e7ed', '--muted': '#99a6b5', '--success': '#77d5a1'
+  })) assert.equal(dark[token], value, token);
+  const darkSidebar = blocks.find(block => /^body:not\(\.light\)\s+:is\(\.sidebar,/.test(block.selectors) &&
+    /background(?:-color)?:\s*var\(--sidebar-surface\)/.test(block.body));
+  assert.ok(darkSidebar, 'the dark sidebar must use its own surface');
+  const light = declarations(blocks, 'body.light');
+  for (const [token, value] of Object.entries({
+    '--bg': '#e8edf3', '--rail': '#e3e8ef', '--panel': '#f2f5f8', '--terminal': '#fff',
+    '--line': '#aeb9c7', '--accent-bg': '#c5e1e4', '--accent': '#075e64', '--text': '#17212e',
+    '--muted': '#344358', '--success': '#28704e', '--broadcast': '#8a5d00', '--broadcast-bg': '#c98a0a17'
+  })) assert.equal(light[token], value, token);
+  const root = declarations(blocks, ':root');
+  assert.equal(dark['--broadcast'] ?? root['--broadcast'], '#e2bd62');
+  assert.equal(dark['--broadcast-bg'] ?? root['--broadcast-bg'], '#e2bd621c');
+  assert.equal(declarations(blocks, '.terminal-workspace').background, 'var(--terminal-surface, var(--terminal))');
+  const stockBackdrop = blocks.find(block => block.selectors.startsWith('body:not(.light):not(:has(dialog[open]))') &&
+    block.selectors.includes('.terminal-workspace') && block.body.includes('style(--terminal-surface:'));
+  assert.ok(stockBackdrop, 'only the dark opaque stock backdrop should be substituted');
+  assert.match(stockBackdrop.selectors, /\.empty-workspace:not\(\.session-drop-target\)/);
+  assert.match(stockBackdrop.body, /if\(style\(--terminal-surface: #1c1c1cff\): var\(--terminal\);\s*else:\s*var\(--terminal-surface,\s*var\(--terminal\)\)\)/);
+});
+
+test('Graphite Teal keeps selection, pane focus and amber broadcast visibly distinct', () => {
+  const css = readFileSync('src/renderer/desktop.css', 'utf8');
+  const blocks = cssBlocks(css);
+  const dark = blocks.filter(block => block.selectors.includes('body:not(.light)'));
+  const hasDarkRule = (selector, body) => dark.some(rule => selector(rule.selectors) && body(rule.body));
+  const leftStripe = /inset\s+3px\s+0(?:px)?\s+var\(--accent\)/;
+  assert.ok(hasDarkRule(selector => selector.includes('.session-list') && selector.includes('.selected'),
+    body => /background(?:-color)?:\s*var\(--accent-bg\)/.test(body) && leftStripe.test(body)),
+    'selected sessions need the dark tint and a 3px left stripe');
+  assert.ok(hasDarkRule(selector => selector.includes('.filter-tabs .selected'),
+    body => /inset\s+0(?:px)?\s+-1px\s+var\(--accent\)/.test(body)),
+    'selected filters need a thin underline');
+  assert.ok(hasDarkRule(selector => selector.includes('.terminal-pane.in-split.active') && selector.includes('.pane-heading') &&
+    !selector.includes('data-broadcast'),
+    body => leftStripe.test(body)), 'active pane needs a 3px teal left stripe');
+  assert.ok(hasDarkRule(selector => selector.includes('data-broadcast="split"') && selector.includes('.broadcast-target') &&
+    selector.includes('.active') && selector.includes('.pane-heading'),
+  body => leftStripe.test(body) && /inset\s+0(?:px)?\s+2px\s+var\(--broadcast\)/.test(body)),
+  'an active broadcasting pane needs both focus and amber cues');
+
+  for (const selector of ['.terminal-tab.active::after', '.split-tab-group.active > .terminal-tab.active::after']) {
+    const indicator = declarations(blocks, selector);
+    assert.equal(indicator.top, '-1px', selector);
+    assert.equal(indicator.background, 'var(--accent)', selector);
+  }
+  assert.match(css, /button:focus-visible,\s*\[tabindex\]:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  for (const [selector, height] of Object.entries({
+    '.titlebar': '30px', '.menubar': '28px', '.connection-bar': '38px', '.tabbar': '32px',
+    '.pane-heading': '24px', '.command-sender': '38px', '.statusbar': '24px'
+  })) {
+    const baseRule = blocks.find(rule => rule.selectors === selector);
+    assert.ok(baseRule, 'missing main layout rule: ' + selector);
+    assert.equal(declarations([baseRule], selector).height, height, selector);
+  }
+  // The narrow command bar may wrap; the fixed 38px expectation above is
+  // for its main rule, not the existing responsive override.
+  assert.ok(blocks.some(rule => rule.selectors === '.command-sender' &&
+    /(?:^|;)\s*height:\s*auto;\s*min-height:\s*38px;/.test(rule.body)));
+});
