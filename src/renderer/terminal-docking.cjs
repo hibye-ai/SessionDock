@@ -20,28 +20,62 @@ function dockMove(tree, source, target, edge) {
   const before = edge === 'left' || edge === 'top', axis = ['left', 'right'].includes(edge) ? 'columns' : 'rows';
   return replaceDock(base, target, { axis, ratio: .5, first: { id: before ? source : target }, second: { id: before ? target : source } });
 }
+// A track represents one terminal in the indicated direction. Count the
+// tree once, bottom-up: children share space on the perpendicular axis.
+// A run of N tracks needs N minimums plus N-1 gaps, even after an axis flip.
+const DOCK_MIN_PANE = Object.freeze({ width: 96, height: 64 });
+const ONE_PANE = { width: 1, height: 1 };
+function dockTracks(node) {
+  if (!node || own(node, 'id')) return ONE_PANE;
+  const first = dockTracks(node.first), second = dockTracks(node.second);
+  const columns = node.axis === 'columns';
+  return { first, second,
+    width: columns ? first.width + second.width : Math.max(first.width, second.width),
+    height: columns ? Math.max(first.height, second.height) : first.height + second.height };
+}
+
+function splitGeometry(tracks, dimension, extent, gap, preferred) {
+  const count = tracks[dimension], before = tracks.first[dimension];
+  // Even a nearly collapsed pane container must not spend all its space on gaps.
+  const actualGap = Math.min(gap, extent / (2 * count - 1)), available = extent - actualGap;
+  const pitch = DOCK_MIN_PANE[dimension] + actualGap;
+  let low = before * pitch - actualGap, high = available - ((count - before) * pitch - actualGap);
+  if (low > high) {
+    // Impossible to meet both minima: share by track count, not by split
+    // depth. The single visible position never replaces the saved preference.
+    low = high = (extent + actualGap) * before / count - actualGap;
+  }
+  const size = ratio => Math.max(low, Math.min(high, available * ratio));
+  const fraction = pixels => available > 0 ? pixels / available : before / count;
+  const firstSize = size(preferred);
+  // The persisted 5..95% range can itself be infeasible on asymmetric trees.
+  // Project its endpoints too; allow input only over the visible range.
+  return { actualGap, available, firstSize, displayRatio: fraction(firstSize),
+    minRatio: fraction(size(.05)), maxRatio: fraction(size(.95)) };
+}
+
 // Append to one projection in pre-order instead of copying both subtrees at
 // every split. Drag previews need no path index; the interactive layout does.
 function projectDock(tree, rectangle, gap = 4, path = [], dividerIndex = null) {
   const panes = [], dividers = [];
-  function visit(node, rect, route) {
+  function visit(node, rect, route, tracks) {
     if (!node) return;
     if (own(node, 'id')) { panes.push({ id: node.id, ...rect }); return; }
-    const horizontal = node.axis === 'columns', extent = horizontal ? rect.width : rect.height;
-    const actualGap = Math.min(gap, Math.max(0, extent)), available = Math.max(0, extent - actualGap);
-    const firstSize = available * node.ratio;
-    const first = { ...rect, [horizontal ? 'width' : 'height']: firstSize };
+    const horizontal = node.axis === 'columns', dimension = horizontal ? 'width' : 'height';
+    const { actualGap, available, firstSize, displayRatio, minRatio, maxRatio } =
+      splitGeometry(tracks, dimension, Math.max(0, rect[dimension]), gap, node.ratio);
+    const first = { ...rect, [dimension]: firstSize };
     const second = { ...rect, [horizontal ? 'x' : 'y']: rect[horizontal ? 'x' : 'y'] + firstSize + actualGap,
-      [horizontal ? 'width' : 'height']: available - firstSize };
+      [dimension]: available - firstSize };
     const divider = { ...(horizontal ? { x: rect.x + firstSize, y: rect.y, width: actualGap, height: rect.height }
       : { x: rect.x, y: rect.y + firstSize, width: rect.width, height: actualGap }),
-      axis: node.axis, path: route, ratio: node.ratio, parent: rect };
+      axis: node.axis, path: route, ratio: node.ratio, parent: rect, available, displayRatio, minRatio, maxRatio };
     dividers.push(divider);
     if (dividerIndex) dividerIndex.set(JSON.stringify(route), divider);
-    visit(node.first, first, [...route, 'first']);
-    visit(node.second, second, [...route, 'second']);
+    visit(node.first, first, [...route, 'first'], tracks.first);
+    visit(node.second, second, [...route, 'second'], tracks.second);
   }
-  visit(tree, rectangle, path);
+  visit(tree, rectangle, path, dockTracks(tree));
   return { panes, dividers };
 }
 function dockRatio(tree, path, ratio) {
@@ -169,5 +203,5 @@ function normalizeSplitGroups(input, count) {
   return groups;
 }
 
-module.exports = { dockIds, mapDock, replaceDock, dockMove, projectDock, dockRatio, dockEdge, gridDock, dockSnapshot, normalizeDockSnapshot, restoreDock,
+module.exports = { DOCK_MIN_PANE, dockIds, mapDock, replaceDock, dockMove, projectDock, dockRatio, dockEdge, gridDock, dockSnapshot, normalizeDockSnapshot, restoreDock,
   findNeighborPane, normalizeAxisRatios, normalizeSplitGroups, dockTreeAxis };

@@ -253,7 +253,7 @@ test('main wires the narrow IPC, owner retirement and optional active-session he
   assert.match(main, /clearPending\(\)/);
   assert.match(main, /startupReady\('window'\)/);
   assert.match(main, /startupReady\('renderer'\)/);
-  assert.match(main, /settings\.updateSnoozeUntil > Date\.now\(\)/);
+  assert.doesNotMatch(main, /(?:settings|next)\.updateSnoozeUntil\s*>/);
   assert.doesNotMatch(main, /orphanCandidates/);
 });
 
@@ -267,7 +267,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 // Exercise the real main IPC registrations and close/before-quit handlers.
 // Native dialogs, install, sockets and the file encoder are in-process doubles.
-function desktopFixture(t, { chooseSave, writeResult, automation: automationDouble } = {}) {
+function desktopFixture(t, { chooseSave, writeResult, automation: automationDouble, confirmExit = false, answer, timers = { setTimeout, clearTimeout } } = {}) {
   const root = fixtureDir(t), output = path.join(root, 'result.txt'), events = [];
   const page = 'sessiondock://test/index.html';
   const handlers = new Map(), listeners = new Map(), connections = new Map(), closedIds = [];
@@ -303,11 +303,11 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
   const ipcMain = { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => listeners.set(name, fn) };
   const dialog = {
     showSaveDialog: (_window, options) => chooseSave ? chooseSave(options) : Promise.resolve({ filePath: output }),
-    showMessageBox: async (_window, options) => { state.dialogs.push(options.title); return { response: 1 }; },
+    showMessageBox: async (_window, options) => { state.dialogs.push(options.title); return answer ? answer(options) : { response: 1 }; },
     showErrorBox: (title, message) => state.errors.push({ title, message })
   };
   const shell = { async openPath() { state.shellOpens++; return ''; } };
-  const defaults = { theme: 'dark', confirmAppExit: false };
+  const defaults = { theme: 'dark', confirmAppExit: confirmExit };
   const store = { getSettings: () => defaults };
   const shared = { filePath: path.join(root, 'shared.json') };
   const batch = new BatchService({ connectionFactory: () => ({ close: async () => {} }) });
@@ -366,6 +366,7 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
     '',
     '({',
     '  init() { store=test.store; shared=test.shared; ssh=test.ssh; batch=test.batch; updater=test.updater; automation=test.automation; installHandlers(); createWindow(); return window; },',
+    '  ask, expireBatchPrompts, pending: () => requests.size,',
     '  deliver: send,',
     '  output() { terminalOutput = new TerminalOutput({send:sendDirect}); },',
     '  owners(id) { return [ownerEpochOf(id), connectionOwners.size, connectionOwnerHistory.size]; },',
@@ -376,15 +377,122 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
     test: { store, shared, ssh, batch, updater, automation: automationDouble },
     __dirname: path.join(__dirname, '..', 'src'),
     process: { env: {}, platform: 'fixture' },
-    console, setTimeout, clearTimeout, Buffer
+    console, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, Buffer
   }, { filename: 'mock-desktop-main.cjs' });
   const window = hooks.init();
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   return {
     state, batch, updater, app, window, output, events, closedIds, hooks, connections,
+    invokeFrame: (senderFrame, name, ...args) => handlers.get(name)({ ...event, senderFrame }, ...args),
     invoke: (name, ...args) => handlers.get(name)(event, ...args),
     acknowledge: (id, sequence) => listeners.get('terminal:ack')(event, id, sequence)
   };
+}
+
+function promptFixture(t) {
+  const timers = new Map();
+  const f = desktopFixture(t, { timers: {
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(fn) { timers.delete(fn); }
+  } });
+  const wc = f.window.webContents, job = f.batch.job;
+  const row = { ...job.rows[0], status: 'running', phase: '연결', connectionId: 'row-a',
+    authPausedMs: 0, wake: t.mock.fn() };
+  const other = { ...row, id: '1', connectionId: 'row-b', wake: t.mock.fn() };
+  Object.assign(job, { active: true, cancelled: false, rows: [row, other], counts: { running: 2 } });
+  for (const item of job.rows) f.batch.connections.set(item.connectionId, item);
+  f.batch.ask = f.hooks.ask;
+  f.batch.onDisconnect = f.hooks.expireBatchPrompts;
+  f.batch.notify = () => {};
+  f.batch.transport.disconnect = t.mock.fn();
+  f.updater.startupReady = () => {};
+  const begin = () => wc.emit('did-start-navigation', { isMainFrame: true });
+  const commit = () => wc.emit('did-navigate', {}, wc.mainFrame.url);
+  const ready = () => f.invokeFrame(wc.mainFrame, 'app:renderer-ready');
+  const ask = () => f.batch.askRow(job, row, { kind: 'fixture', connectionId: row.connectionId });
+  const reply = id => f.invokeFrame(wc.mainFrame, 'ssh:reply', id, { accept: false });
+  const prompts = () => f.events.filter(e => e.type === 'prompt');
+  const empty = () => {
+    assert.equal(f.hooks.pending(), 0);
+    assert.equal(timers.size, 0);
+  };
+  begin(); commit(); wc.emit('did-finish-load');
+  return { ...f, wc, job, row, other, timers, begin, commit, ready, ask, reply, prompts, empty };
+}
+
+test('batch prompt: retire at top-level navigation only; never transfer or replay', async t => {
+  const f = promptFixture(t), { wc, job, row, other } = f;
+  await f.ready();
+  const gone = { code: 'RENDERER_GONE', message: /다시 실행/ };
+  const old = assert.rejects(f.ask(), gone);
+  const first = f.prompts()[0].requestId;
+  wc.emit('did-start-navigation', { isMainFrame: false });
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
+  assert.equal(f.hooks.pending(), 1);
+  assert.deepEqual([...f.timers.values()], [120000]);
+  assert.equal(row.authWaiting, true);
+  f.begin();
+  f.empty();
+  await old;
+  assert.equal(row.authWaiting, false);
+  assert.equal(row.endAuth, undefined);
+  assert.equal(row.phase, '연결');
+  assert.equal(row.wake.mock.callCount(), 2);
+  assert.equal(job.active, true);
+  assert.equal(job.cancelled, false);
+  assert.equal(f.batch.connections.get('row-b'), other);
+  assert.equal(other.wake.mock.callCount(), 0);
+  assert.equal(f.batch.transport.disconnect.mock.callCount(), 0);
+  await f.ready(); // A signal before commit must not open the gate.
+  await assert.rejects(f.ask(), gone);
+  wc.mainFrame = { url: wc.mainFrame.url };
+  f.commit();
+  await assert.rejects(f.ask(), gone);
+  f.empty();
+  await f.ready(); await f.ready();
+  wc.emit('did-finish-load');
+  assert.equal(f.prompts().length, 1);
+  assert.equal(f.events.filter(e => e.type === 'prompt-expired' && e.requestId === first).length, 1);
+  assert.equal(await f.reply(first), false);
+  const next = f.ask(), id = f.prompts()[1].requestId;
+  assert.notEqual(id, first);
+  assert.equal(await f.invoke('ssh:reply', id, { accept: false }), false); // retired frame
+  assert.equal(await f.reply(id), true);
+  assert.deepEqual(await next, { accept: false });
+  assert.equal(await f.reply(id), false);
+  f.empty();
+});
+
+for (const mode of ['failed-load', 'crash', 'disconnect', 'cancel', 'deadline', 'lost-send']) {
+  test('batch prompt settles once: ' + mode, async t => {
+    const f = promptFixture(t);
+    await f.ready();
+    if (mode === 'lost-send') f.wc.send = () => { throw new Error('fixture closed'); };
+    const rejected = assert.rejects(f.ask(), error =>
+      mode === 'cancel' || mode === 'disconnect' ? /취소|종료/.test(error.message) :
+        error.code === (mode === 'deadline' ? 'AUTH_RESPONSE_TIMEOUT' : 'RENDERER_GONE'));
+    if (mode !== 'lost-send') {
+      const [[fire, delay]] = f.timers;
+      assert.equal(delay, 120000);
+      await f.ready();
+      assert.equal(f.timers.get(fire), 120000);
+      if (mode === 'failed-load') f.wc.emit('did-fail-load', {}, -2, 'fixture', f.wc.mainFrame.url, true);
+      if (mode === 'crash') f.wc.emit('render-process-gone', {}, { reason: 'fixture' });
+      if (mode === 'disconnect') f.batch.onDisconnect({ id: f.row.connectionId });
+      if (mode === 'cancel') assert.equal(await f.invoke('batch:cancel'), true);
+      if (mode === 'deadline') fire();
+      f.empty();
+      f.batch.onDisconnect({ id: f.row.connectionId });
+      assert.equal(f.events.filter(e => e.type === 'prompt-expired').length, 1);
+      assert.equal(await f.reply(f.prompts()[0].requestId), false);
+    }
+    await rejected;
+    f.empty();
+    assert.equal(f.row.authWaiting, false);
+    assert.equal(f.row.endAuth, undefined);
+    assert.equal(f.row.phase, '연결');
+    if (mode !== 'cancel') assert.equal(f.other.wake.mock.callCount(), 0);
+  });
 }
 
 test('live connection owner survives 4096 finished IDs and its close waits for the real output ACK', async t => {
@@ -589,5 +697,260 @@ for (const mode of ['ordinary', 'update']) {
     assert.equal(f.batch.fileExportRows({ jobId: 'current' })[0].output, '검증용 결과');
     assert.equal((await f.invoke('batch:start', 'next')).id, 'next');
     assert.equal(start.mock.callCount(), 1);
+  });
+}
+
+const { updateErrorText } = require('../src/renderer/update-error-feedback.cjs');
+const currentTxt = { jobId: 'current', format: 'txt' };
+
+function beginExit(f, mode) {
+  if (mode === 'ordinary') {
+    assert.equal(f.window.close(), false);
+    return null;
+  }
+  const installing = f.invoke('update:install');
+  installing.catch(() => {});
+  return installing;
+}
+
+async function assertExitStopped(f, installing, expected) {
+  if (installing) {
+    await assert.rejects(installing, error => {
+      const display = updateErrorText(new Error("Error invoking remote method 'update:install': Error: " + error.message));
+      assert.equal(display, error.message);
+      assert.match(display, expected);
+      return true;
+    });
+  } else {
+    await tick();
+    assert.match(f.state.errors.at(-1)?.message, expected);
+  }
+  assert.equal(f.state.quitAccepted, 0);
+  assert.equal(f.window.isDestroyed(), false);
+  assert.equal(f.batch.closed, false);
+  assert.equal(f.state.transportClosed, 0);
+  assert.equal(!!f.updater.confirming, false);
+  assert.deepEqual(f.state.exits, []);
+  assert.deepEqual(f.state.install, []);
+}
+
+async function assertExitCompleted(f, installing) {
+  if (installing) assert.equal(await installing, true);
+  await tick();
+  assert.equal(f.state.quitAccepted, 1);
+  assert.equal(f.batch.closed, true);
+  assert.equal(f.state.transportClosed, 1);
+  assert.deepEqual(f.state.install, installing ? ['start', 'ready', 'approve'] : []);
+}
+
+for (const mode of ['ordinary', 'update']) {
+  for (const outcome of ['failure', 'success', 'cancel']) {
+    test(mode + ' confirmation: manual write settles before user answers (' + outcome + ')', async t => {
+      const write = Promise.withResolvers(), confirmation = Promise.withResolvers();
+      const entered = Promise.withResolvers(), shown = Promise.withResolvers();
+      let attempts = 0;
+      const f = desktopFixture(t, {
+        confirmExit: true,
+        answer: () => { shown.resolve(); return confirmation.promise; },
+        async writeResult(filename, format, rows) {
+          assert.equal(rows[0].output, '검증용 결과');
+          if (++attempts === 1) { entered.resolve(); await write.promise; }
+          return { path: filename };
+        }
+      });
+      f.batch.autoSaveSnapshots.clear();
+      f.connections.set('held', { status: 'connected' });
+      const saving = f.invoke('batch:export', currentTxt);
+      await entered.promise;
+      const installing = beginExit(f, mode);
+      await shown.promise;
+      await assert.rejects(f.invoke('batch:start', 'other'), /종료/);
+      await assert.rejects(f.invoke('ssh:connect', 'new'), /종료/);
+      if (outcome === 'success') {
+        write.resolve();
+        await saving;
+      } else {
+        write.reject(new Error('mock write failed'));
+        await assert.rejects(saving, /mock write failed/);
+      }
+      assert.equal(f.batch.hasManualSaves(), false);
+      assert.equal(f.state.quitAccepted, 0);
+      assert.equal(f.state.shellOpens, 0);
+      confirmation.resolve({ response: outcome === 'cancel' ? 0 : 1 });
+      if (outcome === 'success') return assertExitCompleted(f, installing);
+      if (outcome === 'cancel') {
+        if (installing) assert.equal(await installing, false);
+        await tick();
+        assert.equal(f.state.errors.length, 0);
+        assert.equal(f.state.quitAccepted, 0);
+      } else {
+        await assertExitStopped(f, installing, /결과 파일을 저장하지 못했습니다.*다시 저장/);
+      }
+      assert.equal(f.batch.fileExportRows(currentTxt)[0].output, '검증용 결과');
+      assert.equal((await f.invoke('batch:export', currentTxt)).path, f.output);
+      assert.equal(attempts, 2);
+      assert.equal(f.state.shellOpens, 1);
+      if (outcome === 'failure') await assertExitCompleted(f, beginExit(f, mode));
+    });
+  }
+}
+
+function autoFixture(t, kind, options = {}) {
+  const write = Promise.withResolvers(), worker = Promise.withResolvers(), copies = [];
+  const f = desktopFixture(t, {
+    ...options,
+    async writeResult(filename, _format, rows) {
+      copies.push(rows[0].output);
+      return { path: filename };
+    }
+  });
+  const { batch } = f, job = batch.job;
+  batch.autoSaveSnapshots.clear();
+  batch.saveResult = () => write.promise;
+  job.autoSave = { status: 'pending', directory: 'fixture' };
+  if (kind === 'after cancel') {
+    job.active = true;
+    job.finished = worker.promise.then(() => {
+      assert.equal(job.cancelled, true);
+      job.active = false;
+      batch.queueAutoSave(job);
+    });
+  } else {
+    batch.queueAutoSave(job);
+    if (kind === 'previous') {
+      batch.job = { id: 'next', active: false, counts: { success: 1 },
+        rows: [{ ...job.rows[0], output: '다음 결과' }] };
+    }
+  }
+  return { ...f, worker, write, copies, job };
+}
+
+for (const mode of ['ordinary', 'update']) {
+  for (const kind of ['current', 'previous', 'after cancel']) {
+    test(mode + ': failed auto TXT (' + kind + ') retains rows and allows full recovery and retry', async t => {
+      const f = autoFixture(t, kind);
+      const installing = beginExit(f, mode);
+      await tick();
+      if (kind === 'after cancel') {
+        assert.equal(f.job.cancelled, true);
+        assert.equal(f.batch.closed, false);
+        assert.equal(f.batch.saves.size, 0);
+        f.worker.resolve();
+        await f.job.finished;
+      }
+      await tick();
+      assert.equal(f.batch.saves.size, 1);
+      assert.equal(f.state.transportClosed, 0);
+      assert.deepEqual(f.state.install, []);
+      await assert.rejects(f.invoke('batch:export', currentTxt), /종료/);
+      await assert.rejects(f.invoke('batch:start', 'other'), /종료/);
+      f.app.quit();
+      assert.equal(f.window.close(), false);
+      f.write.reject(new Error('mock disk full'));
+      await assertExitStopped(f, installing, /TXT 자동 저장에 실패.*전체 TXT/);
+      assert.equal(f.job.autoSave.status, 'failed');
+      assert.equal(f.batch.saves.size, 0);
+      if (kind === 'previous') {
+        assert.equal(f.batch.previousSaveRows('current')[0].output, '검증용 결과');
+        assert.equal(f.batch.fileExportRows({ jobId: 'next' })[0].output, '다음 결과');
+      }
+      await f.invoke('batch:export', { ...currentTxt, recoverAutoSave: kind === 'previous' });
+      assert.deepEqual(f.copies, ['검증용 결과']);
+      assert.equal(f.batch.autoSaveSnapshots.size, 0);
+      await assertExitCompleted(f, beginExit(f, mode));
+      assert.ok(!f.state.dialogs.includes('미저장 일괄 결과 확인'));
+    });
+  }
+
+  test(mode + ': cancelled confirmation leaves worker active; successful TXT precedes close', async t => {
+    let response = 0;
+    const f = autoFixture(t, 'after cancel', { confirmExit: true, answer: () => ({ response }) });
+    const first = beginExit(f, mode);
+    if (first) assert.equal(await first, false);
+    await tick();
+    assert.equal(!!f.job.cancelled, false);
+    assert.equal(f.batch.closed, false);
+    response = 1;
+    const installing = beginExit(f, mode);
+    await tick();
+    f.worker.resolve();
+    await f.job.finished;
+    await tick();
+    assert.equal(f.state.transportClosed, 0);
+    assert.deepEqual(f.state.install, []);
+    f.write.resolve('done.txt');
+    await assertExitCompleted(f, installing);
+    assert.equal(f.job.autoSave.path, 'done.txt');
+  });
+
+  test(mode + ': timed-out auto TXT can fail safely; retry requires explicit discard', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let discard = false, prompts = 0;
+    const f = autoFixture(t, 'current', { answer(options) {
+      if (options.title !== '미저장 일괄 결과 확인') return { response: 1 };
+      prompts++;
+      assert.equal(options.defaultId, 0);
+      assert.equal(options.cancelId, 0);
+      assert.match(options.buttons[1], /폐기/);
+      return { response: Number(discard) };
+    } });
+    const installing = beginExit(f, mode);
+    await tick();
+    t.mock.timers.tick(15000);
+    await assertExitStopped(f, installing, /저장이 아직 끝나지 않았습니다.*다시 시도/);
+    f.write.reject(new Error('mock late failure'));
+    await tick();
+    await f.invoke('batch:export', { ...currentTxt, format: 'xlsx' });
+    const cancelled = beginExit(f, mode);
+    if (cancelled) assert.equal(await cancelled, false);
+    await tick();
+    assert.equal(prompts, 1);
+    assert.equal(f.batch.closed, false);
+    assert.equal(f.batch.autoSaveSnapshots.get('current').rows[0].output, '검증용 결과');
+    discard = true;
+    await assertExitCompleted(f, beginExit(f, mode));
+    assert.equal(prompts, 2);
+  });
+}
+
+test('a complete manual TXT supersedes a late failed auto TXT without a discard prompt', async t => {
+  const f = autoFixture(t, 'current');
+  await f.invoke('batch:export', currentTxt);
+  const installing = beginExit(f, 'update');
+  await tick();
+  f.write.reject(new Error('mock disk full'));
+  await assertExitCompleted(f, installing);
+  assert.deepEqual(f.copies, ['검증용 결과']);
+  assert.equal(f.job.autoSave.status, 'failed');
+  assert.deepEqual(f.state.dialogs, ['업데이트 후 다시 시작']);
+});
+
+for (const mode of ['ordinary', 'update']) {
+  test(mode + ': a timed-out manual save still protects the only result', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const entered = Promise.withResolvers(), write = Promise.withResolvers();
+    const f = desktopFixture(t, {
+      writeResult: () => { entered.resolve(); return write.promise; }
+    });
+    f.batch.autoSaveSnapshots.clear();
+    const start = t.mock.method(f.batch, 'start', () =>
+      (f.batch.job = { id: 'next', active: false, rows: [] }));
+    const saving = f.invoke('batch:export', currentTxt);
+    const failed = assert.rejects(saving, /mock late manual failure/);
+    try {
+      await entered.promise;
+      const installing = beginExit(f, mode);
+      await tick();
+      t.mock.timers.tick(15000);
+      await assertExitStopped(f, installing, /아직 끝나지 않았습니다/);
+      assert.equal(f.batch.hasManualSaves(), true);
+      await assert.rejects(f.invoke('batch:start', 'next'), /저장/);
+      assert.equal(start.mock.callCount(), 0);
+    } finally {
+      write.reject(new Error('mock late manual failure'));
+      await failed;
+    }
+    assert.equal(f.batch.fileExportRows(currentTxt)[0].output, '검증용 결과');
+    assert.equal((await f.invoke('batch:start', 'next')).id, 'next');
   });
 }

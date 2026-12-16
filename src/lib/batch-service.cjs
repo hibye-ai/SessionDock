@@ -17,7 +17,7 @@ const {TerminalTail,PromptMatcher,candidate,hasResponse,denied,commandError,need
 // This is not a job history. Keep at most two unresolved, displaced TXT
 // snapshots in addition to the current job, never their retry/credential state.
 const MAX_PREVIOUS_SAVES=2;
-const MANUAL_SAVE_SHUTDOWN_MS=15000;
+const SAVE_SHUTDOWN_MS=15000;
 const LIMIT_ROW=2*1024*1024,LIMIT_TOTAL=32*1024*1024;
 // How long an unconfirmed teardown blocks its endpoint when the transport exposes
 // no close promise at all. It matches the transport's own close-record TTL: past
@@ -482,14 +482,15 @@ class BatchService{
       for(const row of job.rows)if(row.status==='queued'){this.setStatus(job,row,'cancelled');row.message='작업을 취소했습니다.';row.finishedAt=new Date().toISOString();}
       job.active=false;job.finishedAt=new Date().toISOString();job.failed=retryTools().failedSnapshot(job);
       job.groups=[];job.password=undefined;
-      if(job.autoSave){
-        const saving=this.saveCompleted(job);
-        this.saves.add(saving);
-        saving.finally(()=>this.saves.delete(saving));
-      }
+      if(job.autoSave)this.queueAutoSave(job);
       this.notify(true);
     });
     return this.summary();
+  }
+  queueAutoSave(job){
+    const saving=this.saveCompleted(job);
+    this.saves.add(saving);
+    saving.finally(()=>this.saves.delete(saving));
   }
   async saveCompleted(job){
     const {directory}=job.autoSave;
@@ -533,8 +534,20 @@ class BatchService{
     return operation;
   }
   hasManualSaves(){return this.manualSaves.size>0;}
-  async waitForManualSaves(timeoutMs=MANUAL_SAVE_SHUTDOWN_MS){
-    const saves=[...this.manualSaves];
+  // Keep only boolean receipts and IDs for this exit attempt, not row copies.
+  captureExitSaves(){
+    return {manual:[...this.manualSaves],failedAuto:this.failedAutoSaves()};
+  }
+  failedAutoSaves(){
+    const ids=new Set();
+    for(const {id,status} of this.autoSaveSnapshots.values())if(status==='failed')ids.add(id);
+    // A projection can fail before a snapshot exists. A full manual TXT
+    // can also have rescued the current job before its auto-save failed.
+    if(this.job?.autoSave?.status==='failed'&&!this.job.fullTxtSaved)ids.add(this.job.id);
+    return ids;
+  }
+  async waitForManualSaves(timeoutMs=SAVE_SHUTDOWN_MS,receipts=[]){
+    const saves=[...new Set([...receipts,...this.manualSaves])];
     if(!saves.length)return {timedOut:false,failed:0};
     let timer;
     try{
@@ -544,10 +557,21 @@ class BatchService{
       ]);
     }finally{clearTimeout(timer);}
   }
+  async finishAutoSavesForExit(timeoutMs=SAVE_SHUTDOWN_MS){
+    // Finalizing a cancelled job can itself queue a TXT. Read the save
+    // set after job.finished, without closing or clearing recovery data.
+    const job=this.job;
+    if(job?.active)this.cancel();
+    const drained=Promise.resolve(job?.finished).then(()=>Promise.all(this.saves))
+      .then(()=>true,()=>false);
+    if(!await this.settledWithin(drained,timeoutMs))return {timedOut:true};
+    return {failed:!(await drained)||!!job?.active};
+  }
   manualExportSaved(input){
     // The job can move off screen while its native save dialog is open. Only
     // a successful, complete TXT export of that exact job releases the copy.
     if(input.format!=='txt'||input.query||input.status||input.group)return;
+    if(this.job?.id===input.jobId&&this.job.autoSave)this.job.fullTxtSaved=true;
     if(this.autoSaveSnapshots.delete(input.jobId))this.notify(true);
   }
   // A queued row that is retired because the job budget is gone. It is recorded
@@ -1366,7 +1390,7 @@ class BatchService{
           if(credentialPrompt(tail)&&!echoIsCommand(tail,group.commands[index-1],row.matcher.learned?.line||'')){row.failureCode='CREDENTIAL_CHALLENGE';throw new BatchFailure('명령 실행 중 인증 정보를 다시 요청했습니다. 후속 명령을 전송하지 않았습니다.');}
           if(pager(tail)||this.foreignPrompt(row,tail))return false;
           return performance.now()-intervalStart>=group.commandDelayMs&&performance.now()-row.lastData>=group.quietMs;
-        },group.timeoutMs,undefined,{deadlines:()=>[intervalStart+group.commandDelayMs,row.lastData+group.quietMs]});
+        },Math.max(group.timeoutMs,group.commandDelayMs+group.quietMs),undefined,{deadlines:()=>[intervalStart+group.commandDelayMs,row.lastData+group.quietMs]});
           const sequence=row.sequence;
           this.refreshPrevious(row,previous,group,index);
           await this.pollTransport();this.stopped(job,row);

@@ -472,3 +472,55 @@ test('every live split group remains representable without exceeding the persist
   assert.equal(normalizeSplitGroups(data.splitGroups, data.sessionIds.length).length, 32);
   assertInvariants(store);
 });
+
+test('mixed-axis minima sum parallel tracks and take the larger perpendicular branch without changing the snapshot', () => {
+  const tree = branch('columns', .95, 'a', branch('rows', .05,
+    branch('columns', .95, 'b', 'c'), branch('columns', .05, 'd', 'e')));
+  const store = createSplitTabStore({ groups: [{ tree, axisRatios: { rows: .8 } }] });
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const before = store.captureWorkspace(ids);
+  const sizes = (width, height) => docking.projectDock(store.activeTree(), { x: 0, y: 0, width, height })
+    .panes.map(p => [p.width, p.height]);
+  assert.deepEqual(sizes(296, 132), [[96, 132], [96, 64], [96, 64], [96, 64], [96, 64]]);
+  assert.equal(store.splitActive('rows').changed, true);
+  assert.deepEqual(sizes(196, 200), [[196, 64], [96, 64], [96, 64], [96, 64], [96, 64]]);
+  assert.equal(store.activeTree().ratio, .8);
+  const turned = store.captureWorkspace(ids);
+  store.restoreWorkspace(turned, ids);
+  assert.deepEqual(sizes(196, 200), [[196, 64], [96, 64], [96, 64], [96, 64], [96, 64]]);
+  assert.deepEqual(store.captureWorkspace(ids), turned);
+  assert.equal(store.splitActive('columns').changed, true);
+  assert.deepEqual(sizes(296, 132), [[96, 132], [96, 64], [96, 64], [96, 64], [96, 64]]);
+  assert.equal(sizes(4004, 2000)[0][0], 3800);
+  assert.deepEqual(store.captureWorkspace(ids), before);
+});
+
+test('directional navigation follows the projected rectangles, not a constrained stored ratio', () => {
+  const tree = branch('rows', .5, 'a', branch('columns', .95, 'b', branch('columns', .5, 'c', 'd')));
+  const store = createSplitTabStore({ groups: [{ tree }] });
+  assert.equal(store.focusPaneDirection('down', { width: 296, height: 132 }), 'c');
+  assert.equal(store.focusPaneDirection('up', { width: 296, height: 132 }), 'a');
+  assert.equal(store.focusPaneDirection('down', { width: 4004, height: 132 }), 'b');
+});
+
+test('a deep split keeps pixel minima ahead of the saved 5% floor; tiny viewports stay bounded', () => {
+  let tree = leaf('0');
+  for (let i = 1; i <= 24; i++) tree = branch('columns', .95, String(i), tree);
+  const store = createSplitTabStore({ groups: [{ tree }] });
+  for (const gap of [0, 4, 8]) {
+    const full = 25 * 96 + 24 * gap;
+    for (const width of [full, full - 1, 120, 1, 0]) {
+      const box = { x: 10, y: 5, width, height: 64 };
+      const { panes, dividers } = docking.projectDock(store.activeTree(), box, gap);
+      assert.equal(panes.length, 25);
+      for (const p of [...panes, ...dividers]) {
+        assert.ok(Number.isFinite(p.width) && p.width >= 0 && p.x >= 10 && p.x + p.width <= 10 + width + 1e-8);
+      }
+      if (width === full) assert.ok(panes.every(p => p.width === 96));
+      if (width > 0) assert.ok(panes.every(p => p.width > 0));
+      const total = [...panes, ...dividers].reduce((sum, p) => sum + p.width, 0);
+      assert.ok(Math.abs(total - width) < 1e-8);
+    }
+  }
+  assert.deepEqual(store.activeTree(), tree);
+});

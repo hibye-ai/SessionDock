@@ -724,3 +724,142 @@ test('light split headers keep an active focus cue alongside the broadcast cue',
   assert.equal(declarations(rules, broadcast + ' .pane-heading')['box-shadow'], 'inset 0 2px var(--broadcast)');
   assert.equal(declarations(rules, '.terminal-pane.active .pane-heading')['box-shadow'], 'inset 0 2px var(--accent)');
 });
+
+test('outer arrows and drags reserve the nested divider and both leaves on either side of each axis', t => {
+  const h = dockHarness(t, { cloneTree: true });
+  h.b.classList.remove('hidden'); h.c.classList.remove('hidden');
+  for (const [axis, dimension, extent, minimum, position, decrease, increase] of [
+    ['columns', 'clientWidth', 'width', 96, 'clientX', 'ArrowLeft', 'ArrowRight'],
+    ['rows', 'clientHeight', 'height', 64, 'clientY', 'ArrowUp', 'ArrowDown']
+  ]) {
+    h.root[dimension] = 5 * minimum + 8;
+    for (const nestedFirst of [true, false]) {
+      const pair = { axis, ratio: .05, first: { id: 'b' }, second: { id: 'c' } };
+      const tree = { axis, ratio: .5, first: nestedFirst ? pair : { id: 'a' }, second: nestedFirst ? { id: 'a' } : pair };
+      const expected = (nestedFirst ? 2 * minimum + 4 : 3 * minimum) / (h.root[dimension] - 4);
+      for (const input of ['keyboard', 'pointer']) {
+        h.setActualTree(tree); h.ui.renderLayout();
+        const root = h.root.querySelectorAll('.dock-divider').find(node => node.dataset.dockPath === '[]');
+        if (input === 'keyboard') {
+          for (let i = 0; i < 40; i++) root.fire('keydown', { key: nestedFirst ? decrease : increase });
+        } else {
+          root.fire('pointerdown', { button: 0, pointerId: 1, [position]: 200 });
+          root.fire('pointermove', { pointerId: 1, [position]: nestedFirst ? -800 : 1200 });
+          root.fire('pointerup', { pointerId: 1 });
+          h.tick();
+        }
+        assert.deepEqual([h.a, h.b, h.c].map(p => Number.parseFloat(p.style[extent])),
+          [3 * minimum, minimum, minimum], axis + ' ' + input);
+        assert.ok(Math.abs(h.tree().ratio - expected) < 1e-8);
+        assert.equal(h.tree()[nestedFirst ? 'first' : 'second'].ratio, .05);
+        assert.equal(root.getAttribute('aria-valuenow'), String(Math.round(100 * expected)));
+        assert.equal(root.getAttribute(nestedFirst ? 'aria-valuemin' : 'aria-valuemax'), root.getAttribute('aria-valuenow'));
+      }
+    }
+  }
+});
+
+test('resize and blocked input preserve preferred ratios; the next effective move starts at the visible divider', t => {
+  const tree = { axis: 'columns', ratio: .95, first: { id: 'a' },
+    second: { axis: 'columns', ratio: .05, first: { id: 'b' }, second: { id: 'c' } } };
+  const h = dockHarness(t, { tree });
+  h.b.classList.remove('hidden'); h.c.classList.remove('hidden');
+  const resize = width => { h.root.clientWidth = width; h.observers[0](); h.tick(); };
+  const widths = () => [h.a, h.b, h.c].map(p => Math.round(Number.parseFloat(p.style.width) * 1000) / 1000);
+  h.ui.renderLayout();
+  const outer = h.root.querySelector('.dock-divider');
+  const move = delta => {
+    const start = Number.parseFloat(outer.style.left);
+    outer.fire('pointerdown', { button: 0, pointerId: 2, clientX: start });
+    outer.fire('pointermove', { pointerId: 2, clientX: start + delta });
+    outer.fire('pointerup', { pointerId: 2 }); h.tick();
+  };
+  for (const width of [296, 212]) {
+    resize(width);
+    const expected = Array(3).fill((width - 8) / 3);
+    assert.deepEqual(widths(), expected);
+    outer.fire('keydown', { key: 'ArrowLeft' });
+    move(75);
+    assert.deepEqual(widths(), expected);
+    assert.equal(h.tree(), tree);
+  }
+  resize(404);
+  assert.deepEqual(widths(), [204, 96, 96]);
+  assert.equal(outer.getAttribute('aria-valuenow'), '51');
+  outer.fire('keydown', { key: 'ArrowRight' }); move(5);
+  assert.equal(h.tree(), tree);
+  resize(4004);
+  assert.deepEqual(widths(), [3800, 96, 100]);
+  resize(404);
+  outer.fire('keydown', { key: 'ArrowLeft' });
+  assert.deepEqual(widths(), [194, 96, 106]);
+  h.setActualTree(tree); h.ui.renderLayout();
+  move(-12);
+  assert.deepEqual(widths(), [192, 96, 108]);
+  resize(296);
+  outer.fire('dblclick');
+  assert.equal(h.tree().ratio, .5);
+  assert.deepEqual(widths(), [96, 96, 96]);
+  resize(604);
+  assert.deepEqual(widths(), [300, 96, 200]);
+});
+
+test('a nested drop preview borrows available space and rejects a genuine one-pixel deficit', t => {
+  const h = dockHarness(t, { tree: { axis: 'columns', ratio: .1, first: { id: 'a' }, second: { id: 'b' } } });
+  h.b.classList.remove('hidden');
+  h.root.clientWidth = 295;
+  h.drag('c');
+  assert.deepEqual(h.drop(h.a, 1, 250), [false, false]);
+  h.root.clientWidth = 296;
+  const event = { dataTransfer: transfer(TAB), clientX: 1, clientY: 250 };
+  assert.equal(h.a.fire('dragover', event).defaultPrevented, true);
+  const preview = h.root.querySelector('.terminal-dock-preview');
+  assert.equal(preview.style.width, '96px');
+  assert.equal(h.a.fire('drop', event).defaultPrevented, true);
+  assert.equal(h.commits[0].tree.ratio, .1);
+  h.setActualTree(h.commits[0].tree); h.ui.renderLayout();
+  assert.equal(h.c.style.left, preview.style.left);
+  assert.equal(h.c.style.width, preview.style.width);
+});
+
+test('an in-flight resize invalidates a captured drag and updates keyboard bounds before the next frame', t => {
+  const tree = { axis: 'columns', ratio: .4, first: { id: 'a' },
+    second: { axis: 'columns', ratio: .5, first: { id: 'b' }, second: { id: 'c' } } };
+  const h = dockHarness(t, { tree });
+  h.root.clientWidth = 604; h.ui.renderLayout();
+  const outer = h.root.querySelector('.dock-divider');
+  outer.fire('pointerdown', { button: 0, pointerId: 1, clientX: 240 });
+  outer.fire('pointermove', { pointerId: 1, clientX: 300 });
+  h.root.clientWidth = 296; h.observers[0](); h.tick();
+  assert.equal(h.tree(), tree);
+  assert.equal(outer.hasPointerCapture(1), false);
+  outer.fire('pointermove', { pointerId: 1, clientX: 380 }); h.tick();
+  assert.equal(h.tree(), tree);
+  h.root.clientWidth = 604; h.observers[0]();
+  outer.fire('keydown', { key: 'ArrowRight' }); h.tick();
+  assert.ok(Math.abs(h.tree().ratio - .425) < 1e-8);
+  h.root.clientWidth = 296; h.observers[0]();
+  outer.fire('keydown', { key: 'ArrowRight' }); h.tick();
+  assert.ok(Math.abs(h.tree().ratio - .425) < 1e-8);
+  assert.equal(h.a.style.width, '96px');
+});
+
+test('release before the resize frame discards a drag based on the old viewport', t => {
+  const tree = { axis: 'columns', ratio: .4, first: { id: 'a' },
+    second: { axis: 'columns', ratio: .5, first: { id: 'b' }, second: { id: 'c' } } };
+  const h = dockHarness(t, { tree });
+  h.b.classList.remove('hidden'); h.c.classList.remove('hidden');
+  h.root.clientWidth = 604; h.ui.renderLayout();
+  const outer = h.root.querySelector('.dock-divider');
+  const widths = () => [h.a, h.b, h.c].map(p => Number.parseFloat(p.style.width));
+  assert.deepEqual(widths(), [240, 178, 178]);
+  outer.fire('pointerdown', { button: 0, pointerId: 1, clientX: 240 });
+  h.root.clientWidth = 296; h.observers[0]();
+  outer.fire('pointermove', { pointerId: 1, clientX: 300 });
+  outer.fire('pointerup', { pointerId: 1 });
+  h.tick();
+  assert.deepEqual(widths(), [96, 96, 96]);
+  assert.equal(h.tree(), tree);
+  h.root.clientWidth = 604; h.observers[0](); h.tick();
+  assert.deepEqual(widths(), [240, 178, 178]);
+});

@@ -140,6 +140,17 @@ async function stage(page, phase, sequence, completed, total, unit = 'bytes', st
   }, { phase, sequence, completed, total, unit, stale });
 }
 
+test('next-launch reminder with cancel sends one deferral without preparing or installing', async t => {
+  const page = await launch(t, 'dark');
+  if (!page) return;
+  await page.getByLabel('다음에 다시 알리기', { exact: true }).check();
+  await page.locator('#update-notice-cancel').click();
+  await page.locator(noticeSelector).waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.updateUiFixture.responses), [{ id: 'ui-notice', snooze: true }]);
+  assert.equal(await page.evaluate(() => window.updateUiFixture.prepares.length), 0);
+  assert.equal(await installs(page), 0);
+});
+
 test('preparation uses real event totals, ignores stale progress and does not install early', async t => {
   const page = await launch(t, 'dark');
   if (!page) return;

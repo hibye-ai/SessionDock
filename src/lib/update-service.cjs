@@ -361,19 +361,20 @@ class UpdateService {
     finally { if (this.startingChild === child) this.startingChild = null; this.busy = false; }
   }
 }
-const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 // Optional display metadata only; malformed data never blocks an update.
 function validUpdateNotes(value) {
   if(typeof value!=='string'||value.length>400||!value.isWellFormed()||/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value))return '';
   const lines=value.split('\n');
   return lines.length<=2&&lines.every(line=>line.trim().length>0)?value:'';
 }
-function createUpdateNotice({ getSettings, saveSettings, getStatus, getGeneration, now = Date.now, onNotice = () => {} }) {
+function createUpdateNotice({ getSettings, getStatus, getGeneration, onNotice = () => {} }) {
   let notice = null, sequence = 0;
+  // This instance belongs to the main process, not the current renderer or profile.
+  let snoozedThisRun = false;
   function current() {
     if (!notice) return null;
     const settings = getSettings(), status = getStatus();
-    if (updateLocation(settings) !== notice.folder || settings.updateSnoozeUntil > now() ||
+    if (settings.updateCheckOnStartup === false || updateLocation(settings) !== notice.folder ||
         status.folder !== notice.folder || status.candidate?.name !== notice.name ||
         status.candidate?.version !== notice.version || getGeneration() !== notice.generation) notice = null;
     return notice;
@@ -381,7 +382,8 @@ function createUpdateNotice({ getSettings, saveSettings, getStatus, getGeneratio
   return {
     publish(candidate, folder, generation) {
       const settings = getSettings(), status = getStatus();
-      if (!candidate || folder === '' || updateLocation(settings) !== folder || settings.updateSnoozeUntil > now() ||
+      if (snoozedThisRun || settings.updateCheckOnStartup === false || !candidate || folder === '' ||
+          updateLocation(settings) !== folder ||
           status.folder !== folder || status.candidate?.name !== candidate.name ||
           status.candidate?.version !== candidate.version || getGeneration() !== generation) return false;
       notice = { id: String(++sequence), name: candidate.name, version: candidate.version, folder, generation, notes:validUpdateNotes(candidate.notes) };
@@ -394,10 +396,10 @@ function createUpdateNotice({ getSettings, saveSettings, getStatus, getGeneratio
       if (typeof id !== 'string' || typeof snooze !== 'boolean') throw new Error('업데이트 알림 응답이 올바르지 않습니다.');
       const item = current();
       if (!item || item.id !== id) return null;
-      if (snooze) saveSettings({ updateSnoozeUntil: now() + SNOOZE_MS });
+      if (snooze) snoozedThisRun = true;
       notice = null;
       return { name:item.name, version:item.version, generation:item.generation };
     }
   };
 }
-module.exports = { UpdateService, updateLocation, parseVersion, compareVersions, runWorker, normalizeUpdateFolder, createUpdateNotice, SNOOZE_MS };
+module.exports = { UpdateService, updateLocation, parseVersion, compareVersions, runWorker, normalizeUpdateFolder, createUpdateNotice };

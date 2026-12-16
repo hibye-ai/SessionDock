@@ -1,25 +1,16 @@
-import { dockIds, dockMove, projectDock, dockRatio, dockEdge, normalizeDockSnapshot, dockSnapshot } from './terminal-docking.cjs';
+import { DOCK_MIN_PANE, dockIds, dockMove, projectDock, dockRatio, dockEdge, normalizeDockSnapshot, dockSnapshot } from './terminal-docking.cjs';
 
 const TYPE = 'application/x-sessiondock-tab';
 const SESSION_TYPE = 'application/x-sessiondock-session';
 const LABELS = { left: '왼쪽에 분할', right: '오른쪽에 분할', top: '위에 분할', bottom: '아래에 분할' };
-const MIN_WIDTH = 96, MIN_HEIGHT = 64;
 const place = (node, r) => { for (const [property, key] of [['left', 'x'], ['top', 'y'], ['width', 'width'], ['height', 'height']]) node.style[property] = `${r[key]}px`; };
 const clearPaneGeometry = pane => { for (const key of ['left', 'top', 'width', 'height']) pane.style.removeProperty(key); };
 function ratioAt(tree, path) {
   for (const part of path) tree = tree?.[part];
   return tree?.ratio;
 }
-function dividerLimits(area) {
-  const columns = area.axis === 'columns', extent = columns ? 'width' : 'height';
-  return { available: Math.max(1, area.parent[extent] - area[extent]), minimum: columns ? MIN_WIDTH : MIN_HEIGHT };
-}
-function clampDividerRatio(value, { available, minimum }) {
-  // Keep both minima when they fit (up to an exact half). Preserve the
-  // existing near-half adjustment range only if neither ratio can fit both.
-  const required = minimum / available;
-  const lower = required <= .5 ? Math.max(.05, required) : .45;
-  return Math.max(lower, Math.min(1 - lower, value));
+function clampDividerRatio(value, { minRatio, maxRatio }) {
+  return Math.max(minRatio, Math.min(maxRatio, value));
 }
 
 export function installTerminalDockUI(ctx) {
@@ -71,7 +62,7 @@ export function installTerminalDockUI(ctx) {
     try { normalizeDockSnapshot(dockSnapshot(tree, ids), ids.length); } catch { return null; }
     const { panes } = projectDock(tree, { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight });
     const area = panes.find(pane => pane.id === source);
-    return area && !panes.some(pane => pane.width < MIN_WIDTH || pane.height < MIN_HEIGHT) ? { tree, area } : null;
+    return area && !panes.some(pane => pane.width < DOCK_MIN_PANE.width || pane.height < DOCK_MIN_PANE.height) ? { tree, area } : null;
   };
   const sessionPlan = event => {
     const sessionId = ctx.sessionDragId?.();
@@ -156,6 +147,15 @@ export function installTerminalDockUI(ctx) {
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') {if(canDrag())ctx.endDrag();if(ctx.sessionDragId?.())ctx.endSessionDrag();clearPreview();} }, true);
   window.addEventListener('blur', () => { if (canDrag()) ctx.endDrag();if(ctx.sessionDragId?.())ctx.endSessionDrag(); });
+  function viewportChanged(width = root.clientWidth, height = root.clientHeight) {
+    const previous = dividerIndex.get('[]')?.parent;
+    return previous && (width !== previous.width || height !== previous.height);
+  }
+  function inputDivider(key) {
+    // A key or pointerdown can arrive before the resize frame.
+    if (viewportChanged()) { resizePending = false; renderLayout(); }
+    return dividerIndex.get(key);
+  }
   // Resize and pointer delivery share one frame. Keep the last movement even
   // if pointerup/lostpointercapture arrives before that frame is delivered.
   function schedule() {
@@ -163,7 +163,10 @@ export function installTerminalDockUI(ctx) {
     frame = requestAnimationFrame(() => {
       frame = null;
       const tree = ctx.tree(), changed = syncStructure(tree);
-      const pending = pendingRatio, resize = resizePending;
+      // Keep a completed gesture, but never persist a captured drag computed
+      // against stale geometry. A resize notification alone is not a change.
+      const interrupted = dividerDrag && viewportChanged();
+      const pending = interrupted ? null : pendingRatio, resize = resizePending || interrupted;
       pendingRatio = null;
       resizePending = false;
       const apply = tree && pending && pending.generation === structureGeneration &&
@@ -193,31 +196,41 @@ export function installTerminalDockUI(ctx) {
     divider.setAttribute('role', 'separator');
     divider.setAttribute('aria-orientation', columns ? 'vertical' : 'horizontal');
     divider.setAttribute('aria-label', columns ? '좌우 분할 크기' : '상하 분할 크기');
-    divider.setAttribute('aria-valuemin', '5');
-    divider.setAttribute('aria-valuemax', '95');
     divider.title = '드래그해 크기 조절 · 두 번 클릭하면 같은 크기로';
     divider.addEventListener('pointerdown', event => {
       if (event.button !== 0 || !ctx.tree() || dividerDrag) return;
       if (syncStructure(ctx.tree())) { renderLayout(true, true); return; }
-      const current = dividerIndex.get(key);
-      if (!current) return;
+      const current = inputDivider(key);
+      if (!current || current.minRatio === current.maxRatio) return;
       event.preventDefault();
       dividerDrag = { divider, pointerId: event.pointerId, generation: structureGeneration,
         path: current.path, start: columns ? event.clientX : event.clientY,
-        ratio: pendingRatio?.key === key ? pendingRatio.value : current.ratio,
-        ...dividerLimits(current) };
+        ratio: pendingRatio?.key === key ? pendingRatio.value : current.displayRatio, area: current };
       divider.setPointerCapture(event.pointerId);
     });
     const dragging = event => dividerDrag?.divider === divider && dividerDrag.pointerId === event.pointerId;
     divider.addEventListener('pointermove', event => {
       if (!dragging(event)) return;
       const delta = (columns ? event.clientX : event.clientY) - dividerDrag.start;
-      const value = clampDividerRatio(dividerDrag.ratio + delta / dividerDrag.available, dividerDrag);
+      const area = dividerDrag.area;
+      const value = clampDividerRatio(dividerDrag.ratio + delta / area.available, area);
+      // Pressing against a bound must not replace a more extreme saved ratio.
+      if (value === dividerIndex.get(key)?.displayRatio) { pendingRatio = null; return; }
       pendingRatio = { key, generation: dividerDrag.generation, path: dividerDrag.path, value,
         baseRatio: ratioAt(ctx.tree(), dividerDrag.path) };
       schedule();
     });
-    const finish = event => { if (dragging(event)) dividerDrag = null; };
+    const finish = event => {
+      if (!dragging(event)) return;
+      if (viewportChanged()) {
+        pendingRatio = null;
+        resizePending = true;
+        cancelDividerDrag();
+        schedule();
+        return;
+      }
+      dividerDrag = null;
+    };
     divider.addEventListener('pointerup', finish);
     divider.addEventListener('pointercancel', finish);
     divider.addEventListener('lostpointercapture', finish);
@@ -227,11 +240,13 @@ export function installTerminalDockUI(ctx) {
         || event.isComposing || event.keyCode === 229) return;
       const keys = columns ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
       if (!keys.includes(event.key)) return;
-      const current = dividerIndex.get(key);
+      const current = inputDivider(key);
       if (!current) return;
       event.preventDefault();
-      const ratio = pendingRatio?.key === key ? pendingRatio.value : current.ratio;
-      updateRatio(current.path, clampDividerRatio(ratio + (event.key === keys[0] ? -.025 : .025), dividerLimits(current)));
+      const ratio = pendingRatio?.key === key ? pendingRatio.value : current.displayRatio;
+      const value = clampDividerRatio(ratio + (event.key === keys[0] ? -.025 : .025), current);
+      if (value === current.displayRatio) { pendingRatio = null; return; }
+      updateRatio(current.path, value);
     });
     divider.addEventListener('dblclick', () => {
       const current = dividerIndex.get(key);
@@ -253,8 +268,10 @@ export function installTerminalDockUI(ctx) {
       }
       return;
     }
+    const width = root.clientWidth, height = root.clientHeight;
+    if (dividerDrag && viewportChanged(width, height)) { pendingRatio = null; cancelDividerDrag(); }
     dividerIndex = new Map();
-    const layout = projectDock(tree, { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight }, 4, [], dividerIndex);
+    const layout = projectDock(tree, { x: 0, y: 0, width, height }, 4, [], dividerIndex);
     const connections = ctx.connections();
     for (const area of layout.panes) { const c = connections.get(area.id); if (c) place(c.pane, area); }
     if (rebuild) {
@@ -277,7 +294,9 @@ export function installTerminalDockUI(ctx) {
         root.append(node);
       } else if (rebuild && !root.contains(node)) root.append(node);
       place(node, area);
-      node.setAttribute('aria-valuenow', String(Math.round(area.ratio * 100)));
+      node.setAttribute('aria-valuemin', String(Math.round(area.minRatio * 100)));
+      node.setAttribute('aria-valuemax', String(Math.round(area.maxRatio * 100)));
+      node.setAttribute('aria-valuenow', String(Math.round(area.displayRatio * 100)));
     }
     ctx.fit();
   }

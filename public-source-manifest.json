@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "6461a6b1e0fef84fea7291d4edcdebdeabee16ad26fd0f756db2a8a91094461a"
+      "sha256": "a4de3f1d8992e5174bd5d5b2bd5f908fdb2c783af0554f7f416b4ddbb0b9156a"
     },
     {
       "path": "assets/automation/python_bridge.py",
@@ -286,7 +286,7 @@
     },
     {
       "path": "src/lib/batch-service.cjs",
-      "sha256": "b117d211495f6e9171ee077d7361e9f65c28274494cba781748f2e28d54b7b40"
+      "sha256": "da2542e6f3d4b8ee4d57447801f0da70cbd07de4195f6fa849a0561d8a2ba830"
     },
     {
       "path": "src/lib/batch-terminal.cjs",
@@ -473,7 +473,7 @@
     },
     {
       "path": "src/lib/update-service.cjs",
-      "sha256": "1a1cd2d623436e375fe0c53e3eb251603ca5b4aa4c169391e490b61b795612ff"
+      "sha256": "4093f014a175ba4b6733c4ff4600561006954e2c629367db9319e7bd22a39572"
     },
     {
       "path": "src/lib/window-caption.cjs",
@@ -501,7 +501,7 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "c883c7cb1bff4862db10afe56ed8467dc260b1fc1c667725dd341d3160ff97c4"
+      "sha256": "b9ac600be2ec1a18eb782bd3673b684a667abd4b272fde39f9ad72ebf3ecc49d"
     },
     {
       "path": "src/preload.cjs",
@@ -561,7 +561,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "1d9ccf47bb452c840533a6f5d6fb3cd303eae745426399058255fbc735ac5b88"
+      "sha256": "0bd2cee1cadacdc761be42ffe0873d21f9c0eaa7716408789bdbf7ee2f613357"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",
@@ -621,11 +621,11 @@
     },
     {
       "path": "src/renderer/terminal-dock-ui.js",
-      "sha256": "78b7de8040eb7d90bad51700a155f49a2d15fd10ed404614ff478e69f84231c6"
+      "sha256": "76f5f1180faafeca08b1c43d7bd8b36f9925ab8babdf109b38215d0596144466"
     },
     {
       "path": "src/renderer/terminal-docking.cjs",
-      "sha256": "a13faaf09f6ae8570ae6dea3db40ad663e3c49e64d9f0054731125677b7d928b"
+      "sha256": "f0c22b63c7bfb70a1d0a57612b47eb5821846f88d9dd3e861591da74eb61bfad"
     },
     {
       "path": "src/renderer/terminal-gutter-addon.js",
@@ -653,7 +653,7 @@
     },
     {
       "path": "src/renderer/update-error-feedback.cjs",
-      "sha256": "8da6024a34d552d848763ea8794708b930329741218f8115ae5cb2b4a5197af3"
+      "sha256": "816f6617a7351e13c1c56afb65b14adcfc196b488aecc2a4874d1aa4e2e61d0e"
     },
     {
       "path": "src/renderer/windterm-shortcuts.cjs",
@@ -673,7 +673,7 @@
     },
     {
       "path": "tests/batch-timing.test.cjs",
-      "sha256": "e1f29bbce5d581843c73dcb63c2f6f69acf2c245ebdaea41dd5fb3931fd58980"
+      "sha256": "2b862bd515e12b3fad66b6fce6eb4e34fd5764c2e551c0f1ec3137ac404aa510"
     },
     {
       "path": "tests/browser/automation-flow.test.cjs",
@@ -807,7 +807,7 @@
     },
     {
       "path": "tests/update-internet.test.cjs",
-      "sha256": "4c225bbe4730ee16cd3bb8f52eb80d95bf73e4e52583ccb60e2435a466becb0c"
+      "sha256": "5538e05d2f141e29fd2add7780007081c15fdcc7f1b702b661fa662b8cc1da6b"
     },
     {
       "path": "tests/update-service.test.cjs",

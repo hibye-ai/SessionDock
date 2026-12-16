@@ -149,8 +149,8 @@ test('mixed literal and regexp patterns keep earliest completion, index, ties an
   }), { index: 1, text: '😀', value: '😀', caseIndex: 0 });
 });
 
-function launchPrompt(t, split) {
-  const sent = [];
+function launchPrompt(t, split, timing = {}) {
+  const sent = [], sentAt = [];
   const service = new BatchService({ connectionFactory: ({ emit }) => {
     const data = part => emit({ type: 'data', id: 'mock', data: Buffer.from(part) });
     return {
@@ -163,6 +163,7 @@ function launchPrompt(t, split) {
       },
       input(_id, value) {
         const command = value.trim();
+        sentAt.push(performance.now());
         sent.push(command);
         const parts = split(command)[Symbol.iterator]();
         const next = () => {
@@ -181,10 +182,11 @@ function launchPrompt(t, split) {
   const job = service.job = { id: 'job', active: true, bytes: 0, counts: { queued: 1 }, rows: [row], groupNames: [] };
   const group = {
     commands: ['alpha', 'beta'], setup: [], profile: {}, prompt: '#', completion: 'prompt', stopOnError: true,
-    commandDelayMs: 2, quietMs: 20, loginTimeoutMs: 1000, connectTimeoutMs: 1000, timeoutMs: 1000, responseTimeoutMs: 500
+    commandDelayMs: 2, quietMs: 20, loginTimeoutMs: 1000, connectTimeoutMs: 1000, timeoutMs: 1000, responseTimeoutMs: 500,
+    ...timing
   };
   const done = service.runRow(job, row, group).then(() => { job.active = false; });
-  return { row, sent, done };
+  return { service, job, group, row, sent, sentAt, done };
 }
 
 test('prompt mode handles incremental complete lines and split ANSI/CRLF without changing output', async t => {
@@ -205,6 +207,88 @@ test('an ordinary delayed device error after a prompt prevents the next command'
   assert.equal(row.status, 'error');
   assert.equal(row.failureCode, 'DEVICE_COMMAND_ERROR');
   assert.deepEqual(sent, ['alpha']);
+});
+
+test('runRow: spacing, interruption and retry', { concurrency: 6 }, async t => {
+  const timing = { completion: 'prompt', commandDelayMs: 3000,
+    timeoutMs: 1000, responseTimeoutMs: 1000, quietMs: 100 };
+  const ok = command => ['\r\n' + command + '\r\nOK\r\nR#'];
+  const cases = [['prompt', 1000], ['prompt', 3000], ['quiet', 3000]];
+  const checks = cases.map(([completion, commandDelayMs]) =>
+    t.test(completion + ' ' + commandDelayMs + 'ms: send once, in order', async t => {
+      const { row, sent, sentAt, done } = launchPrompt(t, ok, { ...timing, completion, commandDelayMs });
+      await done;
+      assert.equal(row.status, 'success', row.message);
+      assert.deepEqual(sent, ['alpha', 'beta']);
+      assert.ok(sentAt[1] - sentAt[0] >= commandDelayMs);
+      assert.deepEqual(row.outputs.map(item => item.index), [1, 2]);
+      assert.equal(row.commandIndex, 2);
+      if (completion === 'prompt') {
+        assert.deepEqual(row.outputs.map(item => item.timing.completion), ['prompt', 'prompt']);
+      }
+    }));
+
+  for (const action of ['cancel', 'late error']) {
+    checks.push(t.test('prompt gap: ' + action, async t => {
+      const { service, row, sent, done } = launchPrompt(t, ok, timing);
+      let fired = false;
+      service.emit = () => {
+        if (fired || row.status !== 'running' || row.phase !== '명령 간 대기') return;
+        fired = true;
+        queueMicrotask(() => {
+          if (action === 'cancel') service.cancel();
+          else service.onEvent({ type: 'data', id: row.connectionId,
+            data: Buffer.from('\r\n% invalid input\r\nR#') });
+        });
+      };
+      await done;
+      assert.ok(fired);
+      assert.deepEqual(sent, ['alpha']);
+      assert.equal(row.commandIndex, 1);
+      assert.equal(row.outputs[0].timing.completion, 'prompt');
+      if (action === 'cancel') assert.equal(row.status, 'cancelled');
+      else {
+        assert.equal(row.status, 'error');
+        assert.equal(row.failureCode, 'DEVICE_COMMAND_ERROR');
+        assert.match(row.outputs[0].output, /invalid input/);
+      }
+    }));
+  }
+
+  checks.push(t.test('prompt: only beta is unconfirmed and planned for resend', async t => {
+    const { job, group, row, sent, sentAt, done } = launchPrompt(t,
+      command => command === 'alpha' ? ok(command) : [], { ...timing, responseTimeoutMs: 500 });
+    await done;
+    assert.equal(row.status, 'error');
+    assert.equal(row.failureCode, 'FIRST_RESPONSE_TIMEOUT');
+    assert.deepEqual(sent, ['alpha', 'beta']);
+    assert.ok(sentAt[1] - sentAt[0] >= timing.commandDelayMs);
+    assert.equal(row.commandIndex, 2);
+    assert.deepEqual(row.outputs.map(item => item.timing.completion), ['prompt', 'stopped']);
+
+    const { failedSnapshot, retryPlan } = require('../src/lib/batch-retry.cjs');
+    const source = { ...job, concurrency: 1, credentialBindings: new Map(),
+      groups: [{ ...group, index: 0, name: row.group, profile: { protocol: row.protocol } }],
+      rows: [{ ...row, groupIndex: 0 }] };
+    source.failed = failedSnapshot(source);
+    const { plan } = retryPlan(source, { choices: [{ id: row.id, action: 'resend' }] });
+    assert.deepEqual(plan.groups.map(g => g.commands), [['beta']]);
+    assert.deepEqual(plan.devices.map(d => d.groupIndex), [0]);
+  }));
+  await Promise.all(checks);
+});
+
+test('a device error on the second command identifies that command, not its completed predecessor', async t => {
+  const { row, sent, done } = launchPrompt(t, command => [
+    '\r\n' + command + '\r\n' + (command === 'alpha' ? 'OK' : '% invalid input') + '\r\nR#'
+  ]);
+  await done;
+  assert.equal(row.status, 'error');
+  assert.equal(row.failureCode, 'DEVICE_COMMAND_ERROR');
+  assert.deepEqual(sent, ['alpha', 'beta']);
+  assert.equal(row.commandIndex, 2);
+  assert.equal(row.outputs[0].timing.completion, 'prompt');
+  assert.equal(row.outputs[1].timing.completion, 'stopped');
 });
 
 test('map-only connection lookups preserve active-state and retired-profile contracts', () => {

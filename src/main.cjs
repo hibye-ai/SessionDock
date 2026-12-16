@@ -54,11 +54,36 @@ const legacyOutput = !app.isPackaged && process.env.SESSIONDOCK_TEST_OUTPUT_MODE
 let quitting = false;
 let quitReady = false;
 let quitPending = false, updateExitPending = false;
-const batchChangesBlocked = () => quitting || quitPending || updateShutdown || updateExitPending || !window || window.isDestroyed();
-async function requireConfirmedBatchSaves() {
-  const result = await batch?.waitForManualSaves();
-  if (result?.timedOut) throw new Error('일괄 결과 파일 저장이 아직 끝나지 않았습니다. 저장이 끝난 뒤 다시 시도해 주세요.');
-  if (result?.failed) throw new Error('일괄 결과 파일을 저장하지 못했습니다. 결과를 다시 저장한 뒤 시도해 주세요.');
+const exitInProgress = () => quitting || quitPending || updateShutdown || updateExitPending;
+const batchChangesBlocked = () => exitInProgress() || !window || window.isDestroyed();
+async function requireConfirmedBatchSaves(snapshot, stillCurrent = () => true) {
+  if (!batch) return true;
+  const result = await batch.waitForManualSaves(undefined, snapshot.manual);
+  const pending = '일괄 결과 파일 저장이 아직 끝나지 않았습니다. 저장이 끝난 뒤 다시 시도해 주세요.';
+  const failed = '일괄 결과 TXT 자동 저장에 실패했습니다. 전체 TXT로 다시 저장한 뒤 시도해 주세요.';
+  if (result.timedOut) throw new Error(pending);
+  if (result.failed) throw new Error('일괄 결과 파일을 저장하지 못했습니다. 결과를 다시 저장한 뒤 시도해 주세요.');
+  if (!stillCurrent()) return false;
+
+  // Discard approval covers only earlier failures and this exit attempt.
+  // Keep all snapshots until final close in case another operation fails.
+  const hasNewFailure = () => [...batch.failedAutoSaves()].some(id => !snapshot.failedAuto.has(id));
+  if (hasNewFailure()) throw new Error(failed);
+  const count = batch.failedAutoSaves().size;
+  if (count) {
+    const answer = await dialog.showMessageBox(window, {
+      type: 'warning', title: '미저장 일괄 결과 확인',
+      message: `자동 저장하지 못한 일괄 결과 ${count}건을 폐기하시겠습니까?`,
+      detail: '돌아가서 전체 TXT로 다시 저장할 수 있습니다. 이미 저장한 파일은 삭제하지 않습니다.',
+      buttons: ['돌아가기', updateExitPending ? '폐기 후 업데이트' : '폐기 후 종료'], defaultId: 0, cancelId: 0
+    });
+    if (answer.response !== 1 || !stillCurrent()) return false;
+    if (hasNewFailure()) throw new Error(failed);
+  }
+  const auto = await batch.finishAutoSavesForExit();
+  if (auto.timedOut) throw new Error(pending);
+  if (auto.failed || hasNewFailure()) throw new Error(failed);
+  return true;
 }
 let serviceShutdown;
 function shutdownServices() {
@@ -67,10 +92,9 @@ function shutdownServices() {
 }
 app.on('second-instance', () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
 const requests = new Map();
-// A batch job owns its own prompt: its multifactor question must survive a renderer
-// reload (the job is still running and its own owner answers it), so it is never
-// rejected by `rejectStaleRequests` and never cancelled by a document retirement.
+// The job survives navigation; a question only belongs to its answering document.
 const BATCH_REQUEST_OWNER = 'batch';
+let batchPromptPage = 'offline';
 const selectedScripts = new Set(), selectedAutomationOutputs = new Set();
 let activeCrtImport, folderSharedExport;
 function retireFileSelections() {
@@ -213,7 +237,7 @@ function staleOwnerError() {
 // The gate every connection-creating path passes through: after the last await and
 // before the transport allocates a socket.
 function startOwnedConnect(ownerEpoch, start) {
-  if (updateShutdown) throw new Error('업데이트 종료 정리가 진행 중입니다.');
+  if (exitInProgress()) throw new Error('종료 정리가 진행 중입니다.');
   if (!ownerIsCurrent(ownerEpoch) || !window || window.isDestroyed()) throw staleOwnerError();
   const result = start();
   if (result && typeof result.id === 'string') {
@@ -227,16 +251,25 @@ function startOwnedConnect(ownerEpoch, start) {
   }
   return result;
 }
-// Prompts the retired document can never answer are settled with an explicit code.
-// A batch prompt belongs to the job's own owner, so it is never touched here: only
-// the batch can cancel its own multifactor question.
-function rejectStaleRequests() {
+function batchPageError() {
+  const error = new Error('화면이 변경되어 일괄 인증을 취소했습니다. 해당 행을 다시 실행해 주세요.');
+  error.code = 'RENDERER_GONE';
+  return error;
+}
+function rejectPrompt(id, error) {
+  const request = requests.get(id);
+  if (!request) return;
+  requests.delete(id);
+  clearTimeout(request.timer);
+  request.reject(error);
+  try { send({ type: 'prompt-expired', requestId: id }); }
+  catch { /* The retiring document may no longer accept notifications. */ }
+}
+function rejectStaleRequests(batchOnly = false) {
   for (const [id, request] of requests) {
-    if (request.epoch === BATCH_REQUEST_OWNER || request.epoch === rendererEpoch) continue;
-    requests.delete(id);
-    clearTimeout(request.timer);
-    if (window && !window.isDestroyed()) window.webContents.send('app:event', { type: 'prompt-expired', requestId: id });
-    try { request.reject(staleOwnerError()); } catch { /* already settled */ }
+    if (request.epoch === BATCH_REQUEST_OWNER) {
+      if (batchPromptPage !== 'ready' || request.replyEpoch !== rendererEpoch) rejectPrompt(id, batchPageError());
+    } else if (!batchOnly && request.epoch !== rendererEpoch) rejectPrompt(id, staleOwnerError());
   }
 }
 function retireRendererPage(reason) {
@@ -288,12 +321,15 @@ function retireRendererPage(reason) {
   }
   return retired;
 }
-function expireBatchPrompts(event){for(const [id,request] of requests){if(request.connectionId!==event.id)continue;requests.delete(id);clearTimeout(request.timer);if(window&&!window.isDestroyed())window.webContents.send('app:event',{type:'prompt-expired',requestId:id});request.reject(new Error('일괄 연결이 종료되었습니다.'));}}
+function expireBatchPrompts(event) {
+  for (const [id, request] of requests) {
+    if (request.epoch === BATCH_REQUEST_OWNER && request.connectionId === event.id) {
+      rejectPrompt(id, new Error('일괄 연결이 종료되었습니다.'));
+    }
+  }
+}
 const ask = prompt => new Promise((resolve, reject) => {
   const requestId = crypto.randomUUID();
-  // Ownership of the question. A batch question belongs to its job (which outlives a
-  // renderer reload and cancels itself), every other question belongs to the document
-  // that opened the connection (V9-M-05).
   const isBatch = prompt?.batch === true;
   const epoch = isBatch ? BATCH_REQUEST_OWNER : ownerEpochOf(prompt?.connectionId);
   if (!window || window.isDestroyed() || !window.webContents ||
@@ -305,18 +341,17 @@ const ask = prompt => new Promise((resolve, reject) => {
       new Set(prompt.fields).size !== prompt.fields.length || prompt.fields.some(name => !['username','password','passphrase'].includes(name)))) {
     return reject(new Error('인증 요청이 올바르지 않습니다.'));
   }
+  if (isBatch && (batchPromptPage !== 'ready' || window.webContents.isDestroyed?.())) return reject(batchPageError());
   const ownerWebContents = window.webContents, replyEpoch = rendererEpoch;
   const timer = setTimeout(() => {
-    requests.delete(requestId); send({ type: 'prompt-expired', requestId });
-    // A fixed code, so a prompt deadline is never reported as a credential
-    // rejection or as a generic connection failure.
     const error = new Error('인증 응답 대기 시간이 초과되었습니다. 다시 연결해 주세요.');
     error.code = 'AUTH_RESPONSE_TIMEOUT';
-    reject(error);
+    rejectPrompt(requestId, error);
   }, 120000);
   requests.set(requestId, { resolve, reject, timer, connectionId: prompt.connectionId, epoch,
     ownerWebContents, replyEpoch, kind: prompt.kind, fields: prompt.fields, deadline: Date.now() + 120000 });
-  send({ type: 'prompt', requestId, ...prompt });
+  try { send({ type: 'prompt', requestId, ...prompt }); }
+  catch (error) { rejectPrompt(requestId, isBatch ? batchPageError() : error); }
 });
 function authorized(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame?.url !== pageUrl) throw new Error('허용되지 않은 요청입니다.');
@@ -335,7 +370,7 @@ function handle(channel, callback, options = {}) {
   ipcMain.handle(channel, async (event, ...args) => {
     authorized(event);
     if (options.mainFrame && (!window.webContents.mainFrame || event.senderFrame !== window.webContents.mainFrame)) return false;
-    if ((updateShutdown || quitting) && /^(ssh:(connect|quick-connect|address-connect)|batch:start|automation:(start|python)|settings:save|update:)/.test(channel)) throw new Error('종료 정리가 진행 중입니다.');
+    if (exitInProgress() && /^(ssh:(connect|quick-connect|address-connect)|batch:(start|preview)|automation:(start|python)|settings:save|update:)/.test(channel)) throw new Error('종료 정리가 진행 중입니다.');
     if (!smallIpcArgs(args) && JSON.stringify(args).length > 2 * 1024 * 1024) {
       // Still pass a credential reply through the request-owner checks so the
       // associated prompt is consumed instead of lingering until its TTL.
@@ -442,6 +477,7 @@ function installHandlers() {
     // Starting replaces the current result, which may still need to be
     // saved again if the pending quit is abandoned after a write error.
     if (batchChangesBlocked()) throw new Error('종료 준비 중에는 새 일괄 작업을 시작할 수 없습니다.');
+    if (batch.hasManualSaves()) throw new Error('일괄 결과 파일 저장이 아직 끝나지 않았습니다. 저장이 끝난 뒤 다시 시도해 주세요.');
     return batch.start(token,options);
   });
   handle('batch:open-results',async (...args)=>{
@@ -455,7 +491,15 @@ function installHandlers() {
     return !(await shell.openPath(directory));
   });
   handle('batch:summary',()=>batch.summary());
-  handle('batch:cancel',()=>batch.cancel());
+  handle('batch:cancel', () => {
+    const cancelled = batch.cancel();
+    if (cancelled) {
+      for (const [id, request] of requests) {
+        if (request.epoch === BATCH_REQUEST_OWNER) rejectPrompt(id, new Error('일괄 작업을 취소했습니다.'));
+      }
+    }
+    return cancelled;
+  });
   handle('batch:rows',input=>batch.rows(input||{}));
   handle('batch:detail',input=>batch.detail(input||{}));
   handle('batch:list-templates',()=>store.batchTemplateSnapshot());
@@ -475,8 +519,8 @@ function installHandlers() {
   handle('automation:jobs',()=>automation.listJobs());
   handle('automation:cancel',id=>automation.cancel(id));
   const checkOutput=async input=>{if(input.outputFile){if(!selectedAutomationOutputs.has(path.resolve(input.outputFile)))throw new Error('결과 저장 위치를 먼저 선택해 주세요.');await checkOutputPath(input.outputFile);}};
-  handle('automation:start',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||updateShutdown)throw staleOwnerError();return automation.start(input);});
-  handle('automation:python',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||updateShutdown)throw staleOwnerError();if(!selectedScripts.has(path.resolve(input.scriptPath||'')))throw new Error('실행할 Python 파일을 먼저 선택해 주세요.');return automation.startPython(input);});
+  handle('automation:start',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||exitInProgress())throw staleOwnerError();return automation.start(input);});
+  handle('automation:python',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||exitInProgress())throw staleOwnerError();if(!selectedScripts.has(path.resolve(input.scriptPath||'')))throw new Error('실행할 Python 파일을 먼저 선택해 주세요.');return automation.startPython(input);});
   handle('automation:choose-python', async () => {
     const epoch = rendererEpoch;
     const result = await dialog.showOpenDialog(window, { title: 'Python 스크립트 선택', properties: ['openFile'], filters: [{ name: 'Python', extensions: ['py'] }] });
@@ -517,6 +561,7 @@ function installHandlers() {
   handle('folders:windterm-repair', revision => store.repairWindTermFolders(revision));
   handle('app:bootstrap', () => ({ folders: store.listFolders(), sessions: [...store.listSessions(), ...shared.listSessions()], sharedSources: shared.listSources(), snippets: store.listSnippets(), credentials: store.listCredentials(), settings: store.getSettings(), windowState: windowState(), defaultLogDirectory: path.join(app.getPath('userData'),'logs'), version: app.getVersion(), encryptionAvailable: safeStorage.isEncryptionAvailable(), defaultConfigPath, testMode: !app.isPackaged && !!process.env.SESSIONDOCK_TEST_USER_DATA }));
   handle('app:renderer-ready', () => {
+    if (batchPromptPage === 'committed') batchPromptPage = 'ready';
     updateRestartReceipt?.rendererReady();
     updater?.startupReady('renderer');
     return true;
@@ -627,10 +672,10 @@ function installHandlers() {
       const normalized = await normalizeUpdateFolder(runWorker, updater.pythonExecutable, updater.helperPath, input.updateDirectory);
       input = {...input, updateDirectory:normalized.folder};
     }
-    if (!ownerIsCurrent(epoch) || updateShutdown || quitting || saveGeneration !== settingsSaveGeneration) throw staleOwnerError();
+    if (!ownerIsCurrent(epoch) || exitInProgress() || saveGeneration !== settingsSaveGeneration) throw staleOwnerError();
     if (updater?.installPending && changesSource) throw new Error('업데이트 설치 준비를 먼저 취소해 주세요.');
     const next = store.saveSettings(input);
-    if (changesSource || updateLocation(next) !== updateLocation(previous) || !next.updateCheckOnStartup || next.updateSnoozeUntil > Date.now()) {
+    if (changesSource || updateLocation(next) !== updateLocation(previous) || !next.updateCheckOnStartup) {
       startupUpdateGeneration++;
       updater?.cancelStartupCheck();
       updateNotice.clear();
@@ -675,19 +720,20 @@ function installHandlers() {
     if (quitPending || updateExitPending || updater.status().busy) throw new Error('업데이트 또는 종료 작업이 진행 중입니다.');
     if (!updater.prepared) throw new Error('업데이트가 준비되지 않았습니다.');
     const epoch=rendererEpoch, generation=updater.generation, prepared=updater.prepared;
-    updater.confirming = true;
-    let confirmed;
-    try { confirmed = await dialog.showMessageBox(window, {type:'question',title:'업데이트 후 다시 시작',message:'열린 연결과 작업을 종료하고 업데이트하시겠습니까?',buttons:['나중에','업데이트 후 다시 시작'],defaultId:0,cancelId:0}); }
-    finally { updater.confirming = false; }
-    if (confirmed.response !== 1 || quitting || quitPending || !ownerIsCurrent(epoch)) return false;
-    if (generation !== updater.generation || prepared !== updater.prepared) throw new Error('업데이트가 변경되었습니다. 다시 확인해 주세요.');
-    updateExitPending=true;
-    try {
-      // Wait before creating the installer or closing the batch service. A
-      // failed or slow save leaves the running app and its recovery data intact.
-      await requireConfirmedBatchSaves();
+    const current=()=>{
       if (quitting || quitPending || !ownerIsCurrent(epoch)) return false;
       if (generation !== updater.generation || prepared !== updater.prepared) throw new Error('업데이트가 변경되었습니다. 다시 확인해 주세요.');
+      return true;
+    };
+    updateExitPending=true;
+    try {
+      updater.confirming=true;
+      try {
+        const snapshot=batch?.captureExitSaves();
+        const confirmed=await dialog.showMessageBox(window, {type:'question',title:'업데이트 후 다시 시작',message:'열린 연결과 작업을 종료하고 업데이트하시겠습니까?',buttons:['나중에','업데이트 후 다시 시작'],defaultId:0,cancelId:0});
+        if (confirmed.response !== 1 || !current()) return false;
+        if (!await requireConfirmedBatchSaves(snapshot, current) || !current()) return false;
+      } finally { updater.confirming=false; }
       const runner=await updater.install({profileArg:requestedUserData ? '--user-data-dir='+path.resolve(requestedUserData) : '', theme:store.getSettings().theme});
       if (quitting || quitPending || !ownerIsCurrent(epoch)) { await runner.cancel(); throw staleOwnerError(); }
       try { runner.assertReady(); } catch(error) { await runner.cancel(); throw error; }
@@ -908,8 +954,13 @@ function createWindow() {
     const isMainFrame = details?.isMainFrame !== false;
     if (!isMainFrame || details?.isSameDocument) return;
     rendererEpoch++;
+    batchPromptPage = 'loading';
+    rejectStaleRequests(true);
     retireFileSelections();
     updater?.startupRendererUnready();
+  });
+  window.webContents.on('did-navigate', (event, url) => {
+    if (batchPromptPage === 'loading' && (url ?? event?.url) === pageUrl) batchPromptPage = 'committed';
   });
   window.webContents.on('did-finish-load', () => {
     // The new page starts with no tabs, so it cannot adopt the previous page's
@@ -926,12 +977,14 @@ function createWindow() {
     // without waiting for a `did-finish-load` that will never arrive (V9-M-05).
     if (isMainFrame === false || errorCode === -3 /* ERR_ABORTED: a newer load superseded this one */) return;
     if (url && url !== pageUrl) return;
+    batchPromptPage = 'offline';
     const retired = retireRendererPage('navigation-failure');
     if (retired.length) console.warn(`Renderer load failed (${errorDescription}): retired ${retired.length} connection(s).`);
   });
   window.webContents.on('render-process-gone', (_event, details) => {
     // A crashed renderer leaves the same orphans; the next page cannot adopt them.
     rendererEpoch++;
+    batchPromptPage = 'offline';
     retireFileSelections();
     updater?.startupRendererUnready();
     const retired = retireRendererPage('crash');
@@ -943,25 +996,8 @@ function createWindow() {
     updateRestartReceipt?.shown();
     updater?.startupReady('window');
   });
-  window.on('close', event => {
-    if (quitPending) { event.preventDefault(); return; }
-    const connections = ssh.listConnections().filter(c => ['connected', 'connecting'].includes(c.status));
-    const batchRunning=batch?.summary()?.active;
-    if ((connections.length||batchRunning) && store.getSettings().confirmAppExit && !window.forceClose) {
-      event.preventDefault();
-      if (window.closePrompt) return;
-      const target = window; target.closePrompt = true;
-      dialog.showMessageBox(target, { type: 'question', title: 'SessionDock 종료', message: `${batchRunning?'실행 중인 일괄 작업을 취소하고 ':''}${connections.length}개의 연결을 종료한 뒤 앱을 닫으시겠습니까?`, buttons: ['돌아가기', '연결 종료 후 닫기'], defaultId: 0, cancelId: 0 }).then(answer => { if (answer.response === 1 && !target.isDestroyed()) { target.forceClose = true; target.close(); } }).finally(() => { target.closePrompt = false; });
-      return;
-    }
-    if (!quitting && (batch?.hasManualSaves() || updateExitPending)) {
-      // Keep the last window usable until the confirmed save can be finished
-      // or the user has been told why quitting was abandoned.
-      event.preventDefault();
-      app.quit();
-    }
-  });
-  window.on('closed', () => { retireFileSelections();screenReader?.close();terminalOutput?.close(); if (!quitting) void updater?.close(); shutdownServices(); for (const request of requests.values()) { clearTimeout(request.timer); request.reject(new Error('앱이 종료되었습니다.')); } requests.clear(); window = null; });
+  window.on('close', requestOrdinaryQuit);
+  window.on('closed', () => { retireFileSelections();screenReader?.close();terminalOutput?.close(); for (const request of requests.values()) { clearTimeout(request.timer); request.reject(new Error('앱이 종료되었습니다.')); } requests.clear(); window = null; });
   window.loadURL(pageUrl);
 }
 app.whenReady().then(() => {
@@ -1035,23 +1071,41 @@ app.whenReady().then(() => {
   folderSharedExport = require('./lib/folder-shared-export-ipc.cjs').registerFolderSharedExport({handle,dialog,getWindow:()=>window,store,protectedFiles:()=>protectedOutputFiles(),sharedSourceFiles:()=>shared.listSources().map(source=>source.path),owner:()=>rendererEpoch,isShuttingDown:()=>updateShutdown||quitting});
   installHandlers(); createWindow();
   sharedStartup.start();
-  updateNotice = createUpdateNotice({ getSettings:()=>store.getSettings(), saveSettings:input=>store.saveSettings(input), getStatus:()=>updater.status(), getGeneration:()=>updater.generation, onNotice:()=>sendDirect({type:'update-notice'}) });
+  updateNotice = createUpdateNotice({ getSettings:()=>store.getSettings(), getStatus:()=>updater.status(), getGeneration:()=>updater.generation, onNotice:()=>sendDirect({type:'update-notice'}) });
   if(store.getSettings().updateCheckOnStartup) {
     const folder=updateLocation(store.getSettings()), startupGeneration=startupUpdateGeneration;
     if (folder !== '') updater.scheduleStartupCheck(folder, result => {
       if (startupGeneration === startupUpdateGeneration) updateNotice.publish(result.candidate, folder, result.generation);
     }, () => {
       const settings = store.getSettings();
-      return !!settings.updateCheckOnStartup && !(settings.updateSnoozeUntil > Date.now()) &&
-        updateLocation(settings) === folder;
+      return !!settings.updateCheckOnStartup && updateLocation(settings) === folder;
     });
   }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch(error => { dialog.showErrorBox('SessionDock 시작 실패', startupErrorText(error)); app.quit(); });
 app.on('window-all-closed', () => app.quit());
+// Window close and app.quit capture the same receipts before any dialog.
+function requestOrdinaryQuit(event) {
+  if (quitting && quitReady) return;
+  event.preventDefault();
+  if (quitting || quitPending || updateExitPending) return;
+  quitPending = true;
+  void finishOrdinaryQuit();
+}
 async function finishOrdinaryQuit() {
   try {
-    await requireConfirmedBatchSaves();
+    const snapshot = batch?.captureExitSaves();
+    const connections = ssh?.listConnections().filter(c => ['connected', 'connecting'].includes(c.status)) || [];
+    const batchRunning = batch?.summary()?.active;
+    if (window && !window.isDestroyed() && !window.forceClose && (connections.length || batchRunning) && store.getSettings().confirmAppExit) {
+      const answer = await dialog.showMessageBox(window, {
+        type: 'question', title: 'SessionDock 종료',
+        message: `${batchRunning?'실행 중인 일괄 작업을 취소하고 ':''}${connections.length}개의 연결을 종료한 뒤 앱을 닫으시겠습니까?`,
+        buttons: ['돌아가기', '연결 종료 후 닫기'], defaultId: 0, cancelId: 0
+      });
+      if (answer.response !== 1) return;
+    }
+    if (!await requireConfirmedBatchSaves(snapshot)) return;
   } catch (error) {
     const canStay = window && !window.isDestroyed();
     if (canStay) window.forceClose = false;
@@ -1067,10 +1121,4 @@ async function finishOrdinaryQuit() {
   if (result.timedOut || serviceResult?.timedOut) { console.error('SessionDock 종료 정리가 제한 시간을 초과했습니다. 미완료 파일 작업이 있을 수 있습니다.'); app.exit(1); }
   else { quitReady = true; app.quit(); }
 }
-app.on('before-quit', event => {
-  if (quitting) { if (!quitReady) event.preventDefault(); return; }
-  event.preventDefault();
-  if (quitPending) return;
-  quitPending = true;
-  void finishOrdinaryQuit();
-});
+app.on('before-quit', requestOrdinaryQuit);
