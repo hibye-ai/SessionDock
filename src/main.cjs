@@ -657,6 +657,29 @@ function installHandlers() {
     const destination = writeAtomicFile(chosen.filePath, serializeSessionExport(store.exportData()), protectedOutputFiles());
     return { path: destination };
   });
+  let windTermExportBusy = false;
+  handle('sessions:export-windterm', async (...args) => {
+    if (args.length) throw new Error('WindTerm 내보내기는 인자를 받지 않습니다.');
+    if (windTermExportBusy) throw new Error('WindTerm 내보내기가 이미 진행 중입니다.');
+    const epoch = rendererEpoch;
+    const validate = () => {
+      if (exitInProgress()) throw new Error('종료 중에는 저장할 수 없습니다.');
+      assertFileOwner(epoch);
+    };
+    validate();
+    windTermExportBusy = true;
+    try {
+      return await require('./lib/windterm-export-file.cjs').saveWindTermFile({
+        dialog, parent: window, validate,
+        getSessions: () => store.exportData().sessions,
+        checkOutput: file => assertOutputPathAsync(file, [
+          ...protectedOutputFiles(), ...shared.listSources().map(source => source.path)
+        ])
+      });
+    } finally {
+      windTermExportBusy = false;
+    }
+  }, { mainFrame: true });
   handle('snippets:list', () => store.listSnippets());
   handle('snippets:save', input => store.saveSnippet(input));
   handle('snippets:delete', id => store.deleteSnippet(id));

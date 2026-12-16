@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('sessionDock', Object.freeze({
   previewFolderSharedExport: invoke('folders:shared-export-preview'), saveFolderSharedExport: invoke('folders:shared-export-save'), cancelFolderSharedExport: invoke('folders:shared-export-cancel'),
   moveSessions: invoke('sessions:move'), deleteSessions: invoke('sessions:delete-many'),
   importSessions: invoke('sessions:import'), exportSessions: invoke('sessions:export'),
+  exportWindTermSessions: () => ipcRenderer.invoke('sessions:export-windterm'),
   saveSampleCsv: invoke('sessions:sample-csv'), previewCsv: invoke('sessions:csv-preview'), applyCsv: invoke('sessions:csv-apply'),
   chooseSharedFile: invoke('shared:choose-file'), addSharedSource: invoke('shared:add'), refreshSharedSource: invoke('shared:refresh'), removeSharedSource: invoke('shared:remove'),
   takeSharedStartupNotice: invoke('shared:startup-notice'),

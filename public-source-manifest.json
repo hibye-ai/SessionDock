@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "a4de3f1d8992e5174bd5d5b2bd5f908fdb2c783af0554f7f416b4ddbb0b9156a"
+      "sha256": "9cce47ae38339e072fc6ec68db8ca5a73631083d39ba9cb0f75a69ebe86399a9"
     },
     {
       "path": "assets/automation/python_bridge.py",
@@ -501,11 +501,11 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "b9ac600be2ec1a18eb782bd3673b684a667abd4b272fde39f9ad72ebf3ecc49d"
+      "sha256": "cc780dd55120c3d713a21d84d9456145df49626829f83e752d0f8eae19d32e9f"
     },
     {
       "path": "src/preload.cjs",
-      "sha256": "0f47f7a016ba329ddba3aab4a1df50a8f7d1b6d6e36d9e605800a0b9d31c2ec3"
+      "sha256": "ed367da529c4687e01d270b2d14de29456e7fa5030389e67a663c1f79afd26db"
     },
     {
       "path": "src/renderer/advanced-terminal-ui.js",
@@ -517,7 +517,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "83fb9b580fa2f58b275c7f6d90c400a421c4b290d68abf00619ad4db9ff9a694"
+      "sha256": "489116cb4b321b1d5b6f69d6a551c2c64267eba6be110d7ec7423d50771a8542"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -561,7 +561,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "0bd2cee1cadacdc761be42ffe0873d21f9c0eaa7716408789bdbf7ee2f613357"
+      "sha256": "cb6787ea79d9fbaf4a4b947ff86e2b9f52ebf6dace7e9da7d62df761fed75808"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",
