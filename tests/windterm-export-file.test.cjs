@@ -24,7 +24,7 @@ async function mockReplace({ target, staged, backup }, beforeCommit) {
 }
 
 function fixture(t, initial = null) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sd-wt-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sd-wt-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const target = path.join(dir, 'user.sessions');
   if (initial !== null) fs.writeFileSync(target, initial);
