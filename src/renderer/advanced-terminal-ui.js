@@ -1,4 +1,5 @@
 // User-selected terminal automation and keyboard mappings. No script runs on startup.
+const KEYMAP_SCOPE_LIMIT = 200;
 export function installAdvancedTerminalUI({ api, state, refreshData, message, toast, showError }) {
   const node = (tag, text, className) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(className)n.className=className; return n; };
   const input = (name, value='', type='text') => { const n=node('input'); n.name=name; n.type=type; n.value=value; n.autocomplete='off'; return n; };
@@ -13,10 +14,21 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
     return {d,f,body,foot,error,submit};
   }
   const keymap=dialog('keymap-dialog','키 매핑'),keyRows=node('div',undefined,'keymap-rows');
-  const scope=select('scope',[['global','모든 세션의 기본값']], 'global');
+  const globalScope = '모든 세션의 기본값';
+  const scope=select('scope',[['global',globalScope]], 'global');
+  const scopeSearch=input('scopeSearch','','search');
+  scopeSearch.placeholder='세션 이름으로 검색';
+  const scopeSearchLabel=label('세션 검색',scopeSearch);
+  scopeSearchLabel.hidden=true;
+  const scopeResults=node('p','','field-hint');
+  scopeResults.id='keymap-scope-results';
+  scopeResults.hidden=true;
+  scopeResults.setAttribute('role','status');
+  scopeSearch.setAttribute('aria-describedby',scopeResults.id);
+  let catalog=null, renderedScope=null, composingScope=false;
   const inherit=input('inherit','','checkbox');inherit.id='keymap-inherit';
   const inheritLabel=label('전체 키 매핑 상속',inherit);inheritLabel.className='check-label';inheritLabel.htmlFor=inherit.id;inheritLabel.prepend(inherit);
-  keymap.body.append(label('적용 대상',scope),inheritLabel,node('p','키 조합과 전송 문자열(\\r, \\e, \\x1b, \\033 제어 문자 지원)을 입력합니다.','field-hint'),keyRows);
+  keymap.body.append(scopeSearchLabel,label('적용 대상',scope),scopeResults,inheritLabel,node('p','키 조합과 전송 문자열(\\r, \\e, \\x1b, \\033 제어 문자 지원)을 입력합니다.','field-hint'),keyRows);
   const scopeHint=node('p','','field-hint');scopeHint.id='keymap-scope-hint';scopeHint.setAttribute('role','status');
   const inheritedRows=node('div',undefined,'keymap-inherited');inheritedRows.id='keymap-inherited';
   const headings=node('div',undefined,'keymap-row keymap-headings');for(const title of ['사용','키','전송 문자열',''])headings.append(node('span',title));
@@ -44,13 +56,69 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
       if(!inheritedRows.children.length)inheritedRows.append(node('p','등록된 전체 키 매핑이 없어 기본 키 동작을 사용합니다.','field-hint'));
     }
   }
+  function scopeCatalog(refresh = false) {
+    const rows=Array.isArray(state.sessions)?state.sessions:[], version=state.sessionsVersion??state.dataVersion??state.version;
+    if(catalog && catalog.rows===rows && catalog.version===version && catalog.length===rows.length && (!refresh || version!=null)) return catalog;
+    const sessions=[],byId=new Map();
+    for(let i=0;i<rows.length;i++){
+      const session=rows[i];
+      if(session.sharedSourceId)continue;
+      const entry={index:i,id:session.id,name:session.name,search:String(session.name??'').toLocaleLowerCase()};
+      sessions.push(entry);
+      // Match the old find() result when duplicate IDs are present in old data.
+      if(!byId.has(session.id))byId.set(session.id,entry);
+    }
+    catalog={rows,version,length:rows.length,sessions,byId};
+    return catalog;
+  }
+  function renderScopeOptions(selected = scope.value) {
+    const data=scopeCatalog();
+    const large=data.sessions.length>KEYMAP_SCOPE_LIMIT;
+    scopeSearchLabel.hidden=scopeResults.hidden=!large;
+    const query=large?scopeSearch.value.trim().toLocaleLowerCase():'';
+    if(renderedScope?.data===data && renderedScope.query===query && renderedScope.selected===selected){
+      if(scope.value!==selected)scope.value=selected;
+      return;
+    }
+    const visible=[];
+    const pinned=selected!=='global'?data.byId.get(selected):null;
+    let count=0, containsSelection=false;
+    for(const entry of data.sessions){
+      if(query&&!entry.search.includes(query))continue;
+      count++;
+      if(visible.length>=KEYMAP_SCOPE_LIMIT)continue;
+      visible.push(entry);
+      if(entry.id===selected)containsSelection=true;
+    }
+    if(pinned&&!containsSelection){
+      if(visible.length===KEYMAP_SCOPE_LIMIT)visible.pop();
+      visible.unshift(pinned);
+    }
+    scope.replaceChildren(new Option(globalScope,'global'),...visible.map(entry=>new Option(entry.name,entry.id)));
+    scope.value=pinned?selected:'global';
+    scopeResults.textContent=large
+      ? (count>KEYMAP_SCOPE_LIMIT
+        ? `${count}개 일치 · 최대 ${KEYMAP_SCOPE_LIMIT}개 표시. 검색어를 좁혀 보세요.`
+        : `${count}개 일치`)
+      : '';
+    renderedScope={data,query,selected:scope.value};
+  }
   function loadKeyRows(){
-    const s=state.sessions.find(s=>s.id===scope.value),mapping=s?s.keymap:state.settings.keymap;
+    const data=scopeCatalog(), entry=data.byId.get(scope.value), candidate=entry&&data.rows[entry.index];
+    const s=scope.value!=='global'&&candidate?.id===scope.value&&!candidate.sharedSourceId?candidate:null;
+    const mapping=s?s.keymap:state.settings.keymap;
     inherit.closest('label').classList.toggle('hidden',!s);inherit.checked=!!s&&mapping==null;
     keyRows.replaceChildren();for(const row of mapping||[])addKey(row);if(!keyRows.children.length)addKey();
     updateInheritance();keymap.error.textContent='';
   }
   scope.addEventListener('change',loadKeyRows);inherit.addEventListener('change',updateInheritance);
+  scopeSearch.addEventListener('compositionstart',()=>{composingScope=true;});
+  scopeSearch.addEventListener('compositionend',()=>{composingScope=false;renderScopeOptions();});
+  scopeSearch.addEventListener('input',event=>{if(!composingScope&&!event.isComposing)renderScopeOptions();});
+  scopeSearch.addEventListener('keydown',event=>{
+    if(composingScope||event.isComposing||event.keyCode===229)return;
+    if(event.key==='Enter'||event.key==='ArrowDown'){event.preventDefault();scope.focus();}
+  });
   keymap.f.addEventListener('submit',async event=>{event.preventDefault();keymap.submit.disabled=true;try{
     const values=[...keyRows.children].map(r=>({key:r.querySelector('[name=key]').value.trim(),text:r.querySelector('[name=text]').value,enabled:r.querySelector('[name=enabled]').checked})).filter(r=>r.key||r.text);
     if(scope.value==='global')await api.saveSettings({keymap:values});else await api.saveSession({id:scope.value,keymap:inherit.checked?null:values});
@@ -140,7 +208,11 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
   }
   return {
     openSharedCredential(source){sharedSourceId=source.id;sharedName.textContent=source.name;sharedSelect.replaceChildren(new Option('세션에 지정된 계정 사용',''),...(state.credentials||[]).map(c=>new Option(c.name,c.id)));sharedSelect.value=state.settings.sharedCredentialBindings?.[source.id]||'';sharedCredential.error.textContent='';sharedCredential.d.showModal();},
-    openKeymap(){keymap.error.textContent='';scope.replaceChildren(new Option('모든 세션의 기본값','global'),...state.sessions.filter(s=>!s.sharedSourceId).map(s=>new Option(s.name,s.id)));scope.value='global';loadKeyRows();keymap.d.showModal();},
+    openKeymap(){
+      keymap.error.textContent='';composingScope=false;scopeSearch.value='';
+      scopeCatalog(true);
+      renderScopeOptions('global');loadKeyRows();keymap.d.showModal();
+    },
     openAutomation(){const c=active();hint.textContent=`실행 대상: ${c.name}`;automation.error.textContent='';if(!steps.children.length){addStep({type:'sendLine',text:'show version'});addStep({type:'waitFor',pattern:'#'});}automation.d.showModal();},
     openPython,
     async cancelActive(){const job=(await api.automationJobs()).find(job=>job.connectionId===state.active);const id=job?.jobId;if(!id){toast('현재 탭에 실행 중인 자동화가 없습니다.');return;}await api.cancelAutomation(id);},

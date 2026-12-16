@@ -1,6 +1,8 @@
 'use strict';
 
-const iconv = require('iconv-lite');
+// String-only automation and encoding-name validation need no codec tables.
+let codec;
+function getCodec() { return codec ??= require('iconv-lite'); }
 
 const SUPPORTED_TERMINAL_ENCODINGS = Object.freeze([
   'utf-8', 'cp949', 'euc-kr', 'shift_jis', 'gb18030', 'big5'
@@ -29,6 +31,7 @@ function normalizeTerminalEncoding(encoding = 'utf-8') {
 // Preserve a leading BOM as terminal data rather than silently stripping it.
 function createTerminalDecoder(encoding = 'utf-8') {
   encoding = normalizeTerminalEncoding(encoding);
+  const iconv = getCodec();
   const makeDecoder = () => iconv.getDecoder(encoding, { stripBOM: false });
   let decoder = makeDecoder();
   if (encoding === 'utf-8') return decoder;
@@ -41,7 +44,10 @@ function createTerminalDecoder(encoding = 'utf-8') {
       // with the new packet, so allocation and malformed-byte recovery see
       // the full sequence. All supported non-UTF-8 codecs use prevBytes.
       if (decoder.prevBytes.length) {
-        bytes = Buffer.concat([Buffer.from(decoder.prevBytes), bytes]);
+        const combined = Buffer.allocUnsafe(decoder.prevBytes.length + bytes.length);
+        combined.set(decoder.prevBytes);
+        combined.set(bytes, decoder.prevBytes.length);
+        bytes = combined;
         decoder = makeDecoder();
       }
       return decoder.write(bytes);
@@ -57,6 +63,7 @@ function encodeTerminalInput(text, encoding = 'utf-8') {
     error.code = 'ERR_INVALID_INPUT';
     throw error;
   }
+  const iconv = getCodec();
   const bytes = iconv.encode(text, encoding);
   // iconv-lite substitutes unsupported characters with '?' (or U+FFFD). An
   // exact roundtrip also catches lossy aliases and unpaired UTF-16 surrogates.
@@ -82,7 +89,7 @@ class TerminalEncoding {
   decode(bytes) {
     if (this.ended) throw new Error('Terminal decoder has ended.');
     if (!Buffer.isBuffer(bytes) && !(bytes instanceof Uint8Array)) throw new TypeError('Terminal data must be bytes.');
-    const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+    const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     return Buffer.from(this.decoder.write(buffer), 'utf8');
   }
 
@@ -100,13 +107,23 @@ class TerminalEncoding {
 // Arbitrary legacy encodings cannot be distinguished from bytes with certainty.
 class AutomaticTerminalEncoding {
   constructor(){this.encoding='auto';this.pending=Buffer.alloc(0);this.selected=null;this.ended=false;}
-  decode(bytes){if(this.ended)throw new Error('Terminal decoder has ended.');bytes=Buffer.from(bytes);if(this.selected)return this.selected.decode(bytes);
-    const combined=Buffer.concat([this.pending,bytes]);this.pending=Buffer.alloc(0);let at=0;while(at<combined.length&&combined[at]<128)at++;
-    const ascii=combined.subarray(0,at);if(at===combined.length)return Buffer.from(ascii);
+  decode(bytes){
+    if(this.ended)throw new Error('Terminal decoder has ended.');
+    if(!Buffer.isBuffer(bytes))bytes=Buffer.from(bytes);
+    if(this.selected)return this.selected.decode(bytes);
+    // Normal transport buffers are immutable. Copy only the unfinished prefix
+    // retained between packets, not every ASCII prompt or selected-codec input.
+    let combined=bytes;
+    if(this.pending.length){combined=Buffer.concat([this.pending,bytes]);this.pending=Buffer.alloc(0);}
+    let at=0;while(at<combined.length&&combined[at]<128)at++;
+    if(at===combined.length)return combined;
+    const ascii=combined.subarray(0,at);
     const rest=combined.subarray(at),first=rest[0],length=first>=0xc2&&first<=0xdf?2:first>=0xe0&&first<=0xef?3:first>=0xf0&&first<=0xf4?4:0;
-    if(length&&rest.length<length){this.pending=Buffer.from(rest);return Buffer.from(ascii);}
+    if(length&&rest.length<length){this.pending=Buffer.from(rest);return ascii;}
     let encoding='cp949';if(length){try{new TextDecoder('utf-8',{fatal:true}).decode(rest.subarray(0,length));encoding='utf-8';}catch{}}
-    this.encoding=encoding;this.selected=new TerminalEncoding(encoding);return Buffer.concat([Buffer.from(ascii),this.selected.decode(rest)]);
+    this.encoding=encoding;this.selected=new TerminalEncoding(encoding);
+    const decoded=this.selected.decode(rest);
+    return ascii.length?Buffer.concat([ascii,decoded]):decoded;
   }
   end(){if(this.ended)return Buffer.alloc(0);this.ended=true;if(this.selected)return this.selected.end();if(this.pending.length){this.encoding='utf-8';this.selected=new TerminalEncoding('utf-8');return Buffer.concat([this.selected.decode(this.pending),this.selected.end()]);}return Buffer.alloc(0);}
   encode(text){return encodeTerminalInput(text,this.selected?this.encoding:'utf-8');}

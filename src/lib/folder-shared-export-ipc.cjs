@@ -2,13 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
-const {
-  buildFolderSharedExport,
-  safeDefaultFilename,
-  inspectJsonDestination,
-  replaceConfirmedJson,
-  writeFreshJsonExclusive
-} = require('./folder-shared-export.cjs');
+const exporter = () => require('./folder-shared-export.cjs');
 
 const PLAN_TTL_MS = 10 * 60 * 1000;
 
@@ -37,30 +31,48 @@ function registerFolderSharedExport({
 }) {
   let pending = null;
   let inFlight = false;
+  let expiry;
+  function discardPlan() {
+    if (expiry) clearTimeout(expiry);
+    expiry = null;
+    const plan = pending;
+    pending = null;
+    // A save dialog can still retain the plan object after navigation. Drop
+    // its large snapshot and captured projection even in that case.
+    if (plan) {
+      plan.built = null;
+      plan.matches = null;
+    }
+  }
 
   handle('folders:shared-export-preview', folderPath => {
     if (isShuttingDown()) throw failure('앱 종료 중이라 게시할 수 없습니다.', 'ERR_SHUTTING_DOWN');
     if (inFlight) throw failure('다른 공유 세션 게시가 진행 중입니다.', 'ERR_BUSY');
-    pending = null;
+    discardPlan();
+    const { buildFolderSharedExport, createFolderRevisionCheck } = exporter();
     const built = buildFolderSharedExport(store, folderPath);
     const token = randomUUID();
     pending = {
       token,
       folder: built.preview.folder,
       revision: built.revision,
+      built,
+      matches: createFolderRevisionCheck(built),
       epoch: owner(),
       expires: Date.now() + PLAN_TTL_MS
     };
-    return { ...built.preview, token };
+    // The cached payload can be up to 20 MiB. Release it even if the
+    // renderer disappears without cancelling its preview.
+    expiry = setTimeout(discardPlan, PLAN_TTL_MS + 1);
+    expiry.unref?.();
+    return { ...built.preview, folders: built.preview.folders.slice(), token };
   }, { mainFrame: true });
 
   handle('folders:shared-export-cancel', input => {
     if (input !== undefined && input !== null && !isPlainObject(input)) {
       throw failure('취소 요청이 올바르지 않습니다.', 'ERR_VALIDATION');
     }
-    if (pending && (!input?.token || input.token === pending.token)) {
-      pending = null;
-    }
+    if (pending && (!input?.token || input.token === pending.token)) discardPlan();
     return true;
   }, { mainFrame: true });
 
@@ -80,21 +92,24 @@ function registerFolderSharedExport({
       throw failure('미리보기가 유효하지 않습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
     }
     if (plan.epoch !== owner() || Date.now() > plan.expires) {
-      pending = null;
+      discardPlan();
       throw failure('미리보기가 만료되었습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
     }
+    const validate = (beforeDialog = false) => {
+      const isCurrent = () => !isShuttingDown() && pending === plan && plan.epoch === owner() && Date.now() <= plan.expires;
+      let message = beforeDialog ? '폴더 내용이 변경되었습니다. 창을 닫고 다시 확인해 주세요.' : '폴더나 창 상태가 변경되었습니다. 창을 닫고 다시 확인해 주세요.';
+      try {
+        if (isCurrent() && plan.built.revision === plan.revision && plan.matches(store) && isCurrent()) return plan.built;
+      } catch {
+        if (beforeDialog) message = '폴더가 변경되었습니다. 창을 닫고 다시 확인해 주세요.';
+      }
+      if (pending === plan) discardPlan();
+      throw failure(message, 'ERR_STALE_PLAN');
+    };
     inFlight = true;
     try {
-      let beforeDialog;
-      try { beforeDialog = buildFolderSharedExport(store, plan.folder); }
-      catch {
-        pending = null;
-        throw failure('폴더가 변경되었습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
-      }
-      if (beforeDialog.revision !== plan.revision) {
-        pending = null;
-        throw failure('폴더 내용이 변경되었습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
-      }
+      const { safeDefaultFilename, inspectJsonDestination, replaceConfirmedJson, writeFreshJsonExclusive } = exporter();
+      validate(true);
       const replacing = input.mode === 'replace';
       const chosen = replacing
         ? await dialog.showOpenDialog(getWindow(), {
@@ -108,16 +123,7 @@ function registerFolderSharedExport({
         });
       const filename = replacing ? chosen.filePaths?.[0] : chosen.filePath;
       if (chosen.canceled || !filename) return null;
-      const validate = () => {
-        if (!isShuttingDown() && pending === plan && plan.epoch === owner() && Date.now() <= plan.expires) {
-          let built;
-          try { built = buildFolderSharedExport(store, plan.folder); } catch { /* stale plan */ }
-          if (built?.revision === plan.revision) return built;
-        }
-        if (pending === plan) pending = null;
-        throw failure('폴더나 창 상태가 변경되었습니다. 창을 닫고 다시 확인해 주세요.', 'ERR_STALE_PLAN');
-      };
-      const afterDialog = validate();
+      const { sessionCount, folderCount } = validate().preview;
       // Exempt only the explicitly selected source; other aliases and protected
       // application files still pass through the normal identity checks.
       const comparable = file => platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
@@ -131,7 +137,7 @@ function registerFolderSharedExport({
           type: 'warning',
           title: '공유 세션 게시',
           message: `"${fileName}" 파일을 덮어쓸까요?`,
-          detail: `경로: ${filename}\n\n"${plan.folder}" 폴더의 세션 ${afterDialog.preview.sessionCount}개로 기존 파일 내용을 통째로 바꿉니다(병합하지 않음).\n원본 로컬 세션은 바뀌지 않으며, 취소하면 기존 파일을 그대로 유지합니다.`,
+          detail: `경로: ${filename}\n\n"${plan.folder}" 폴더의 세션 ${sessionCount}개로 기존 파일 내용을 통째로 바꿉니다(병합하지 않음).\n원본 로컬 세션은 바뀌지 않으며, 취소하면 기존 파일을 그대로 유지합니다.`,
           buttons: ['덮어쓰기', '취소'],
           defaultId: 1,
           cancelId: 1,
@@ -145,8 +151,8 @@ function registerFolderSharedExport({
       let written;
       try {
         written = replacing
-          ? await replaceConfirmedJson(filename, afterDialog.bytes, destination, outputProtections, validate)
-          : await writeFreshJsonExclusive(filename, afterDialog.bytes, [...protectedFiles(), ...sharedSourceFiles()], validate);
+          ? await replaceConfirmedJson(filename, plan.built.bytes, destination, outputProtections, validate)
+          : await writeFreshJsonExclusive(filename, plan.built.bytes, [...protectedFiles(), ...sharedSourceFiles()], validate);
       } catch (error) {
         if (!replacing && error.code === 'ERR_FILE_EXISTS') throw failure('같은 이름의 파일이 이미 있습니다. 다른 파일 이름을 입력하거나 "기존 JSON 덮어쓰기…"를 선택해 주세요.', 'ERR_FILE_EXISTS');
         if (!replacing && error.code === 'ERR_PROTECTED_OUTPUT' &&
@@ -156,17 +162,18 @@ function registerFolderSharedExport({
         }
         throw error;
       }
-      pending = null;
+      discardPlan();
       return {
         path: written.path,
         folder: plan.folder,
-        sessionCount: afterDialog.preview.sessionCount,
-        folderCount: afterDialog.preview.folderCount
+        sessionCount,
+        folderCount
       };
     } finally {
       inFlight = false;
     }
   }, { mainFrame: true });
+  return { clearPending: discardPlan };
 }
 
 module.exports = { registerFolderSharedExport };

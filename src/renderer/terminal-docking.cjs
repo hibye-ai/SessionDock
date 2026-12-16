@@ -20,18 +20,63 @@ function dockMove(tree, source, target, edge) {
   const before = edge === 'left' || edge === 'top', axis = ['left', 'right'].includes(edge) ? 'columns' : 'rows';
   return replaceDock(base, target, { axis, ratio: .5, first: { id: before ? source : target }, second: { id: before ? target : source } });
 }
-function projectDock(tree, rectangle, gap = 4, path = []) {
-  if (!tree) return { panes: [], dividers: [] };
-  if (own(tree, 'id')) return { panes: [{ id: tree.id, ...rectangle }], dividers: [] };
-  const horizontal = tree.axis === 'columns', extent = horizontal ? rectangle.width : rectangle.height;
-  const actualGap = Math.min(gap, Math.max(0, extent)), available = Math.max(0, extent - actualGap), firstSize = available * tree.ratio;
-  const first = { ...rectangle, [horizontal ? 'width' : 'height']: firstSize };
-  const second = { ...rectangle, [horizontal ? 'x' : 'y']: rectangle[horizontal ? 'x' : 'y'] + firstSize + actualGap,
-    [horizontal ? 'width' : 'height']: available - firstSize };
-  const divider = { ...(horizontal ? { x: rectangle.x + firstSize, y: rectangle.y, width: actualGap, height: rectangle.height }
-    : { x: rectangle.x, y: rectangle.y + firstSize, width: rectangle.width, height: actualGap }), axis: tree.axis, path, ratio: tree.ratio, parent: rectangle };
-  const a = projectDock(tree.first, first, gap, [...path, 'first']), b = projectDock(tree.second, second, gap, [...path, 'second']);
-  return { panes: [...a.panes, ...b.panes], dividers: [divider, ...a.dividers, ...b.dividers] };
+// A track represents one terminal in the indicated direction. Count the
+// tree once, bottom-up: children share space on the perpendicular axis.
+// A run of N tracks needs N minimums plus N-1 gaps, even after an axis flip.
+const DOCK_MIN_PANE = Object.freeze({ width: 96, height: 64 });
+const ONE_PANE = { width: 1, height: 1 };
+function dockTracks(node) {
+  if (!node || own(node, 'id')) return ONE_PANE;
+  const first = dockTracks(node.first), second = dockTracks(node.second);
+  const columns = node.axis === 'columns';
+  return { first, second,
+    width: columns ? first.width + second.width : Math.max(first.width, second.width),
+    height: columns ? Math.max(first.height, second.height) : first.height + second.height };
+}
+
+function splitGeometry(tracks, dimension, extent, gap, preferred) {
+  const count = tracks[dimension], before = tracks.first[dimension];
+  // Even a nearly collapsed pane container must not spend all its space on gaps.
+  const actualGap = Math.min(gap, extent / (2 * count - 1)), available = extent - actualGap;
+  const pitch = DOCK_MIN_PANE[dimension] + actualGap;
+  let low = before * pitch - actualGap, high = available - ((count - before) * pitch - actualGap);
+  if (low > high) {
+    // Impossible to meet both minima: share by track count, not by split
+    // depth. The single visible position never replaces the saved preference.
+    low = high = (extent + actualGap) * before / count - actualGap;
+  }
+  const size = ratio => Math.max(low, Math.min(high, available * ratio));
+  const fraction = pixels => available > 0 ? pixels / available : before / count;
+  const firstSize = size(preferred);
+  // The persisted 5..95% range can itself be infeasible on asymmetric trees.
+  // Project its endpoints too; allow input only over the visible range.
+  return { actualGap, available, firstSize, displayRatio: fraction(firstSize),
+    minRatio: fraction(size(.05)), maxRatio: fraction(size(.95)) };
+}
+
+// Append to one projection in pre-order instead of copying both subtrees at
+// every split. Drag previews need no path index; the interactive layout does.
+function projectDock(tree, rectangle, gap = 4, path = [], dividerIndex = null) {
+  const panes = [], dividers = [];
+  function visit(node, rect, route, tracks) {
+    if (!node) return;
+    if (own(node, 'id')) { panes.push({ id: node.id, ...rect }); return; }
+    const horizontal = node.axis === 'columns', dimension = horizontal ? 'width' : 'height';
+    const { actualGap, available, firstSize, displayRatio, minRatio, maxRatio } =
+      splitGeometry(tracks, dimension, Math.max(0, rect[dimension]), gap, node.ratio);
+    const first = { ...rect, [dimension]: firstSize };
+    const second = { ...rect, [horizontal ? 'x' : 'y']: rect[horizontal ? 'x' : 'y'] + firstSize + actualGap,
+      [dimension]: available - firstSize };
+    const divider = { ...(horizontal ? { x: rect.x + firstSize, y: rect.y, width: actualGap, height: rect.height }
+      : { x: rect.x, y: rect.y + firstSize, width: rect.width, height: actualGap }),
+      axis: node.axis, path: route, ratio: node.ratio, parent: rect, available, displayRatio, minRatio, maxRatio };
+    dividers.push(divider);
+    if (dividerIndex) dividerIndex.set(JSON.stringify(route), divider);
+    visit(node.first, first, [...route, 'first'], tracks.first);
+    visit(node.second, second, [...route, 'second'], tracks.second);
+  }
+  visit(tree, rectangle, path, dockTracks(tree));
+  return { panes, dividers };
 }
 function dockRatio(tree, path, ratio) {
   if (!tree || own(tree, 'id') || !Number.isFinite(ratio)) return tree;
@@ -84,4 +129,79 @@ function restoreDock(snapshot, ids) {
   const read = node => own(node, 'tabIndex') ? { id: node.tabIndex } : { ...node, first: read(node.first), second: read(node.second) };
   return mapDock(read(snapshot), index => ids[index] ?? null);
 }
-module.exports = { dockIds, mapDock, replaceDock, dockMove, projectDock, dockRatio, dockEdge, gridDock, dockSnapshot, normalizeDockSnapshot, restoreDock };
+
+function dockTreeAxis(tree) {
+  return tree && !own(tree, 'id') && AXES.includes(tree.axis) ? tree.axis : null;
+}
+
+const NEIGHBOR_RECT = { x: 0, y: 0, width: 1000, height: 1000 };
+function findNeighborPane(tree, currentId, direction, rectangle = NEIGHBOR_RECT, gap = 4) {
+  const horizontal = direction === 'left' || direction === 'right';
+  if (!horizontal && direction !== 'up' && direction !== 'down') return null;
+  const box = rectangle && { x: rectangle.x ?? rectangle.left ?? 0, y: rectangle.y ?? rectangle.top ?? 0, width: rectangle.width, height: rectangle.height };
+  if (!box || !Object.values(box).every(Number.isFinite) || box.width <= 0 || box.height <= 0 || !Number.isFinite(gap) || gap < 0) return null;
+  const { panes } = projectDock(tree, box, gap);
+  const origin = panes.find(pane => pane.id === currentId);
+  if (!origin || origin.width <= 0 || origin.height <= 0) return null;
+  const along = horizontal ? 'x' : 'y', across = horizontal ? 'y' : 'x';
+  const extent = horizontal ? 'width' : 'height', crossExtent = horizontal ? 'height' : 'width';
+  const forward = direction === 'right' || direction === 'down';
+  const epsilon = 1e-7;
+  let best = null, bestScore = null;
+  for (const pane of panes) {
+    if (pane === origin || pane.width <= 0 || pane.height <= 0) continue;
+    const distance = forward ? pane[along] - origin[along] - origin[extent] : origin[along] - pane[along] - pane[extent];
+    if (distance < -epsilon) continue;
+    const intersection = Math.min(pane[across] + pane[crossExtent], origin[across] + origin[crossExtent]) - Math.max(pane[across], origin[across]);
+    // Keep a shared edge ahead of diagonal candidates. On the same edge
+    // prefer the closest aligned centre, then preserve projection order.
+    const score = [intersection > epsilon ? 0 : 1, Math.max(0, distance), Math.max(0, -intersection),
+      Math.abs(pane[across] + pane[crossExtent] / 2 - origin[across] - origin[crossExtent] / 2)];
+    let better = !bestScore;
+    if (bestScore) {
+      for (let i = 0; i < score.length; i++) {
+        if (Math.abs(score[i] - bestScore[i]) <= epsilon) continue;
+        better = score[i] < bestScore[i];
+        break;
+      }
+    }
+    if (better) { best = pane; bestScore = score; }
+  }
+  return best ? best.id : null;
+}
+
+const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value)
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+function normalizeAxisRatios(input) {
+  const result = {};
+  if (!isRecord(input)) return result;
+  for (const axis of AXES) {
+    if (!own(input, axis)) continue;
+    const ratio = input[axis];
+    if (Number.isFinite(ratio) && ratio >= .05 && ratio <= .95) result[axis] = ratio;
+  }
+  return result;
+}
+
+const MAX_SPLIT_GROUPS = 32;
+function normalizeSplitGroups(input, count) {
+  const invalid = () => { throw Object.assign(new Error('분할 탭 배치가 올바르지 않습니다.'), { code: 'ERR_VALIDATION' }); };
+  if (!Array.isArray(input) || input.length > MAX_SPLIT_GROUPS || !Number.isSafeInteger(count) || count < 0) invalid();
+  const seen = new Set(), groups = [];
+  const checkLeaves = node => {
+    if (!own(node, 'tabIndex')) { checkLeaves(node.first); checkLeaves(node.second); return; }
+    if (seen.has(node.tabIndex)) invalid();
+    seen.add(node.tabIndex);
+  };
+  for (const item of input) {
+    if (!isRecord(item) || !own(item, 'layout')) invalid();
+    const layout = normalizeDockSnapshot(item.layout, count);
+    checkLeaves(layout);
+    const axisRatios = own(item, 'axisRatios') ? normalizeAxisRatios(item.axisRatios) : {};
+    groups.push(Object.keys(axisRatios).length ? { layout, axisRatios } : { layout });
+  }
+  return groups;
+}
+
+module.exports = { DOCK_MIN_PANE, dockIds, mapDock, replaceDock, dockMove, projectDock, dockRatio, dockEdge, gridDock, dockSnapshot, normalizeDockSnapshot, restoreDock,
+  findNeighborPane, normalizeAxisRatios, normalizeSplitGroups, dockTreeAxis };

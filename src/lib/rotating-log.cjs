@@ -70,6 +70,7 @@ class RotatingLog extends Writable {
     if (!Number.isInteger(openTimeoutMs) || openTimeoutMs < 10 || openTimeoutMs > 300000) throw new TypeError('Invalid log opening deadline.');
     Object.assign(this, { filenameFor, rotateDaily, clock, openFile, onRotate, onRotationError, trackCleanup, onWriteComplete, onWriteFailed, openTimeoutMs });
     this.times = [];
+    this.timesHead = 0;
     this.streams = new Set();
     this.stopping = false;
     this.cancelRotation = null;
@@ -91,7 +92,7 @@ class RotatingLog extends Writable {
 
   writeAt(bytes, now) {
     if (!bytes.length) return !this.writableNeedDrain;
-    if (this.times.length >= MAX_LOG_CHUNKS || bytes.length + this.writableLength > MAX_LOG_BUFFER) {
+    if (this.times.length - this.timesHead >= MAX_LOG_CHUNKS || bytes.length + this.writableLength > MAX_LOG_BUFFER) {
       throw logError('Session log cannot keep up with terminal output.', 'LOG_BACKPRESSURE');
     }
     this.times.push(new Date(now));
@@ -167,14 +168,29 @@ class RotatingLog extends Writable {
     if (!this.destroyed && !this.stopping) this.onRotate(next);
   }
 
+  _takeTime() {
+    if (this.timesHead >= this.times.length) { this.times.length = 0; this.timesHead = 0; return this.clock(); }
+    const time = this.times[this.timesHead];
+    this.times[this.timesHead] = undefined;
+    this.timesHead++;
+    if (this.timesHead >= this.times.length) { this.times.length = 0; this.timesHead = 0; }
+    else if (this.timesHead > 256 && this.timesHead * 2 >= this.times.length) {
+      this.times = this.times.slice(this.timesHead);
+      this.timesHead = 0;
+    }
+    return time || this.clock();
+  }
+
   _write(bytes, _encoding, callback) {
-    const now = this.times.shift() || this.clock();
+    const now = this._takeTime();
     this.operation = this._output(bytes, now);
     this.operation.then(() => callback(), callback);
   }
 
   _writev(chunks, callback) {
-    const times = this.times.splice(0, chunks.length);
+    const count = chunks.length;
+    const times = new Array(count);
+    for (let i = 0; i < count; i++) times[i] = this._takeTime();
     this.operation = (async () => {
       let buffers = [], now, day;
       for (let index = 0; index < chunks.length; index++) {
@@ -241,6 +257,7 @@ class RotatingLog extends Writable {
   _destroy(error, callback) {
     this.stopRotation();
     this.times.length = 0;
+    this.timesHead = 0;
     for (const stream of this.streams) stream.destroy();
     // Settle writes before close. Cancelled opens have a separate tracked owner
     // so the service cannot finish shutdown while a late descriptor is unowned.

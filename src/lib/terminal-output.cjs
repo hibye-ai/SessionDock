@@ -120,12 +120,15 @@ class TerminalOutput {
     this.onReceivePressure = typeof options.onReceivePressure === 'function' ? options.onReceivePressure : null;
     this.receiveSources = new Map();
     this.receiveRebalancing = false;
+    this.receiveReservedBytes = 0;
+    this.receiveConversions = 0;
     this.receiveCursor = 0;
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
     this.schedule = typeof options.schedule === 'function' ? options.schedule : fn => setImmediate(fn);
 
     this.channels = new Map();
     this.readyQueue = [];
+    this.pumping = false;
     // Channels that still hold bytes but could not be sent because the session or
     // global IPC credit was spent. They are not in `readyQueue` (that would spin),
     // so nothing used to wake them: an ACK only flushed its own channel, and a
@@ -248,35 +251,53 @@ class TerminalOutput {
     }
     const source = { id, channel, reserveBytes, maxChunkBytes, setPaused, windowControl, nativeBytes: 0, tailReserved: false, converting: false, converted: 0, grant: 0, paused: true, sessionHeld: false, released: false };
     this.receiveSources.set(id, source);
+    this.receiveReservedBytes += reserveBytes;
     setPaused(true);
     this._rebalanceReceive();
     source.release = () => {
       if (source.released) return;
       source.released = true;
-      if (this.receiveSources.get(id) === source) this.receiveSources.delete(id);
+      if (this.receiveSources.get(id) === source) {
+        this.receiveSources.delete(id);
+        this.receiveReservedBytes -= source.reserveBytes + source.grant;
+      }
       source.setPaused(false);
       this._rebalanceReceive();
     };
     return { release: source.release, consume: (bytes, action) => {
       if (!windowControl) return action();
+      // One decoder call may push multiple slices. Keep the wire promise
+      // charged until its raw input has actually been consumed.
+      this.receiveConversions++;
+      const outer = source.converting, converted = source.converted;
       source.converting = true; source.converted = 0;
       try { return action(); }
       finally {
         source.nativeBytes -= bytes;
-        source.reserveBytes -= bytes * 4 - source.converted;
-        source.converting = false; source.converted = 0;
-        this._rebalanceReceive();
+        this._reserve(source, source.converted - bytes * 4);
+        source.converting = outer; source.converted = converted;
+        if (--this.receiveConversions === 0) this._rebalanceReceive();
       }
     }, ready: () => this._rebalanceReceive(), closing: () => {
-      source.closing = true; source.grant = 0;
+      source.closing = true; this._grant(source, 0);
       source.setPaused(false);
     } };
   }
 
   _receiveReserved() {
-    let bytes = 0;
-    for (const source of this.receiveSources.values()) bytes += source.reserveBytes + source.grant;
-    return bytes;
+    return this.receiveReservedBytes;
+  }
+
+  _reserve(source, delta) {
+    if (source.released) return;
+    source.reserveBytes += delta;
+    this.receiveReservedBytes += delta;
+  }
+
+  _grant(source, grant) {
+    if (source.released) return;
+    this.receiveReservedBytes += grant - source.grant;
+    source.grant = grant;
   }
 
   _receivePause(source, paused, reason) {
@@ -290,16 +311,17 @@ class TerminalOutput {
   }
 
   _rebalanceReceive() {
-    if (this.receiveRebalancing || this.disposed) return;
+    if (this.receiveRebalancing || this.receiveConversions || this.disposed || !this.receiveSources.size) return;
     this.receiveRebalancing = true;
     try {
       const sources = [...this.receiveSources.values()];
       // Unused growth grants can move; fixed reserves cannot. A paused shell
       // still holds native stdout/stderr buffers and an advertised SSH window.
-      for (const source of sources) source.grant = 0;
-      let free = this.globalReceiveHardBytes - this.totalQueued - this.totalInFlight - this._receiveReserved();
+      for (const source of sources) if (source.grant) this._grant(source, 0);
       for (let i = 0; i < sources.length; i++) {
         const source = sources[(this.receiveCursor + i) % sources.length], c = source.channel;
+        // Callbacks can release a lease or queue data synchronously.
+        const free = this.globalReceiveHardBytes - this.totalQueued - this.totalInFlight - this._receiveReserved();
         const backlog = c.queuedBytes + c.inFlightBytes;
         source.sessionHeld = backlog >= this.receiveSoftBytes || (source.sessionHeld && backlog >= this.receiveResumeBytes);
         if (source.windowControl) {
@@ -309,11 +331,12 @@ class TerminalOutput {
           this._receivePause(source, !!held, source.sessionHeld ? 'session' : 'global');
           // Credit is a wire promise, not allocated memory. Never reclaim it
           // until the corresponding raw bytes have actually been consumed.
-          if (!held && !source.converting && source.windowControl.ready() && source.nativeBytes === 0 && free >= source.maxChunkBytes * 4 + tail) {
+          if (!held && !source.converting && source.windowControl.ready() && !source.released && !source.closing
+            && source.nativeBytes === 0 && this.globalReceiveHardBytes - this.totalQueued - this.totalInFlight
+              - this._receiveReserved() >= source.maxChunkBytes * 4 + tail) {
             const bytes = source.maxChunkBytes;
-            source.nativeBytes += bytes; source.reserveBytes += bytes * 4 + tail;
+            source.nativeBytes += bytes; this._reserve(source, bytes * 4 + tail);
             source.tailReserved = true;
-            free -= bytes * 4 + tail;
             source.windowControl.grant(bytes);
           }
           continue;
@@ -321,8 +344,7 @@ class TerminalOutput {
         if (source.released || source.closing || c.disposed || c.final || c.overflowed || source.sessionHeld || free < source.maxChunkBytes) {
           this._receivePause(source, true, source.sessionHeld ? 'session' : 'global'); continue;
         }
-        source.grant = Math.min(free, Math.max(source.maxChunkBytes, Math.min(1024 * 1024, this.receiveSoftBytes - backlog)));
-        free -= source.grant;
+        this._grant(source, Math.min(free, Math.max(source.maxChunkBytes, Math.min(1024 * 1024, this.receiveSoftBytes - backlog))));
         this._receivePause(source, false, 'drain');
       }
       if (sources.length) this.receiveCursor = (this.receiveCursor + 1) % sources.length;
@@ -373,19 +395,19 @@ class TerminalOutput {
 
     if (!this._admit(channel, bytes.length)) return;
     const source = this.receiveSources.get(channel.id);
-    if (source?.channel === channel) source.grant = Math.max(0, source.grant - bytes.length);
+    if (source?.channel === channel && source.grant) this._grant(source, Math.max(0, source.grant - bytes.length));
     // Closing consumes only already-received bytes, converting the retained
     // native/decoded-tail reservation into display backlog, not new capacity.
     if (source?.windowControl && source.converting) {
-      source.reserveBytes -= bytes.length; source.converted += bytes.length;
-    } else if (source?.closing) source.reserveBytes = Math.max(0, source.reserveBytes - bytes.length);
+      this._reserve(source, -bytes.length); source.converted += bytes.length;
+    } else if (source?.closing) this._reserve(source, -Math.min(source.reserveBytes, bytes.length));
     this._append(channel, bytes);
     channel.receivedPosition += bytes.length;
     this.stats.bytes += bytes.length;
     this._trackPeaks(channel);
     this._updatePressure(channel);
 
-    this._rebalanceReceive();
+    if (!this.receiveConversions) this._rebalanceReceive();
 
     this._dispatch(channel);
   }
@@ -497,7 +519,7 @@ class TerminalOutput {
   // because `target` is fixed when the barrier was created.
   _eligible(channel, now) {
     if (channel.queuedBytes <= 0) return false;
-    if (channel.queuedBytes >= this.batchBytes) return true;
+    if (channel.final || channel.queuedBytes >= this.batchBytes) return true;
     if (channel.dueAt !== null && now >= channel.dueAt) return true;
     if (channel.barriers.length) {
       for (const barrier of channel.barriers) if (barrier.target > channel.sentPosition) return true;
@@ -608,7 +630,11 @@ class TerminalOutput {
     };
     let index = channel.head;
     for (; index < channel.chunks.length && budget > 0; index++) {
-      const chunk = channel.chunks[index];
+      const original = channel.chunks[index];
+      // The head may have been only partly consumed by the last IPC batch.
+      // Rebase the new queue on its unread suffix, not the original fragment.
+      const chunk = index === channel.head && channel.headOffset
+        ? original.subarray(channel.headOffset) : original;
       channel.chunks[index] = null;
       parts.push(chunk);
       size += chunk.length;
@@ -726,22 +752,29 @@ class TerminalOutput {
   // credit return anywhere in the process can wake it.
   _markBlocked(channel) {
     if (channel.disposed || this.disposed) return;
-    if (channel.queuedBytes > 0) this.blocked.add(channel);
+    if (channel.queuedBytes > 0) {
+      // A forced prompt/echo has no timer. Remember that it is already due,
+      // including a short tail left by a partially credited send.
+      if (channel.dueAt === null) channel.dueAt = this.now();
+      this.blocked.add(channel);
+    }
   }
 
   // Called whenever credit is returned (ACK, dispose, overflow) and after a pump
   // turn that stopped on the global budget. Every blocked channel that can now
   // send is put back on the ready queue, so one session's ACK drains the others
   // it was starving.
-  _wakeBlocked() {
-    if (!this.blocked.size || this.disposed) return;
+  _wakeBlocked(immediate = false) {
+    if (this.disposed || this.totalInFlight >= this.globalInFlightBytes) return;
     for (const channel of this.blocked) {
       if (channel.disposed || this.channels.get(channel.id) !== channel) { this.blocked.delete(channel); continue; }
       if (channel.overflowed || channel.queuedBytes <= 0) { this.blocked.delete(channel); continue; }
       if (this._credit(channel) <= 0) continue;
       this.blocked.delete(channel);
-      this._schedule(channel);
+      if (immediate && !this.pumping) this._enqueue(channel);
+      else this._schedule(channel);
     }
+    if (immediate && !this.pumping && this.readyQueue.length) this.pump();
   }
 
   // Sends at most one bounded turn for this channel.
@@ -822,11 +855,15 @@ class TerminalOutput {
 
   // ---- shared round-robin scheduler ---------------------------------------
 
-  _schedule(channel) {
+  _enqueue(channel) {
     if (channel.ready || channel.disposed || this.disposed) return;
     channel.ready = true;
     this.readyQueue.push(channel);
-    if (this.pumpHandle) return;
+  }
+
+  _schedule(channel) {
+    this._enqueue(channel);
+    if (this.pumpHandle || !this.readyQueue.length) return;
     this.pumpHandle = this.schedule(() => {
       this.pumpHandle = null;
       this.pump();
@@ -837,33 +874,47 @@ class TerminalOutput {
   // with tens of MiB queued cannot starve the other tabs, and the whole turn
   // yields after flushTurnBytes / flushTurnMs.
   pump() {
-    if (this.disposed) return;
+    if (this.disposed || this.pumping || !this.readyQueue.length) return;
+    this.pumping = true;
+    try { this._pumpTurn(); }
+    finally { this.pumping = false; }
+  }
+
+  _pumpTurn() {
     const queue = this.readyQueue;
     this.readyQueue = [];
     for (const channel of queue) channel.ready = false;
     let turnBytes = 0;
     const deadline = this.now() + this.flushTurnMs;
-    let progressed = true;
+    let progressed = true, next = 0;
     while (progressed && turnBytes < this.flushTurnBytes && this.now() <= deadline) {
       progressed = false;
       const now = this.now();
-      for (const channel of queue) {
-        if (channel.disposed || !channel.queuedBytes) continue;
+      for (let i = 0; i < queue.length; i++) {
+        const channel = queue[i];
+        if (channel.disposed || channel.overflowed || !channel.queuedBytes) continue;
         // The scheduler is a throughput path, not an escape from the coalescing
         // policy: a channel whose first byte is not due yet waits for its timer.
         if (!this._eligible(channel, now)) continue;
         const sent = this.sendOne(channel);
         if (!sent) continue;
         progressed = true;
+        next = (i + 1) % queue.length;
         turnBytes += sent;
-        if (turnBytes >= this.flushTurnBytes) break;
+        if (turnBytes >= this.flushTurnBytes || this.totalInFlight >= this.globalInFlightBytes) break;
       }
     }
     const after = this.now();
-    for (const channel of queue) {
-      if (channel.disposed) continue;
+    // The next returned credit starts just after the last successful sender,
+    // not always at the head of the old queue.
+    for (let i = 0; i < queue.length; i++) {
+      const channel = queue[(next + i) % queue.length];
+      if (channel.disposed || channel.overflowed) continue;
       if (!channel.queuedBytes) { channel.dueAt = null; this._afterFlush(channel); continue; }
-      if (!this._eligible(channel, after)) { this._armCoalesceTimer(channel); continue; }
+      if (!this._eligible(channel, after)) {
+        if (channel.dueAt === null) channel.dueAt = after + this._coalesceDelay(channel);
+        this._armCoalesceTimer(channel); continue;
+      }
       this._afterFlush(channel);
       // Only budget (not credit) exhaustion needs another turn; credit waits for
       // an ACK, which calls flush() again.
@@ -885,6 +936,7 @@ class TerminalOutput {
     // Only the exact channel object and the exact pending entry may change
     // accounting: a late ACK from a previous generation is a no-op.
     if (!entry) return false;
+    const wasLocallyFull = channel.pending.size >= this.inFlightBatches || channel.inFlightBytes >= this.inFlightBytes;
     channel.pending.delete(sequence);
     channel.inFlightBytes -= entry.bytes;
     this.totalInFlight -= entry.bytes;
@@ -903,13 +955,17 @@ class TerminalOutput {
     // window keeps waiting for the timer. The old unconditional flush here meant
     // every acknowledged batch pulled the next partial queue out immediately, so
     // an ACK-paced stream never coalesced anything.
-    this._flushDue(channel);
-    if (channel.queuedBytes && this._credit(channel) > 0 && this._eligible(channel, this.now())) this._schedule(channel);
-    // This ACK returned global IPC credit. Every other channel that was parked on
-    // that credit must be woken, not just the one that acknowledged: otherwise a
-    // quiet session starved by another session's burst waits forever with an empty
-    // ready queue and no new data of its own.
-    this._wakeBlocked();
+    if (this.blocked.size || this.readyQueue.length) {
+      // Newly available local credit joins *behind* waiting peers. An owner
+      // that was already eligible keeps its place in the round-robin order.
+      if (wasLocallyFull) this.blocked.delete(channel);
+      if (this._eligible(channel, this.now())) this._markBlocked(channel);
+      this._wakeBlocked(true);
+      if (!channel.disposed) this._afterFlush(channel);
+    } else {
+      this._flushDue(channel);
+      if (channel.queuedBytes && this._credit(channel) > 0 && this._eligible(channel, this.now())) this._schedule(channel);
+    }
     return true;
   }
 
@@ -1121,8 +1177,8 @@ class TerminalOutput {
     // waiting on it must not stay parked.
     const source = this.receiveSources.get(id);
     if (source?.channel === channel) source.release();
+    else this._rebalanceReceive();
     this._wakeBlocked();
-    this._rebalanceReceive();
   }
 
   close() {

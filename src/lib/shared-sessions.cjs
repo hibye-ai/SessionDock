@@ -295,6 +295,17 @@ function subscriptions(input) {
   });
 }
 
+function cloneSharedProfile(profile) {
+  const copy = {
+    ...profile,
+    tags: Array.isArray(profile.tags) ? profile.tags.slice() : [],
+    importWarnings: Array.isArray(profile.importWarnings) ? profile.importWarnings.slice() : [],
+    forwards: Array.isArray(profile.forwards) ? profile.forwards.map(item => ({ ...item })) : []
+  };
+  if (Array.isArray(profile.keymap)) copy.keymap = profile.keymap.map(item => ({ ...item }));
+  return copy;
+}
+
 function publicSource(source) {
   return { id: source.id, name: source.name, path: source.path, status: source.status,
     error: source.error, count: source.profiles.size, updatedAt: source.updatedAt, folders: [...source.folders] };
@@ -359,7 +370,20 @@ class SharedSessions {
 
   listSources() { return [...this.#sources.values()].map(publicSource); }
 
-  listSessions() { return [...this.#index.values()].map(profile => structuredClone(profile)); }
+  listSessions() { return [...this.#index.values()].map(cloneSharedProfile); }
+
+  listSessionsByIds(ids) {
+    if (!Array.isArray(ids) || !ids.length) return [];
+    const result = [];
+    const seen = new Set();
+    for (const id of ids) {
+      if (typeof id !== 'string' || !id || seen.has(id)) continue;
+      seen.add(id);
+      const profile = this.#index.get(id);
+      if (profile) result.push(cloneSharedProfile(profile));
+    }
+    return result;
+  }
 
   getSession(id) {
     const session = this.#index.get(id);
@@ -367,7 +391,7 @@ class SharedSessions {
     if (this.#sources.get(session.sharedSourceId)?.status !== 'ready') {
       throw failure('공유 원본을 사용할 수 없습니다. 원본 갱신에 성공한 뒤 다시 접속하세요.', 'ERR_SHARED_UNAVAILABLE');
     }
-    return structuredClone(session);
+    return cloneSharedProfile(session);
   }
 
   #apply(source, { sessions, folders }) {

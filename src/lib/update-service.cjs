@@ -92,13 +92,19 @@ async function normalizeUpdateFolder(worker, python, helper, folder) {
 }
 
 class UpdateService {
-  constructor({ pythonExecutable, helperPath, currentVersion, installDir, userDataDir, onNotice = () => {}, worker = runWorker, timeoutMs = 30000, httpsOptions }) {
+  constructor({ pythonExecutable, helperPath, currentVersion, installDir, userDataDir, onNotice = () => {}, worker = runWorker, timeoutMs = 30000, httpsOptions, deferStartup = false, requireRendererReady = false }) {
     parseVersion(currentVersion);
     Object.assign(this, { pythonExecutable, helperPath, currentVersion, installDir, userDataDir, onNotice, worker, timeoutMs });
     this.internet = createHttpsUpdateSource(httpsOptions);
     this.generation = 0; this.folder = null; this.candidate = null; this.prepared = null; this.busy = false;
     this.preparedRoot = null; this.ownedRoots = new Set(); this.heldRoots = new Set(); this.discardRoots = new Set(); this.cleanups = new Set();
     this.operations = new Set(); this.closing = false; this.handoffRoot = null;
+    this.deferStartup = deferStartup;
+    this.requireRendererReady = requireRendererReady;
+    this.windowShown = !deferStartup;
+    this.rendererReady = !requireRendererReady;
+    this.startupTask = null;
+    this.startupTimer = null;
   }
   track(operation) {
     this.operations.add(operation);
@@ -108,6 +114,7 @@ class UpdateService {
   ensureOpen() { if (this.closing) throw new Error('앱 종료 중에는 업데이트할 수 없습니다.'); }
   close() {
     if (this.closeOperation) return this.closeOperation;
+    this.cancelStartupCheck();
     this.closing = true;
     if (!this.handoffRoot) { this.generation++; this.candidate = null; this.controller?.abort(); }
     this.startingChild?.kill();
@@ -141,13 +148,59 @@ class UpdateService {
     if (folder !== null && (typeof folder !== 'string' || (folder && !path.isAbsolute(folder)))) throw new Error('업데이트 폴더는 절대 경로로 지정해 주세요.');
     if (folder !== this.folder) { this.folder = folder; this.invalidate(); }
   }
-  invalidate() { if (this.closing) return; this.generation++; this.candidate = null; this.discardPrepared(); this.controller?.abort(); this.cancelPending?.(); }
+  invalidate() { if (this.closing) return; this.cancelStartupCheck(); this.generation++; this.candidate = null; this.discardPrepared(); this.controller?.abort(); this.cancelPending?.(); }
   status() { return { folder: this.folder, candidate: this.candidate, generation: this.generation, prepared: !!this.prepared, busy: this.busy || !!this.installPending || !!this.confirming }; }
   async checkPending(signal, localTempDir) {
     const result = await this.worker(this.pythonExecutable, this.helperPath, 'pending', {installDir:this.installDir, localTempDir}, this.timeoutMs, signal);
     if (result?.pending !== false) throw new Error('업데이트 상태를 확인할 수 없습니다.');
   }
-  check(folder = this.folder) { return this.track(this.checkWork(folder)); }
+  // Desktop startup waits for the window and its current document. Manual
+  // checks supersede the queued check; headless callers retain the old path.
+  scheduleStartupCheck(folder, publish, shouldCheck = () => true) {
+    this.cancelStartupCheck();
+    const run = () => {
+      if (this.closing || this.status().busy || folder !== this.folder || folder === '') return;
+      if (shouldCheck()) this.check(folder).then(publish).catch(() => {});
+    };
+    if (!this.deferStartup && !this.requireRendererReady) {
+      run();
+    } else {
+      this.startupTask = run;
+      this.armStartupCheck();
+    }
+  }
+  startupReady(part = 'window') {
+    if (this.closing) return;
+    if (part === 'window') this.windowShown = true;
+    if (part === 'renderer') this.rendererReady = true;
+    this.armStartupCheck();
+  }
+  startupRendererUnready() {
+    if (!this.requireRendererReady) return;
+    this.rendererReady = false;
+    if (this.startupTimer !== null) clearTimeout(this.startupTimer);
+    this.startupTimer = null;
+  }
+  armStartupCheck() {
+    if (this.closing || !this.windowShown || !this.rendererReady ||
+        !this.startupTask || this.startupTimer !== null) return;
+    this.startupTimer = setTimeout(() => {
+      const run = this.startupTask;
+      this.startupTask = null;
+      this.startupTimer = null;
+      run?.();
+    }, 1000);
+    this.startupTimer.unref?.();
+  }
+  cancelStartupCheck() {
+    if (this.startupTimer !== null) clearTimeout(this.startupTimer);
+    this.startupTimer = null;
+    this.startupTask = null;
+  }
+  check(folder = this.folder) {
+    this.cancelStartupCheck();
+    return this.track(this.checkWork(folder));
+  }
   async checkWork(folder) {
     this.ensureOpen();
     if (this.busy || this.installPending || this.confirming) throw new Error('업데이트 작업이 진행 중입니다.');
@@ -308,19 +361,20 @@ class UpdateService {
     finally { if (this.startingChild === child) this.startingChild = null; this.busy = false; }
   }
 }
-const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 // Optional display metadata only; malformed data never blocks an update.
 function validUpdateNotes(value) {
   if(typeof value!=='string'||value.length>400||!value.isWellFormed()||/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value))return '';
   const lines=value.split('\n');
   return lines.length<=2&&lines.every(line=>line.trim().length>0)?value:'';
 }
-function createUpdateNotice({ getSettings, saveSettings, getStatus, getGeneration, now = Date.now, onNotice = () => {} }) {
+function createUpdateNotice({ getSettings, getStatus, getGeneration, onNotice = () => {} }) {
   let notice = null, sequence = 0;
+  // This instance belongs to the main process, not the current renderer or profile.
+  let snoozedThisRun = false;
   function current() {
     if (!notice) return null;
     const settings = getSettings(), status = getStatus();
-    if (updateLocation(settings) !== notice.folder || settings.updateSnoozeUntil > now() ||
+    if (settings.updateCheckOnStartup === false || updateLocation(settings) !== notice.folder ||
         status.folder !== notice.folder || status.candidate?.name !== notice.name ||
         status.candidate?.version !== notice.version || getGeneration() !== notice.generation) notice = null;
     return notice;
@@ -328,7 +382,8 @@ function createUpdateNotice({ getSettings, saveSettings, getStatus, getGeneratio
   return {
     publish(candidate, folder, generation) {
       const settings = getSettings(), status = getStatus();
-      if (!candidate || folder === '' || updateLocation(settings) !== folder || settings.updateSnoozeUntil > now() ||
+      if (snoozedThisRun || settings.updateCheckOnStartup === false || !candidate || folder === '' ||
+          updateLocation(settings) !== folder ||
           status.folder !== folder || status.candidate?.name !== candidate.name ||
           status.candidate?.version !== candidate.version || getGeneration() !== generation) return false;
       notice = { id: String(++sequence), name: candidate.name, version: candidate.version, folder, generation, notes:validUpdateNotes(candidate.notes) };
@@ -341,10 +396,10 @@ function createUpdateNotice({ getSettings, saveSettings, getStatus, getGeneratio
       if (typeof id !== 'string' || typeof snooze !== 'boolean') throw new Error('업데이트 알림 응답이 올바르지 않습니다.');
       const item = current();
       if (!item || item.id !== id) return null;
-      if (snooze) saveSettings({ updateSnoozeUntil: now() + SNOOZE_MS });
+      if (snooze) snoozedThisRun = true;
       notice = null;
       return { name:item.name, version:item.version, generation:item.generation };
     }
   };
 }
-module.exports = { UpdateService, updateLocation, parseVersion, compareVersions, runWorker, normalizeUpdateFolder, createUpdateNotice, SNOOZE_MS };
+module.exports = { UpdateService, updateLocation, parseVersion, compareVersions, runWorker, normalizeUpdateFolder, createUpdateNotice };

@@ -269,7 +269,7 @@ test('main settings save toggles source without normalizing an unchanged legacy 
   const start=main.indexOf("  handle('settings:save',");
   const end=main.indexOf("  handle('settings:layout',",start);
   let save, cleared=0;
-  vm.runInNewContext(main.slice(start,end),{store,updater,updateLocation,rendererEpoch:1,settingsSaveGeneration:0,startupUpdateGeneration:0,updateShutdown:false,quitting:false,ownerIsCurrent:()=>true,updateNotice:{clear:()=>cleared++},ssh:{applyGlobalLogging:async()=>[]},runWorker(){assert.fail('unchanged legacy folder must not be normalized');},handle:(_key,fn)=>{save=fn;}});
+  vm.runInNewContext(main.slice(start,end),{store,updater,updateLocation,rendererEpoch:1,settingsSaveGeneration:0,startupUpdateGeneration:0,updateShutdown:false,quitting:false,exitInProgress:()=>false,ownerIsCurrent:()=>true,updateNotice:{clear:()=>cleared++},ssh:{applyGlobalLogging:async()=>[]},runWorker(){assert.fail('unchanged legacy folder must not be normalized');},handle:(_key,fn)=>{save=fn;}});
   const off={updateFromLocalFolder:false};
   updater.installPending=true;
   await assert.rejects(save(off),{message:'업데이트 설치 준비를 먼저 취소해 주세요.'});

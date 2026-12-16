@@ -1354,9 +1354,14 @@ def native_update_error_text(value):
 
 class NativeProgress:
     """Best-effort native display; closing it does not cancel installation."""
-    labels = {'waiting': '종료 대기', 'validate': '설치 파일 확인', 'apply': '파일 교체', 'restart': '앱 다시 시작', 'rollback': '업데이트 실패 / 복구 중', 'failed': '업데이트 실패', 'success': '업데이트 완료'}
+    labels = {
+        'waiting': '기존 앱 종료 대기', 'validate': '설치 파일 확인',
+        'apply': '파일 교체', 'restart': '앱 다시 시작',
+        'rollback': '이전 상태 복구 중', 'failed': '업데이트 실패',
+        'success': '업데이트 완료',
+    }
     palettes = {
-        'dark': {'panel': '#212224', 'header': '#262729', 'text': '#e4e5e7', 'muted': '#aeb2b8', 'line': '#323437', 'accent': '#4fc1bf', 'success': '#7ccf98', 'danger': '#f08c8c'},
+        'dark': {'panel': '#1b1f26', 'header': '#20252d', 'text': '#e3e7ed', 'muted': '#99a6b5', 'line': '#303640', 'accent': '#58c9bb', 'success': '#77d5a1', 'danger': '#f08c8c'},
         'light': {'panel': '#f2f5f8', 'header': '#e8edf3', 'text': '#17212e', 'muted': '#344358', 'line': '#aeb9c7', 'accent': '#075e64', 'success': '#28704e', 'danger': '#b73d48'},
     }
 
@@ -1403,40 +1408,108 @@ class NativeProgress:
         import ctypes
         from ctypes import wintypes as w
         u, g = self._user32, self._gdi32
+        colors, brushes, fonts = self._colors, self._brushes, self._fonts
         rect = w.RECT()
-        u.GetClientRect(self.hwnd, ctypes.byref(rect))
-        def px(n): return int(n * self._scale + .5)
-        def fill(x, y, right, bottom, brush):
-            if right > x and bottom > y:
-                r = w.RECT(x, y, right, bottom); u.FillRect(hdc, ctypes.byref(r), brush)
-        def text(value, x, y, right, bottom, color, font):
-            old = g.SelectObject(hdc, font)
-            g.SetTextColor(hdc, color); g.SetBkMode(hdc, 1)
-            r = w.RECT(x, y, right, bottom)
-            u.DrawTextW(hdc, value, -1, ctypes.byref(r), 0x820)
-            g.SelectObject(hdc, old)
+        if not u.GetClientRect(self.hwnd, ctypes.byref(rect)):
+            return
         width, height = rect.right, rect.bottom
-        fill(0, 0, width, height, self._brushes['panel'])
-        fill(0, 0, width, px(54), self._brushes['header'])
-        fill(0, px(53), width, px(54), self._brushes['line'])
-        text('업데이트', px(20), px(15), width-px(20), px(42), self._colors['text'], self._fonts['title'])
-        key = 'danger' if self.phase in ('failed', 'rollback') else 'success' if self.phase == 'success' else 'text'
-        text(self.labels.get(self.phase, str(self.phase)), px(20), px(76), width-px(20), px(102), self._colors[key], self._fonts['title'])
-        if self.phase == 'failed': return
+
+        def px(n):
+            return int(n * self._scale + .5)
+
+        def fill(x, y, right, bottom, key):
+            if right > x and bottom > y:
+                box = w.RECT(x, y, right, bottom)
+                u.FillRect(hdc, ctypes.byref(box), brushes[key])
+
+        def text(value, x, y, right, bottom, key='text', font='body',
+                 right_align=False, wrap=False):
+            bottom = min(bottom, height)
+            if right <= x or bottom <= y:
+                return
+            old_font = g.SelectObject(hdc, fonts[font])
+            old_color = g.SetTextColor(hdc, colors[key])
+            old_mode = g.SetBkMode(hdc, 1)
+            try:
+                box = w.RECT(x, y, right, bottom)
+                flags = 0x800 | (0x10 if wrap else 0x8024) | (2 if right_align else 0)
+                u.DrawTextW(hdc, value, -1, ctypes.byref(box), flags)
+            finally:
+                if old_mode:
+                    g.SetBkMode(hdc, old_mode)
+                if old_color != 0xffffffff:
+                    g.SetTextColor(hdc, old_color)
+                if old_font:
+                    g.SelectObject(hdc, old_font)
+
+        phase = self.phase
+        steps = ('waiting', 'validate', 'apply', 'restart')
+        index = steps.index(phase) if phase in steps else None
+        left, right = px(20), width - px(20)
+        fill(0, 0, width, height, 'panel')
+        fill(0, 0, width, px(48), 'header')
+        fill(0, px(47), width, px(48), 'line')
+        show_step = index is not None and right - left >= px(220)
+        text('업데이트', left, 0, right - px(112) if show_step else right,
+             px(47), font='title')
+        if show_step:
+            text(f'{index + 1} / {len(steps)} 단계', right - px(112), 0,
+                 right, px(47), 'muted', right_align=True)
+
+        state_color = ('danger' if phase in ('failed', 'rollback') else
+                       'success' if phase == 'success' else 'text')
+        text(self.labels.get(phase, '업데이트 진행 중'), left, px(59), right,
+             px(86), state_color, 'title')
+        if phase == 'failed':
+            text('오류 및 복구 안내', left, px(88), right, px(108), 'muted')
+            return  # The existing read-only multiline Edit displays the error.
+
+        done, total = self.completed, self.total
         pct = None
-        if isinstance(self.completed, (int, float)) and isinstance(self.total, (int, float)) and self.total > 0:
-            pct = min(100, max(0, int(self.completed * 100 / self.total)))
-        detail = str(pct) + '%' if pct is not None else ('완료' if self.phase == 'success' else '진행 중…')
-        text(detail, px(20), px(112), width-px(20), px(138), self._colors['muted'], self._fonts['body'])
-        left, right, top = px(20), width-px(20), px(151)
-        fill(left, top, right, top+max(2, px(4)), self._brushes['line'])
-        span = max(0, right-left)
-        if pct is None and self.phase != 'success':
-            block = max(px(20), span//4)
-            offset = (self.tick * px(5)) % max(1, span + block) - block
-            fill(max(left, left+offset), top, min(right, left+offset+block), top+max(2, px(4)), self._brushes['accent'])
+        if (phase in ('validate', 'apply') and type(done) is int and
+                type(total) is int and total > 0 and 0 <= done <= total):
+            pct = done * 100 // total
+            unit = '확인 파일' if phase == 'validate' else '교체 항목'
+            text(f'{unit} {done:,} / {total:,}개', left, px(90), right - px(114),
+                 px(113), 'muted')
+            text(f'현재 단계 {pct}%', right - px(114), px(90), right,
+                 px(113), 'text', right_align=True)
         else:
-            fill(left, top, left + span * (100 if self.phase == 'success' else pct) // 100, top+max(2, px(4)), self._brushes['success' if self.phase == 'success' else 'accent'])
+            detail = {'waiting': '기존 앱이 닫히기를 기다리고 있습니다.',
+                      'restart': '새 창이 준비되기를 기다리고 있습니다.',
+                      'rollback': '이전 상태로 되돌리고 있습니다.',
+                      'success': '설치가 완료되었습니다.'}.get(phase, '진행 중…')
+            text(detail, left, px(90), right, px(113), 'muted')
+
+        top, bottom, edge = px(119), px(132), max(1, px(1))
+        fill(left, top, right, bottom, 'line')
+        start, end = left + edge, right - edge
+        fill(start, top + edge, end, bottom - edge, 'header')
+        span = end - start
+        if span > 0:
+            if phase == 'success' or pct is not None:
+                filled = span if phase == 'success' else span * pct // 100
+                fill(start, top + edge, start + filled, bottom - edge,
+                     'success' if phase == 'success' else 'accent')
+            else:
+                segment = min(span, max(px(20), span // 4))
+                offset = (self.tick * px(5)) % (span + segment) - segment
+                fill(max(start, start + offset), top + edge,
+                     min(end, start + offset + segment), bottom - edge,
+                     'danger' if phase == 'rollback' else 'accent')
+
+        fill(left, px(145), right, px(145) + edge, 'line')
+        if index is not None and index + 1 < len(steps):
+            caption = '남은 단계'
+            next_text = ' → '.join(self.labels[step] for step in steps[index + 1:])
+        else:
+            caption, next_text = {
+                'restart': ('마지막 단계', '새 앱의 준비가 끝나면 결과를 확인합니다.'),
+                'rollback': ('복구 안내', '복구 결과가 표시될 때까지 기다려 주세요.'),
+                'success': ('완료', '업데이트가 정상적으로 끝났습니다.'),
+            }.get(phase, ('진행 상태', '현재 작업이 끝나면 다음 단계로 이동합니다.'))
+        text(caption, left, px(150), right, px(172), 'muted')
+        text(next_text, left, px(175), right, px(211), wrap=True)
 
     def _window(self):
         import ctypes
@@ -1512,14 +1585,18 @@ class NativeProgress:
         def create_fonts(scale):
             created = {}
             try:
-                for key, weight, size in [('body', 400, 12), ('title', 600, 13)]:
-                    font = g.CreateFontW(-int(size * scale + .5), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, 'Malgun Gothic')
-                    if not font: raise ctypes.WinError(ctypes.get_last_error())
+                for key, weight, size in [('body', 400, 13), ('title', 600, 16)]:
+                    font = g.CreateFontW(-int(size * scale + .5), 0, 0, 0, weight,
+                                         0, 0, 0, 1, 0, 0, 5, 0, 'Malgun Gothic')
+                    if not font:
+                        raise ctypes.WinError(ctypes.get_last_error())
                     created[key] = font
                 return created
             except Exception:
-                for font in created.values(): g.DeleteObject(font)
+                for font in created.values():
+                    g.DeleteObject(font)
                 raise
+
         def layout_error(window):
             if not controls.get('error'): return
             rect = w.RECT(); u.GetClientRect(window, ctypes.byref(rect))

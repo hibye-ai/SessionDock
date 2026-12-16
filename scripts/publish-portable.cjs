@@ -17,7 +17,12 @@ const portablePattern = new RegExp(`^SessionDock-(${VERSION})-portable\\.exe(?:\
 // Keep legacy artifact classification for downgrade detection, never cleanup.
 const zipPattern = new RegExp(`^SessionDock-(${VERSION})\\.zip$`);
 const UNPACKED = 'win-unpacked';
-const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const { fileDigest } = require('./release-integrity.cjs');
+const hash = file => fileDigest(file).sha256;
+// A scope is an opaque, per-build key. A caller cannot supply a trusted hash or
+// extracted tree. Only this module can record a successful native extraction.
+const verifiedTrees = new WeakMap();
+const VERIFICATION_SCOPE = Symbol('verificationScope');
 const older = (a, b) => { const aa=a.split('.').map(BigInt), bb=b.split('.').map(BigInt); for(let i=0;i<3;i++)if(aa[i]!==bb[i])return aa[i]<bb[i]; return false; };
 // Which distribution artifact a name is, and for which version. `kind` matters
 // because an old archive is a file like a portable, not a release folder.
@@ -85,25 +90,39 @@ function treeHashes(root) {
   return Object.fromEntries(Object.entries(result).sort(([a],[b])=>a.localeCompare(b)));
 }
 const sameTree=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-function verifyZip({sourceDirectory,zip,extract=null}={}) {
+function verifyZip({sourceDirectory,zip,extract=null,verificationScope=null}={}) {
   const os=require('node:os'),{execFileSync}=require('node:child_process'),before=treeHashes(sourceDirectory);
   if(!before['SessionDock.exe']||!before['resources/app.asar'])throw new Error('패키지 실행 파일 또는 소스 ASAR가 없습니다.');
-  regular(zip);const zipHash=hash(zip),temp=fs.mkdtempSync(path.join(os.tmpdir(),'sessiondock-zip-verify-'));
-  try{
+  regular(zip);
+  const zipHash = hash(zip);
+  // Custom extractors need not be deterministic. Never cache their results.
+  const scope = !extract && verificationScope;
+  const verified = scope && verifiedTrees.get(scope);
+  if (verified && verified.sha256 === zipHash && sameTree(verified.tree, before)) {
+    // Reuse only extraction. Always inspect and hash the current path and
+    // package tree on both sides of the check, including on a staged copy.
+    if (!sameTree(before, treeHashes(sourceDirectory)) || hash(zip) !== zipHash) {
+      throw new Error('ZIP 압축 해제 파일 또는 패키지 원본의 SHA256이 다르거나 변경됐습니다.');
+    }
+    return { sha256: zipHash, files: Object.keys(before).length };
+  }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-zip-verify-'));
+  try {
     if(extract)extract({zip,destination:temp});
     else if(process.platform==='win32')execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:SESSIONDOCK_VERIFY_ZIP,$env:SESSIONDOCK_VERIFY_DIR)"],{env:{...process.env,SESSIONDOCK_VERIFY_ZIP:zip,SESSIONDOCK_VERIFY_DIR:temp},windowsHide:true,timeout:600000});
     else execFileSync('unzip',['-q',zip,'-d',temp],{timeout:600000});
     if(!sameTree(before,treeHashes(temp))||!sameTree(before,treeHashes(sourceDirectory))||hash(zip)!==zipHash)throw new Error('ZIP 압축 해제 파일 또는 패키지 원본의 SHA256이 다르거나 변경됐습니다.');
+    if (scope) verifiedTrees.set(scope, { sha256: zipHash, tree: before });
     return {sha256:zipHash,files:Object.keys(before).length};
   }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-function prepareZip({outputDirectory=path.resolve('dist'),version=require('../package.json').version,compress=null,extract=null}={}) {
+function prepareZip({outputDirectory=path.resolve('dist'),version=require('../package.json').version,compress=null,extract=null,verificationScope=null}={}) {
   if(!new RegExp('^'+VERSION+'$').test(version))throw new Error('배포 버전 형식이 올바르지 않습니다.');
   outputDirectory=directory(outputDirectory);const sourceDirectory=directChild(outputDirectory,UNPACKED),target=directChild(outputDirectory,'SessionDock.zip'),temp=directChild(outputDirectory,'.SessionDock.'+crypto.randomUUID()+'.zip');
   try {
     const before = treeHashes(sourceDirectory);
     createZip({ sourceDirectory, destination: temp, compress });
-    const result = verifyZip({ sourceDirectory, zip: temp, extract });
+    const result = verifyZip({ sourceDirectory, zip: temp, extract, verificationScope });
     if (!sameTree(before, treeHashes(sourceDirectory))) throw new Error('ZIP 생성 중 패키지 원본이 변경됐습니다.');
     let previous = null;
     if (fs.existsSync(target)) {
@@ -184,7 +203,10 @@ function archiveZip({ root, target, copyFile = fs.copyFileSync }) {
   return { directory: archive, ...record };
 }
 
-function publishZip({ projectRoot = path.resolve(__dirname, '..'), outputDirectory = path.join(projectRoot, 'dist'), destination = 'Z:\\', version = require('../package.json').version, copyFile = fs.copyFileSync, extract = null, allowVersionReset = false, env = process.env } = {}) {
+function publishZip(options = {}) {
+  const { projectRoot: rawProjectRoot = path.resolve(__dirname, '..'), outputDirectory: rawOutputDirectory, destination: rawDestination = 'Z:\\', version = require('../package.json').version, copyFile = fs.copyFileSync, extract = null, allowVersionReset = false, env = process.env } = options;
+  const verificationScope = options.verificationScope ?? options[VERIFICATION_SCOPE] ?? {};
+  let projectRoot = rawProjectRoot, outputDirectory = rawOutputDirectory ?? path.join(projectRoot, 'dist'), destination = rawDestination;
   if (!new RegExp('^' + VERSION + '$').test(version)) throw new Error('배포 버전 형식이 올바르지 않습니다.');
   const signing = require('./release-integrity.cjs');
   projectRoot = directory(projectRoot); outputDirectory = directory(outputDirectory);
@@ -216,7 +238,7 @@ function publishZip({ projectRoot = path.resolve(__dirname, '..'), outputDirecto
         if (!report.previousHigherVersions.includes(artifact.version)) report.previousHigherVersions.push(artifact.version);
       }
     }
-    const checked = verifyZip({ sourceDirectory: unpacked, zip: source, extract });
+    const checked = verifyZip({ sourceDirectory: unpacked, zip: source, extract, verificationScope });
     if (checked.sha256 !== manifest.zip.sha256 || zipVersion(source) !== version) throw new Error('게시 ZIP 제품/버전/해시가 manifest와 다릅니다.');
     const stage = (name, bytes) => {
       const file = directChild(destination, '.' + name + '.' + token + '.partial'); staged.push(file);
@@ -225,13 +247,14 @@ function publishZip({ projectRoot = path.resolve(__dirname, '..'), outputDirecto
       return file;
     };
     const zipTemp = stage('SessionDock.zip'); verify(zipTemp);
-    if (verifyZip({ sourceDirectory: unpacked, zip: zipTemp, extract }).sha256 !== checked.sha256) throw new Error('Staged ZIP mismatch.');
+    if (verifyZip({ sourceDirectory: unpacked, zip: zipTemp, extract, verificationScope }).sha256 !== checked.sha256) throw new Error('Staged ZIP mismatch.');
     const unchangedTarget = () => {
       if (previous) { const now = signing.fileDigest(target); if (now.size !== previous.size || now.sha256 !== previous.sha256) throw new Error('Previous ZIP changed before replacement.'); }
       else if (fs.existsSync(target)) throw new Error('Unexpected ZIP appeared before replacement.');
     };
     if (previous && (previous.sha256 !== checked.sha256 || [signing.MANIFEST_FILE, signing.SIGNATURE_FILE].some(name => fs.existsSync(directChild(destination, name))))) report.archived.push(archiveZip({ root: destination, target, copyFile }));
     verify(source);
+    // No cache for the last source check or the final destination check.
     if (verifyZip({ sourceDirectory: unpacked, zip: source, extract }).sha256 !== checked.sha256) throw new Error('Source tree changed before publish.');
     // A single atomic ZIP replacement; there is no companion manifest.
     if (!previous || previous.sha256 !== checked.sha256) atomicRenameSync(zipTemp, target, { beforeRename: () => { unchangedTarget(); verify(zipTemp); } });
@@ -264,4 +287,4 @@ function publishZip({ projectRoot = path.resolve(__dirname, '..'), outputDirecto
     if (locked && fs.existsSync(lock) && fs.lstatSync(lock).isFile() && !fs.lstatSync(lock).isSymbolicLink() && fs.readFileSync(lock, 'utf8') === token) fs.unlinkSync(lock);
   }
 }
-module.exports={publishPortable,publishZip,prepareZip,verifyZip,treeHashes,older,executeAccess,createZip,artifactOf,zipVersion};
+module.exports={publishPortable,publishZip,prepareZip,verifyZip,treeHashes,older,executeAccess,createZip,artifactOf,zipVersion,VERIFICATION_SCOPE};

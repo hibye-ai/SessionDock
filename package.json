@@ -1,8 +1,8 @@
 {
   "name": "sessiondock",
   "productName": "SessionDock",
-  "version": "0.2.1",
-  "sessionDockReleaseNotes": "자동화 편집 내용을 실행에 반영하고, 연결이 끝나도 입력 중인 칸을 유지합니다.\nSFTP 다운로드 누락을 감지하고, 자동 저장에 실패한 이전 일괄 작업의 결과를 TXT로 다시 저장할 수 있습니다.",
+  "version": "0.2.2",
+  "sessionDockReleaseNotes": "분할 탭 저장·복원, 분할 화면 이동·분리 단축키, 확인 후 분할 그룹 동시전송을 추가했습니다. 다크 테마는 Graphite Teal로 바꿨습니다.\n터미널 출력과 앱 시작을 가볍게 하고 종료·업데이트 중 결과 저장, 세션 가져오기, 빌드 의존성 보안을 보완했습니다.",
   "description": "Standalone Windows SSH2 and Telnet terminal and session manager.",
   "author": "SessionDock",
   "private": true,
@@ -36,7 +36,8 @@
     "electron": "44.9.3",
     "electron-builder": "26.18.0",
     "esbuild": "^0.25.0",
-    "playwright": "^1.56.0"
+    "playwright": "^1.56.0",
+    "glob": "14.0.6"
   },
   "build": {
     "appId": "local.sessiondock.app",
@@ -130,6 +131,7 @@
     ]
   },
   "overrides": {
+    "semver@7.x": "7.8.6",
     "global-agent": "4.1.3",
     "tar": "8.1.5",
     "app-builder-lib@26.18.0": {
@@ -137,6 +139,12 @@
       "@electron/universal@2.0.3": {
         "minimatch@^9.0.3": "11.0.11"
       }
+    },
+    "@electron/asar@3.4.1": {
+      "glob@7.x": "$glob"
+    },
+    "rimraf@2.6.3": {
+      "glob@7.x": "$glob"
     }
   },
   "allowScripts": {

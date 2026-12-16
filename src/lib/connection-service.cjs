@@ -1,8 +1,4 @@
 'use strict';
-const { SshService } = require('./ssh-service.cjs');
-const { TelnetService } = require('./telnet-service.cjs');
-const { sanitizeSession } = require('./session-store.cjs');
-const { LogBudget } = require('./terminal-log-queue.cjs');
 const { randomUUID } = require('node:crypto');
 
 // Bounded memory of connections whose transport close was already confirmed, so a
@@ -11,6 +7,10 @@ const TRANSPORT_TOMBSTONES = 256;
 
 class ConnectionService {
   constructor(options){
+    // The live transports are needed by instances, not by map-only lookups.
+    const { SshService } = require('./ssh-service.cjs');
+    const { TelnetService } = require('./telnet-service.cjs');
+    const { LogBudget } = require('./terminal-log-queue.cjs');
     this.temporarySessions=new Map();
     // Profiles whose renderer document was retired. Retained only while a connection
     // still resolves them (its own teardown reads lookupSession); excluded from the
@@ -44,6 +44,7 @@ class ConnectionService {
     let admitted=0;
     for(const id of this.temporarySessions.keys())if(!this.retiredTemporary.has(id))admitted++;
     if(admitted>=128)throw new Error('임시 세션은 최대 128개까지 열 수 있습니다.');
+    const { sanitizeSession } = require('./session-store.cjs');
     const sanitized=sanitizeSession({...input,rememberPassphrase:false});
     // The address bar's detection metadata is deliberately outside the session
     // whitelist; keep it so the renderer can retry SSH-refused devices over Telnet.
@@ -59,7 +60,7 @@ class ConnectionService {
     catch(error){this.temporarySessions.delete(profile.id);throw error;}
   }
   releaseTemporary(id){
-    if(this.listConnections().some(connection=>connection.sessionId===id))throw new Error('임시 세션의 연결을 먼저 종료해 주세요.');
+    if(this._findSessionConnection(id))throw new Error('임시 세션의 연결을 먼저 종료해 주세요.');
     return this.temporarySessions.delete(id);
   }
   // Retirement path for a renderer page that is gone (V9-M-05).
@@ -78,7 +79,7 @@ class ConnectionService {
     if(typeof id!=='string'||!id.startsWith('temporary_'))return false;
     if(!this.temporarySessions.has(id))return {released:false,reason:'unknown-profile'};
     this.retiredTemporary.add(id);
-    const active=this.listConnections().find(connection=>connection.sessionId===id);
+    const active=this._findSessionConnection(id);
     if(active)return {released:true,retainedFor:active.id};
     this.retiredTemporary.delete(id);
     this.temporarySessions.delete(id);
@@ -88,12 +89,33 @@ class ConnectionService {
   // longer be looked up by a late transport callback.
   _pruneRetiredTemporary(){
     if(!this.retiredTemporary.size)return;
-    const live=new Set(this.listConnections().map(connection=>connection.sessionId));
+    const live=new Set();
+    for(const connection of this._connectionValues()){
+      if(this.retiredTemporary.has(connection.sessionId))live.add(connection.sessionId);
+    }
     for(const id of this.retiredTemporary){
       if(live.has(id))continue;
       this.retiredTemporary.delete(id);
       this.temporarySessions.delete(id);
     }
+  }
+  *_connectionValues(){
+    yield* this.ssh.connections.values();
+    yield* this.telnet.connections.values();
+  }
+  _findSessionConnection(sessionId,activeOnly=false){
+    for(const connection of this._connectionValues()){
+      if(connection.sessionId===sessionId&&(!activeOnly||connection.status==='connecting'||connection.status==='connected'))return connection;
+    }
+  }
+  hasConnection(id){return this.ssh.connections.has(id)||this.telnet.connections.has(id);}
+  hasActiveSession(sessionId){return !!this._findSessionConnection(sessionId,true);}
+  hasAnyActiveSession(idsSet){
+    if(!idsSet.size)return false;
+    for(const {sessionId,status} of this._connectionValues()){
+      if((status==='connecting'||status==='connected')&&idsSet.has(sessionId))return true;
+    }
+    return false;
   }
   get connections(){return new Map([...this.ssh.connections,...this.telnet.connections]);}
   connect(id,options){const session=this.lookupSession(id);if(!session)throw new Error('세션을 찾을 수 없습니다.');const service=session.protocol==='telnet'?this.telnet:this.ssh;

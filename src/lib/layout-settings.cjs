@@ -1,5 +1,5 @@
 'use strict';
-const { normalizeDockSnapshot } = require('../renderer/terminal-docking.cjs');
+const { normalizeDockSnapshot, normalizeSplitGroups } = require('../renderer/terminal-docking.cjs');
 function layoutSettings(input = {}, previous = {}) {
   const invalid = () => { throw Object.assign(new Error('화면 배치 설정이 올바르지 않습니다.'), { code: 'ERR_VALIDATION' }); };
   if (!input || typeof input !== 'object' || Array.isArray(input)) invalid();
@@ -43,6 +43,10 @@ function layoutSettings(input = {}, previous = {}) {
     // rejecting the autosave, so the saved workspace always matches its flag.
     if (workspace.dockLayout !== undefined) {
       if (workspace.split) result.dockLayout = normalizeDockSnapshot(workspace.dockLayout, workspace.sessionIds.length);
+    }
+    if (workspace.splitGroups !== undefined) {
+      const splitGroups = normalizeSplitGroups(workspace.splitGroups, workspace.sessionIds.length);
+      if (splitGroups.length) result.splitGroups = splitGroups;
     }
     return result;
   };

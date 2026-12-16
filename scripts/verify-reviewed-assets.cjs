@@ -1,4 +1,5 @@
 'use strict';
+require('./register-glob-compat.cjs');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const assert=require('node:assert/strict'),asar=require('@electron/asar');
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');

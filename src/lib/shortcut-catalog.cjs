@@ -50,6 +50,18 @@ const ACTIONS = [
   { id: 'split-rows', label: '탭 상하 분할', group: '보기', contexts: APP_TERMINAL, repeat: false,
     defaults: [def('Alt+KeyW then Alt+KeyH', APP_TERMINAL)] },
   { id: 'split-off', label: '일반 탭 보기', group: '보기', contexts: APP_TERMINAL, repeat: false, defaults: [] },
+  { id: 'focus-pane-left', label: '왼쪽 분할 패인으로 이동', group: '보기', contexts: APP_TERMINAL, repeat: false,
+    defaults: [def('Ctrl+Alt+ArrowLeft', APP_TERMINAL)] },
+  { id: 'focus-pane-right', label: '오른쪽 분할 패인으로 이동', group: '보기', contexts: APP_TERMINAL, repeat: false,
+    defaults: [def('Ctrl+Alt+ArrowRight', APP_TERMINAL)] },
+  { id: 'focus-pane-up', label: '위쪽 분할 패인으로 이동', group: '보기', contexts: APP_TERMINAL, repeat: false,
+    defaults: [def('Ctrl+Alt+ArrowUp', APP_TERMINAL)] },
+  { id: 'focus-pane-down', label: '아래쪽 분할 패인으로 이동', group: '보기', contexts: APP_TERMINAL, repeat: false,
+    defaults: [def('Ctrl+Alt+ArrowDown', APP_TERMINAL)] },
+  { id: 'focus-next-pane', label: '다음 분할 패인으로 이동', group: '보기', contexts: APP_TERMINAL, repeat: false,
+    defaults: [def('Alt+KeyW then Alt+KeyW', APP_TERMINAL)] },
+  { id: 'detach-pane', label: '현재 패인을 독립 탭으로 분리', group: '보기', contexts: APP_TERMINAL, repeat: false,
+    defaults: [def('Alt+KeyW then Alt+KeyO', APP_TERMINAL)] },
   { id: 'toggle-files', label: 'SFTP 파일 탐색기', group: '보기', contexts: APP_TERMINAL, repeat: false, defaults: [] },
 
   // Connection

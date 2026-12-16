@@ -53,17 +53,73 @@ class LogFormatter {
   constructor({logFormat=DEFAULT_LOG_SETTINGS.logFormat,logTimestamps=false,encoding='utf-8'}={}) { this.raw=logFormat==='raw';this.timestamps=logTimestamps;this.encoding=normalizeTerminalEncoding(encoding);this.decoder=createTerminalDecoder(this.encoding);this.phase='text';this.pendingCr=false;this.lineStart=true; }
   write(bytes,now=new Date()) { return this.raw?bytes:this.clean(this.decoder.write(bytes),now); }
   clean(text,now) {
-    const out=[],stamp=this.timestamps?`[${dateParts(now).stamp}] `:'';
-    const emit=char=>{if(this.pendingCr){out.push('\n');this.lineStart=true;this.pendingCr=false;if(char==='\n')return;}if(char==='\r'){this.pendingCr=true;return;}if(char==='\n'){out.push('\n');this.lineStart=true;return;}if(char<' '&&char!=='\t'||char==='\x7f')return;if(this.lineStart&&this.timestamps)out.push(stamp);this.lineStart=false;out.push(char);};
-    for(const char of text){
-      if(this.phase==='esc'){if(char==='[')this.phase='csi';else if(']PX^_'.includes(char))this.phase=char===']'?'osc':'string';else if(/[ -/]/.test(char))this.phase='esc-intermediate';else this.phase='text';continue;}
-      if(this.phase==='esc-intermediate'){if(/[0-~]/.test(char))this.phase='text';continue;}
-      if(this.phase==='csi'){if(char>='@'&&char<='~')this.phase='text';continue;}
-      if(this.phase==='osc'||this.phase==='string'){if(char==='\x07'&&this.phase==='osc')this.phase='text';else if(char==='\x1b'){this.previousPhase=this.phase;this.phase='string-esc';}continue;}
-      if(this.phase==='string-esc'){this.phase=char==='\\'?'text':this.previousPhase;continue;}
-      if(char==='\x1b'){this.phase='esc';continue;}if(char==='\u009b'){this.phase='csi';continue;}if(char==='\u009d'){this.phase='osc';continue;}emit(char);
+    if (!text) return Buffer.alloc(0);
+    const out = [], stamp = this.timestamps ? `[${dateParts(now).stamp}] ` : '';
+    const len = text.length;
+    let i = 0;
+    while (i < len) {
+      const code = text.charCodeAt(i);
+      if (this.phase !== 'text') {
+        if (this.phase === 'esc') {
+          if (code === 0x5b) this.phase = 'csi'; // '['
+          else if (code === 0x5d) this.phase = 'osc'; // ']'
+          else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) this.phase = 'string'; // P X ^ _
+          else if (code >= 0x20 && code <= 0x2f) this.phase = 'esc-intermediate';
+          else this.phase = 'text';
+          i++; continue;
+        }
+        if (this.phase === 'esc-intermediate') {
+          while (i < len) { const c = text.charCodeAt(i++); if (c >= 0x30 && c <= 0x7e) { this.phase = 'text'; break; } }
+          continue;
+        }
+        if (this.phase === 'csi') {
+          while (i < len) { const c = text.charCodeAt(i++); if (c >= 0x40 && c <= 0x7e) { this.phase = 'text'; break; } }
+          continue;
+        }
+        if (this.phase === 'osc' || this.phase === 'string') {
+          const isOsc = this.phase === 'osc';
+          while (i < len) {
+            const c = text.charCodeAt(i++);
+            if (isOsc && c === 0x07) { this.phase = 'text'; break; }
+            if (c === 0x1b) { this.previousPhase = this.phase; this.phase = 'string-esc'; break; }
+          }
+          continue;
+        }
+        if (this.phase === 'string-esc') {
+          this.phase = code === 0x5c ? 'text' : this.previousPhase; // '\\'
+          i++; continue;
+        }
+      }
+      if (code === 0x1b) { this.phase = 'esc'; i++; continue; }
+      if (code === 0x9b) { this.phase = 'csi'; i++; continue; }
+      if (code === 0x9d) { this.phase = 'osc'; i++; continue; }
+      if (code === 0x0d) { // '\r'
+        if (this.pendingCr) { out.push('\n'); this.lineStart = true; }
+        this.pendingCr = true;
+        i++; continue;
+      }
+      if (code === 0x0a) { // '\n'
+        if (this.pendingCr) { out.push('\n'); this.lineStart = true; this.pendingCr = false; i++; continue; }
+        out.push('\n'); this.lineStart = true; i++; continue;
+      }
+      if ((code < 0x20 && code !== 0x09) || code === 0x7f) {
+        if (this.pendingCr) { out.push('\n'); this.lineStart = true; this.pendingCr = false; }
+        i++; continue;
+      }
+      // Printable run (including tab and non-C1 UTF-16 code units).
+      if (this.pendingCr) { out.push('\n'); this.lineStart = true; this.pendingCr = false; }
+      if (this.lineStart && this.timestamps) out.push(stamp);
+      this.lineStart = false;
+      const runStart = i;
+      i++;
+      while (i < len) {
+        const c = text.charCodeAt(i);
+        if ((c < 0x20 && c !== 0x09) || c === 0x7f || c === 0x9b || c === 0x9d) break;
+        i++;
+      }
+      out.push(runStart === 0 && i === len ? text : text.slice(runStart, i));
     }
-    return Buffer.from(out.join(''),'utf8');
+    return out.length === 1 ? Buffer.from(out[0], 'utf8') : Buffer.from(out.join(''), 'utf8');
   }
   flush(now=new Date()) { if(this.raw)return Buffer.alloc(0);const bytes=this.clean(this.decoder.end()||'',now);if(!this.pendingCr)return bytes;this.pendingCr=false;return Buffer.concat([bytes,Buffer.from('\n')]); }
 }

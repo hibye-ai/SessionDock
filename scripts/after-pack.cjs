@@ -2,14 +2,14 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
+const { fileDigest } = require('./release-integrity.cjs');
 
 const NOTICES = Object.freeze([
   { source: 'LICENSE.electron.txt', target: 'LICENSE.electron.txt' },
   { source: 'LICENSES.chromium.html', target: 'LICENSES.chromium.html' }
 ]);
 
-const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const sameDigest = (a, b) => a.size === b.size && a.sha256 === b.sha256;
 const samePath = (left, right) => {
   const a = path.resolve(left), b = path.resolve(right);
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -63,8 +63,7 @@ function relocateElectronNotices(context) {
     if (lstatIfExists(targetPath)) {
       throw new Error(`이동 대상 고지 파일이 이미 있습니다: ${targetPath}`);
     }
-    const bytes = fs.readFileSync(sourcePath);
-    return { sourcePath, targetPath, bytes, sha256: hash(bytes) };
+    return { sourcePath, targetPath, digest: fileDigest(sourcePath) };
   });
 
   const moved = [];
@@ -80,7 +79,7 @@ function relocateElectronNotices(context) {
       fs.renameSync(plan.sourcePath, plan.targetPath);
       moved.push(plan);
       regularFile(plan.targetPath, '이동한 Electron 고지 파일');
-      if (hash(fs.readFileSync(plan.targetPath)) !== plan.sha256) {
+      if (!sameDigest(fileDigest(plan.targetPath), plan.digest)) {
         throw new Error(`이동 중 고지 파일 내용이 바뀌었습니다: ${plan.targetPath}`);
       }
     }
@@ -91,7 +90,7 @@ function relocateElectronNotices(context) {
         regularFile(plan.targetPath, '되돌릴 Electron 고지 파일');
         if (lstatIfExists(plan.sourcePath)) throw new Error(`되돌릴 원본 위치가 이미 사용 중입니다: ${plan.sourcePath}`);
         fs.renameSync(plan.targetPath, plan.sourcePath);
-        if (hash(fs.readFileSync(plan.sourcePath)) !== plan.sha256) {
+        if (!sameDigest(fileDigest(plan.sourcePath), plan.digest)) {
           throw new Error(`되돌린 고지 파일 내용이 다릅니다: ${plan.sourcePath}`);
         }
       } catch (rollbackError) { rollbackErrors.push(rollbackError.message); }
@@ -112,7 +111,7 @@ function relocateElectronNotices(context) {
 
   return {
     licensesDirectory: licenses,
-    moved: plans.map(plan => ({ file: plan.targetPath, bytes: plan.bytes.length, sha256: plan.sha256 }))
+    moved: plans.map(plan => ({ file: plan.targetPath, bytes: plan.digest.size, sha256: plan.digest.sha256 }))
   };
 }
 

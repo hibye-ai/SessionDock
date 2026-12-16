@@ -21,6 +21,9 @@ const { createTerminalDecoder, normalizeTerminalEncoding } = require('./terminal
  * listJobs(): active metadata only; close(): Promise (also reaps children/workers).
  * Output is the exact received transcript since start, saved ONLY on success. Relative
  * output paths require logDirectory; no outputFile means no disk transcript at all.
+ * rememberOutputSelection(file) captures a UI-approved destination; callers
+ * without a file picker are guarded from job admission. clearOutputSelections()
+ * retires picker approvals only, not running jobs or their reservations.
  *
  * JSON step schema (timeouts in ms, default 30000; sendLine appends CR):
  * send/sendLine {text,waitFor?,timeoutMs?}; waitFor {pattern,timeoutMs?,token?};
@@ -56,12 +59,44 @@ const LIMITS = Object.freeze({
   timeoutMs: 300000, runtimeMs: 1800000, rpc: 256 * 1024, requests: 10000,
   stderr: 64 * 1024, screenRows: 200, screenColumns: 500, screenTimeoutMs: 5000
 });
+const RPC_PROGRESS_MS = 100;
+const RPC_PART_LIMIT = 64;
 const CODES = new Set(['ERR_AUTOMATION_CANCELLED', 'ERR_AUTOMATION_DISCONNECTED',
   'ERR_AUTOMATION_TIMEOUT', 'ERR_AUTOMATION_LIMIT', 'ERR_AUTOMATION_VALIDATION',
   'ERR_AUTOMATION_INPUT', 'ERR_AUTOMATION_OUTPUT', 'ERR_AUTOMATION_PYTHON',
   'ERR_AUTOMATION_PROTOCOL', 'ERR_AUTOMATION_TOKEN']);
 function fault(code) { const error = new Error(code); error.code = code; return error; }
 function check(value, code = 'ERR_AUTOMATION_VALIDATION') { if (!value) throw fault(code); }
+// Compare only destination identity/content metadata, not access time. Reading
+// a result elsewhere should not invalidate a previously approved replacement.
+const OUTPUT_ID = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
+const NO_HARD_LINK = new Set(['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM']);
+const outputKey = filename => process.platform === 'win32' ? filename.toLowerCase() : filename;
+function outputState(filename) {
+  try {
+    const directory = fs.realpathSync.native(path.dirname(filename));
+    const target = path.join(directory, path.basename(filename));
+    const parent = fs.statSync(directory, { bigint: true });
+    const stat = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+    check(parent.isDirectory() && (!stat || stat.isFile()), 'ERR_AUTOMATION_OUTPUT');
+    return { filename, target, key: outputKey(target), dev: parent.dev, ino: parent.ino, stat };
+  } catch { throw fault('ERR_AUTOMATION_OUTPUT'); }
+}
+function sameOutput(expected, current) {
+  if (expected.key !== current.key || expected.dev !== current.dev || expected.ino !== current.ino) return false;
+  if (!expected.stat || !current.stat) return expected.stat === current.stat;
+  return OUTPUT_ID.every(key => expected.stat[key] === current.stat[key]);
+}
+function publishNewOutput(temp, target) {
+  // A hard link publishes the synced file without replacing an existing path.
+  // Filesystems without links still support exclusive copy; never fall back to
+  // an overwriting rename on a destination that was selected as a new file.
+  try { fs.linkSync(temp, target); }
+  catch (error) {
+    if (!NO_HARD_LINK.has(error?.code)) throw error;
+    fs.copyFileSync(temp, target, fs.constants.COPYFILE_EXCL);
+  }
+}
 function boundedText(value, limit, empty = true) {
   check(typeof value === 'string' && (empty || value.length > 0) && Buffer.byteLength(value) <= limit);
   return value;
@@ -81,8 +116,8 @@ function pattern(value) {
   check(typeof flags === 'string' && /^[imsu]*$/.test(flags));
   try { return { regex: new RegExp(source, flags) }; } catch { throw fault('ERR_AUTOMATION_VALIDATION'); }
 }
-function findLiteral(compiled, text) {
-  const index = text.indexOf(compiled.literal);
+function findLiteral(compiled, text, from = 0) {
+  const index = text.indexOf(compiled.literal, from);
   return index < 0 ? null : { index, text: compiled.literal, value: compiled.literal };
 }
 function tokenName(value = 'last') {
@@ -132,7 +167,7 @@ class RollingScreen {
   constructor(rows, cols) {
     this.rows = Math.min(LIMITS.screenRows, Math.max(1, rows || 24));
     this.cols = Math.min(LIMITS.screenColumns, Math.max(1, cols || 80));
-    this.lines = ['']; this.state = 'text'; this.column = 0;
+    this.lines = [[]]; this.state = 'text'; this.column = 0;
   }
   write(text) {
     for (const char of text) {
@@ -144,13 +179,13 @@ class RollingScreen {
       if (this.state === 'st') { this.state = char === '\\' ? 'text' : 'string'; continue; }
       if (char === '\x1b') { this.state = 'esc'; continue; }
       if (char === '\r') { this.column = 0; continue; }
-      if (char === '\n') { this.lines.push(''); if (this.lines.length > this.rows) this.lines.shift(); this.column = 0; continue; }
+      if (char === '\n') { this.lines.push([]); if (this.lines.length > this.rows) this.lines.shift(); this.column = 0; continue; }
       if (char === '\b') { this.column = Math.max(0, this.column - 1); continue; }
       if (char < ' ') continue;
-      if (this.column >= this.cols) { this.lines.push(''); if (this.lines.length > this.rows) this.lines.shift(); this.column = 0; }
-      const chars = Array.from(this.lines.at(-1));
+      if (this.column >= this.cols) { this.lines.push([]); if (this.lines.length > this.rows) this.lines.shift(); this.column = 0; }
+      const chars = this.lines[this.lines.length - 1];
       while (chars.length < this.column) chars.push(' ');
-      chars[this.column++] = char; this.lines[this.lines.length - 1] = chars.join('');
+      chars[this.column++] = char;
     }
   }
   get(r1, c1, r2, c2) {
@@ -158,7 +193,7 @@ class RollingScreen {
       c1 >= 1 && c2 >= 1 && c1 <= this.cols && c2 <= this.cols && (r1 !== r2 || c2 >= c1));
     const lines = [];
     for (let row = r1; row <= r2; row++) {
-      const chars = Array.from(this.lines[row - 1] || '');
+      const chars = this.lines[row - 1] || [];
       const start = row === r1 ? c1 - 1 : 0, end = row === r2 ? c2 : this.cols;
       const segment = chars.slice(start, end);
       lines.push(segment.join('') + ' '.repeat(Math.max(0, end - start - segment.length)));
@@ -178,6 +213,7 @@ class AutomationService {
     this.readScreen = readScreen;
     this.regex = new AutomationRegex();
     this.jobs = new Map(); this.connections = new Map(); this.cleanups = new Set(); this.runs = new Set(); this.closed = false;
+    this.activeOutputs = new Map(); this.outputSelections = new Map();
   }
   _info(id) {
     try {
@@ -202,16 +238,37 @@ class AutomationService {
     check(path.isAbsolute(outputFile) || this.logDirectory);
     return path.resolve(this.logDirectory || '.', outputFile);
   }
+  rememberOutputSelection(outputFile) {
+    const filename = this._path(outputFile);
+    check(filename && !this.closed, 'ERR_AUTOMATION_OUTPUT');
+    this.outputSelections.set(outputKey(filename), outputState(filename));
+    return filename;
+  }
+  clearOutputSelections() { this.outputSelections.clear(); }
+  _prepareOutput(outputFile) {
+    const filename = this._path(outputFile);
+    if (filename === undefined) return undefined;
+    const current = outputState(filename), selected = this.outputSelections.get(outputKey(filename));
+    check(!this.activeOutputs.has(current.key), 'ERR_AUTOMATION_OUTPUT');
+    check(!selected || sameOutput(selected, current), 'ERR_AUTOMATION_OUTPUT');
+    return selected ?? current;
+  }
+  _releaseOutput(job) {
+    const key = job.output?.key;
+    if (key !== undefined && this.activeOutputs.get(key) === job) this.activeOutputs.delete(key);
+  }
   _create(connectionId, outputFile, mode) {
     check(!this.closed && this.jobs.size < LIMITS.jobs);
     boundedText(connectionId, 256, false); check(!this.connections.has(connectionId));
-    const info = this._info(connectionId), target = this._path(outputFile);
+    const info = this._info(connectionId), output = this._prepareOutput(outputFile);
     const job = { id: randomUUID(), connectionId, sessionId: info.sessionId, mode,
       status: 'running', step: 0, transcript: '', cursor: 0, receivedBytes: 0, sentBytes: 0,
-      tokens: new Map(), tokenBytes: 0, outputFile: target, screen: new RollingScreen(info.rows, info.cols),
+      tokens: new Map(), tokenBytes: 0, output,
+      screen: mode === 'python' && !this.readScreen ? new RollingScreen(info.rows, info.cols) : null,
       abort: new AbortController(), requests: 0, stderrBytes: 0 };
     job.deadline = setTimeout(() => this._finish(job, 'error', 'ERR_AUTOMATION_TIMEOUT'), LIMITS.runtimeMs);
     this.jobs.set(job.id, job); this.connections.set(connectionId, job);
+    if (output) this.activeOutputs.set(output.key, job);
     return job;
   }
   start({ connectionId, steps, name, outputFile } = {}) {
@@ -256,11 +313,13 @@ class AutomationService {
         if (!job.decoder) { job.encoding = normalized; job.decoder = createTerminalDecoder(normalized); }
         check(job.encoding === normalized, 'ERR_AUTOMATION_PROTOCOL');
         check(data.byteLength <= LIMITS.transcript, 'ERR_AUTOMATION_LIMIT');
-        text = job.decoder.write(Buffer.from(data));
+        // Buffer input from the transport has immutable ownership. Decoding
+        // is synchronous; keep the existing copy for other typed arrays.
+        text = job.decoder.write(Buffer.isBuffer(data) ? data : Buffer.from(data));
       }
       const bytes = Buffer.byteLength(text);
       check(job.receivedBytes + bytes <= LIMITS.transcript, 'ERR_AUTOMATION_LIMIT');
-      job.receivedBytes += bytes; job.transcript += text; job.screen.write(text); this._poll(job);
+      job.receivedBytes += bytes; job.transcript += text; job.screen?.write(text); this._poll(job, text);
     } catch (error) { this._finish(job, 'error', CODES.has(error?.code) ? error.code : 'ERR_AUTOMATION_PROTOCOL'); }
   }
   onStatus(event = {}) {
@@ -274,6 +333,7 @@ class AutomationService {
   }
   async close() {
     this.closed = true;
+    this.clearOutputSelections();
     for (const job of this.jobs.values()) this.cancel(job.id);
     const workers = this.regex.close();
     while (this.runs.size || this.cleanups.size) await Promise.allSettled([...this.runs, ...this.cleanups]);
@@ -282,7 +342,11 @@ class AutomationService {
   _retire(job) {
     this.jobs.delete(job.id);
     if (this.connections.get(job.connectionId) === job) this.connections.delete(job.connectionId);
+    // A cancelled save keeps its reservation until its file handle and .part
+    // are cleaned up; a waiter that never reached a save releases immediately.
+    if (!job.savingOutput) this._releaseOutput(job);
     job.transcript = ''; job.tokens.clear(); job.decoder = null; job.screen = null;
+    job.rpcParts = job.rpcBlocks = null; job.rpcBytes = job.rpcPartBytes = 0;
   }
   _finish(job, status, code, extra = {}) {
     if (job.status !== 'running') return;
@@ -300,6 +364,11 @@ class AutomationService {
     const promise = new Promise((resolve, reject) => {
       const waiter = { patterns, regex: patterns.some(item => item.regex), abort: new AbortController(),
         expires: performance.now() + timeoutMs, ends: [], lastEnd: -1, matching: false, settled: false };
+      if (!waiter.regex) {
+        waiter.nextLiteral = patterns.map(() => job.cursor);
+        waiter.overlap = patterns.reduce((size, item) => Math.max(size, item.literal.length - 1), 0);
+        waiter.tail = '';
+      }
       const settle = (error, value) => {
         if (waiter.settled) return;
         waiter.settled = true; clearTimeout(waiter.timer); waiter.ends.length = 0;
@@ -320,7 +389,7 @@ class AutomationService {
     // A synchronous input error or immediate cancellation can precede awaiting it.
     promise.catch(() => {}); return promise;
   }
-  _poll(job) {
+  _poll(job, added) {
     const waiter = job.waiter; if (!waiter) return;
     try {
       if (waiter.regex) {
@@ -346,12 +415,24 @@ class AutomationService {
         }).catch(error => { if (job.waiter === waiter) waiter.fail(error); });
         return;
       }
-      const unread = job.transcript.slice(job.cursor); let selected;
-      waiter.patterns.forEach((item, caseIndex) => {
-        const match = findLiteral(item, unread);
-        if (match && (!selected || match.index < selected.index)) selected = { ...match, caseIndex };
-      });
-      if (selected) this._matched(job, waiter, selected, unread, job.cursor);
+      // Only the initial poll needs the unread transcript. After a miss a
+      // literal can start at most length - 1 UTF-16 units before the new data.
+      // Keep absolute cursors per case, and slice the full capture only on hit.
+      const chunk = added === undefined ? job.transcript.slice(job.cursor) : waiter.tail + added;
+      const end = job.transcript.length, base = end - chunk.length;
+      let selected;
+      for (let caseIndex = 0; caseIndex < waiter.patterns.length; caseIndex++) {
+        const item = waiter.patterns[caseIndex];
+        const match = findLiteral(item, chunk, waiter.nextLiteral[caseIndex] - base);
+        if (!match) {
+          waiter.nextLiteral[caseIndex] = Math.max(job.cursor, end - item.literal.length + 1);
+          continue;
+        }
+        const index = base + match.index - job.cursor;
+        if (!selected || index < selected.index) selected = { ...match, index, caseIndex };
+      }
+      if (selected) this._matched(job, waiter, selected, job.transcript.slice(job.cursor), job.cursor);
+      else if (waiter.overlap) waiter.tail = chunk.slice(-waiter.overlap);
     } catch (error) { waiter.fail(error); }
   }
   _matched(job, waiter, selected, unread, cursor) {
@@ -452,17 +533,22 @@ class AutomationService {
   async _complete(job) {
     this._assert(job);
     job.collecting = false;
-    if (!job.outputFile) { this._finish(job, 'completed', undefined, { saved: false }); return; }
-    const temp = path.join(path.dirname(job.outputFile), `.sessiondock-automation-${job.id}.part`);
+    const output = job.output;
+    if (!output) { this._finish(job, 'completed', undefined, { saved: false }); return; }
+    const temp = path.join(path.dirname(output.target), `.sessiondock-automation-${job.id}.part`);
+    job.savingOutput = true;
     let handle, ownsTemp = false;
     try {
       handle = await fs.promises.open(temp, 'wx', 0o600);
       ownsTemp = true;
       this._assert(job); await handle.writeFile(job.transcript, 'utf8'); await handle.sync();
       await handle.close(); handle = undefined; this._assert(job);
-      // No asynchronous boundary between the cancellation check, atomic commit,
-      // and completed state. A failed rename never deletes the original.
-      fs.renameSync(temp, job.outputFile);
+      // No yield between the final job check, destination recheck, and commit.
+      // Existing files keep the atomic rename path, but only an unchanged
+      // destination is eligible. New files are published without replacement.
+      check(sameOutput(output, outputState(output.filename)), 'ERR_AUTOMATION_OUTPUT');
+      if (output.stat) fs.renameSync(temp, output.target);
+      else publishNewOutput(temp, output.target);
       this._finish(job, 'completed', undefined, { saved: true });
     } catch (error) {
       if (job.status === 'running') this._finish(job, 'error',
@@ -470,6 +556,8 @@ class AutomationService {
     } finally {
       if (handle) await handle.close().catch(() => {});
       if (ownsTemp) await fs.promises.unlink(temp).catch(() => {});
+      job.savingOutput = false;
+      this._releaseOutput(job);
     }
   }
   _python(job, scriptPath) {
@@ -478,24 +566,11 @@ class AutomationService {
       shell: false, windowsHide: true, detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe'], cwd: path.dirname(scriptPath)
     });
-    job.child = child; job.rpcBuffer = Buffer.alloc(0); job.rpcBusy = false;
+    job.child = child; job.rpcParts = []; job.rpcBlocks = []; job.rpcBytes = job.rpcPartBytes = 0; job.rpcBusy = false;
     job.childClosed = new Promise(resolve => child.once('close', resolve));
     child.on('error', () => this._finish(job, 'error', 'ERR_AUTOMATION_PYTHON'));
     child.stdin.on('error', () => { if (job.status === 'running') this._finish(job, 'error', 'ERR_AUTOMATION_PROTOCOL'); });
-    child.stdout.on('data', chunk => {
-      if (job.status !== 'running') return;
-      try {
-        check(job.rpcBuffer.length + chunk.length <= LIMITS.rpc, 'ERR_AUTOMATION_LIMIT');
-        job.rpcBuffer = Buffer.concat([job.rpcBuffer, chunk]);
-        let end;
-        while ((end = job.rpcBuffer.indexOf(10)) !== -1) {
-          const line = job.rpcBuffer.subarray(0, end); job.rpcBuffer = job.rpcBuffer.subarray(end + 1);
-          check(!job.rpcBusy, 'ERR_AUTOMATION_PROTOCOL'); job.rpcBusy = true;
-          let request; try { request = JSON.parse(line.toString('utf8')); } catch { throw fault('ERR_AUTOMATION_PROTOCOL'); }
-          void this._rpc(job, request);
-        }
-      } catch (error) { this._finish(job, 'error', CODES.has(error?.code) ? error.code : 'ERR_AUTOMATION_PROTOCOL'); }
-    });
+    child.stdout.on('data', chunk => this._onPythonData(job, chunk));
     child.stderr.on('data', chunk => {
       // Drain everything, retain nothing, emit once. User print/tracebacks may
       // contain credentials; even fragments are never forwarded to observers.
@@ -506,13 +581,46 @@ class AutomationService {
     });
     child.on('close', () => { if (job.status === 'running') this._finish(job, 'error', 'ERR_AUTOMATION_PYTHON'); });
   }
+  _onPythonData(job, chunk) {
+    if (job.status !== 'running' || !chunk.length) return;
+    try {
+      // Preserve the prior bound on the retained bytes plus the new chunk.
+      // LF is included, both for incoming requests and outgoing replies.
+      check(job.rpcBytes + chunk.length <= LIMITS.rpc, 'ERR_AUTOMATION_LIMIT');
+      let start = 0;
+      for (let end; (end = chunk.indexOf(10, start)) >= 0; start = end + 1) {
+        check(!job.rpcBusy, 'ERR_AUTOMATION_PROTOCOL'); job.rpcBusy = true;
+        const tail = chunk.subarray(start, end);
+        const line = job.rpcBytes ? Buffer.concat([...job.rpcBlocks, ...job.rpcParts, tail], job.rpcBytes + tail.length) : tail;
+        job.rpcBlocks.length = job.rpcParts.length = job.rpcBytes = job.rpcPartBytes = 0;
+        let request; try { request = JSON.parse(line.toString('utf8')); } catch { throw fault('ERR_AUTOMATION_PROTOCOL'); }
+        void this._rpc(job, request);
+        if (job.status !== 'running') return;
+      }
+      if (start < chunk.length) {
+        const tail = chunk.subarray(start);
+        job.rpcParts.push(tail); job.rpcBytes += tail.length; job.rpcPartBytes += tail.length;
+        if (job.rpcParts.length >= RPC_PART_LIMIT) {
+          // Compact only this batch of fragments once, never the whole
+          // unfinished request. Bounds the cost of many tiny pipe reads.
+          job.rpcBlocks.push(Buffer.concat(job.rpcParts, job.rpcPartBytes));
+          job.rpcParts.length = job.rpcPartBytes = 0;
+        }
+      }
+    } catch (error) { this._finish(job, 'error', CODES.has(error?.code) ? error.code : 'ERR_AUTOMATION_PROTOCOL'); }
+  }
   async _rpc(job, request) {
     try {
       this._assert(job);
       check(request && request.id === ++job.requests && job.requests <= LIMITS.requests &&
         typeof request.method === 'string', 'ERR_AUTOMATION_PROTOCOL');
       const args = request.args; check(Array.isArray(args), 'ERR_AUTOMATION_PROTOCOL');
-      job.step++; this._event(job, { operation: 'python' }); this._assert(job);
+      job.step++;
+      const now = performance.now();
+      if (job.rpcProgressAt === undefined || now - job.rpcProgressAt >= RPC_PROGRESS_MS) {
+        job.rpcProgressAt = now; this._event(job, { operation: 'python' });
+      }
+      this._assert(job);
       let result = null;
       switch (request.method) {
         case 'send':

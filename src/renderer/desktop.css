@@ -40,10 +40,39 @@ body.light {
 * { box-sizing: border-box; }
 /* body keeps line-height: normal so xterm measurements are unchanged; UI surfaces below opt in. */
 body { margin: 0; overflow: hidden; background: transparent; color: var(--text); font: 12px var(--font-ui); }
-dialog.update-progress-dialog { width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+dialog.update-progress-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
 #update-notice-notes { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 16px; max-height: 32px; overflow: auto; color: var(--text); }
-.update-progress-dialog progress { width: 100%; height: 12px; accent-color: var(--accent-strong); }
-.update-progress-dialog #update-progress-detail { color: var(--muted); margin-bottom: 0; }
+.update-progress-dialog .update-progress-body { min-width: 0; gap: 10px; }
+.update-progress-dialog .update-progress-panel {
+  display: grid; gap: 10px; min-width: 0; padding: 12px;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel2);
+}
+.update-progress-dialog .update-progress-heading {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+  gap: 4px 12px; min-width: 0;
+}
+.update-progress-dialog :is(#update-progress-status, #update-progress-detail, #update-progress-next, #update-progress-note) {
+  min-width: 0; margin: 0; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.5;
+}
+.update-progress-dialog #update-progress-status { color: var(--text); font-size: 13px; font-weight: 600; }
+.update-progress-dialog #update-progress-detail { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.update-progress-dialog #update-progress-detail:empty { display: none; }
+.update-progress-dialog :is(#update-progress-next, #update-progress-note) { color: var(--muted); font-size: 11px; }
+.update-progress-dialog progress {
+  display: block; width: 100%; height: 8px; appearance: none; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--control-radius);
+  background: var(--control-bg); accent-color: var(--accent);
+}
+.update-progress-dialog progress::-webkit-progress-bar { background: var(--control-bg); }
+.update-progress-dialog progress::-webkit-progress-value { background: var(--accent); }
+/* An unknown total has a stationary track, never a made-up fill. */
+.update-progress-dialog progress:indeterminate::-webkit-progress-bar {
+  background: repeating-linear-gradient(135deg, var(--control-bg) 0 6px, var(--line) 6px 8px);
+}
+.update-progress-dialog progress:indeterminate::-webkit-progress-value { background: transparent; animation: none; }
+@media (forced-colors: active) {
+  .update-progress-dialog progress { appearance: auto; accent-color: auto; }
+}
 .modal, .context-menu, .menu-popup, .toasts { line-height: 1.4; }
 /* Korean copy wraps at word boundaries; long paths still break when they must. */
 .field-hint, .form-warning, .form-error, .toast, .message-details, .prompt-modal p, .import-option p, .sidebar-empty, .empty-workspace p, .scut-meta, .operations-modal p { word-break: keep-all; overflow-wrap: break-word; }
@@ -300,8 +329,49 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .tab-group-mark { display: none; align-items: center; justify-content: center; width: 14px; height: 14px; flex-shrink: 0; border-radius: 3px; background: var(--broadcast-bg); color: var(--broadcast); border: 1px solid var(--broadcast); font: 600 10px/1 'Segoe UI', sans-serif; }
 .terminal-tab.command-selected .tab-group-mark { display: inline-flex; }
 .terminal-tab.command-selected { box-shadow: inset 0 -2px color-mix(in srgb, var(--broadcast) 55%, transparent); }
+/* Split tabs follow the same neutral editor-tab language as standalone tabs:
+   29px height, no outer box on inactive groups, pure terminal surface when
+   active, and the 2px teal accent strictly on the focused segment's top edge. */
+.split-tab-group {
+  --split-tab-sep: color-mix(in srgb, var(--control-line) 65%, transparent);
+  --split-tab-fill: color-mix(in srgb, var(--text) 4%, transparent);
+  position: relative; display: inline-flex; align-items: stretch; flex-shrink: 0;
+  height: 29px; margin: 0 1px; border: 1px solid transparent; border-bottom: 0;
+  border-radius: 4px 4px 0 0; background: var(--split-tab-fill);
+}
+.split-tab-group:not(.active):hover { background: var(--hover); }
+.split-tab-group > .terminal-tab { height: 28px; min-width: 84px; max-width: 168px; padding: 0 4px 0 6px; gap: 5px; border: 0; border-radius: 0; background: transparent; }
+.split-tab-group > .terminal-tab:not(.active):hover { background: transparent; color: var(--text); }
+/* The data attribute is present on real split groups only, so this is 3 or more. */
+.split-tab-group[data-pane-count]:not([data-pane-count="2"]) > .terminal-tab { min-width: 72px; max-width: 132px; padding: 0 4px 0 5px; gap: 4px; }
+.split-tab-group > .terminal-tab + .terminal-tab::before {
+  display: block; top: 50%; left: 0; width: 1px; height: 11px; transform: translateY(-50%);
+  background: var(--split-tab-sep); pointer-events: none;
+}
+.split-tab-group > .terminal-tab.active::after { display: none; }
+.split-tab-badge { position: relative; display: inline-flex; width: 22px; height: 28px; flex: 0 0 22px; align-items: center; justify-content: center; cursor: grab; background: transparent; border: 0; border-radius: 3px 0 0 0; padding: 0 1px 0 5px; color: var(--subtle); }
+.split-tab-badge:hover { background: transparent; color: var(--text); }
+.split-tab-group.dragging { opacity: .55; }
+.split-tab-group.dragging > .split-tab-badge, .split-tab-badge:active { cursor: grabbing; }
+.split-tab-badge svg { width: 12px; height: 12px; stroke-width: 1.55; }
+.split-tab-group.active { border-color: var(--line); background: var(--terminal-surface, var(--terminal)); }
+.split-tab-group.active > .split-tab-badge { color: var(--muted); }
+.split-tab-group.active > .split-tab-badge:hover { color: var(--text); }
+.split-tab-group.active > .terminal-tab:not(.active) { color: var(--muted); }
+.split-tab-group.active > .terminal-tab:not(.active):hover { color: var(--text); }
+.split-tab-group.active > .terminal-tab.active { color: var(--text); background: transparent; }
+.split-tab-group.active > .terminal-tab.active::after {
+  display: block; content: ''; position: absolute; left: 0; right: 0; top: -1px;
+  height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); pointer-events: none;
+}
+.split-tab-group.active > .terminal-tab.active .tab-label { font-weight: 600; }
+#tabs .split-tab-group[data-drop-side="before"] { box-shadow: inset 3px 0 var(--accent); }
+#tabs .split-tab-group[data-drop-side="after"] { box-shadow: inset -3px 0 var(--accent); }
+#tabs.detach-drop-target { outline: 1px dashed var(--accent); outline-offset: -2px; background: var(--accent-bg); }
 .tabbar[data-broadcast=selected] .terminal-tab.command-selected.connected,
-.tabbar[data-broadcast=all] .terminal-tab.connected { background-image: linear-gradient(var(--broadcast-bg), var(--broadcast-bg)); box-shadow: inset 0 -2px var(--broadcast); }
+.tabbar[data-broadcast=all] .terminal-tab.connected,
+.tabbar[data-broadcast=split] .split-tab-group.active .terminal-tab.connected,
+.tabbar[data-broadcast=split] .terminal-tab.active.connected { background-image: linear-gradient(var(--broadcast-bg), var(--broadcast-bg)); box-shadow: inset 0 -2px var(--broadcast); }
 /* Close sits in a fixed slot; quiet until the tab is active or hovered. */
 .tab-close { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex-shrink: 0; border-radius: 3px; color: var(--subtle); opacity: 0; }
 .terminal-tab.active .tab-close, .terminal-tab:hover .tab-close { opacity: 1; }
@@ -322,24 +392,52 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .terminal-panes.docked { display: block; overflow: hidden; }
 .terminal-panes.docked .terminal-pane { position: absolute; }
 .terminal-panes .dock-divider { bottom: auto; right: auto; }
-.terminal-dock-preview { position: absolute; z-index: 9; pointer-events: none; background: var(--dock-preview); border: 2px solid var(--accent); box-shadow: inset 0 0 0 1px #ffffff24; display: flex; align-items: center; justify-content: center; }
-.terminal-dock-preview span { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 5px 10px; font-size: 12px; box-shadow: var(--shadow); }
+.terminal-dock-preview { position: absolute; z-index: 9; pointer-events: none; background: var(--dock-preview); border: 1.5px solid var(--accent); display: flex; align-items: center; justify-content: center; }
+.terminal-dock-preview span { max-width: calc(100% - 8px); padding: 5px 9px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; font-weight: 500; text-align: center; word-break: keep-all; box-shadow: 0 2px 8px #0003; }
 .terminal-tab.dragging, .pane-heading.dragging { opacity: .55; }
 .terminal-pane.in-split .pane-heading { cursor: grab; }
 .split-divider { position: absolute; z-index: 3; background: var(--line); touch-action: none; }
 .split-divider:hover, .split-divider:focus-visible { background: var(--accent); outline: none; }
 .split-divider[data-axis="columns"] { top: 0; bottom: 0; width: 4px; cursor: col-resize; }
 .split-divider[data-axis="rows"] { left: 0; right: 0; height: 4px; cursor: row-resize; }
+.split-divider:is(:hover, :focus-visible)::after {
+  content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  border-radius: 1px; background: color-mix(in srgb, var(--terminal) 68%, var(--accent)); pointer-events: none;
+}
+.split-divider[data-axis="columns"]::after { width: 2px; height: 28px; }
+.split-divider[data-axis="rows"]::after { width: 28px; height: 2px; }
 .terminal-pane { display: flex; flex-direction: column; position: relative; min-width: 0; min-height: 0; padding: 3px 2px 1px 7px; overflow: hidden; }
 .split .terminal-pane { border: 1px solid var(--line); padding-top: 0; }
-.split .terminal-pane.active { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-.pane-heading { height: 26px; display: flex; align-items: center; gap: 7px; font-size: 11px; background: var(--panel); border-bottom: 1px solid var(--line); margin: 0 -2px 4px -7px; padding-left: 8px; color: var(--muted); flex-shrink: 0; }
-.terminal-pane.active .pane-heading { color: var(--text); box-shadow: inset 0 2px var(--accent); }
+.split .terminal-pane.active { border-color: var(--control-line); }
+.pane-heading { height: 24px; display: flex; align-items: center; gap: 6px; font-size: 11px; background: var(--panel); border-bottom: 1px solid var(--line); margin: 0 -2px 4px -7px; padding: 0 4px 0 8px; color: var(--muted); flex-shrink: 0; }
+.terminal-pane.active .pane-heading { color: var(--text); background: var(--panel); box-shadow: inset 0 2px var(--accent); }
+.terminal-panes[data-broadcast="split"] .terminal-pane.in-split.broadcast-target .pane-heading {
+  background-color: var(--panel); background-image: linear-gradient(var(--broadcast-bg), var(--broadcast-bg));
+  box-shadow: inset 0 2px var(--broadcast);
+}
 .terminal-pane:not(.in-split) .pane-heading { display: none; }
-.pane-heading .pane-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pane-heading .pane-unsplit { width: 22px; height: 22px; flex: 0 0 22px; margin-right: 3px; color: var(--muted); cursor: pointer; }
-.pane-heading .pane-unsplit svg { width: 12px; height: 12px; }
-.pane-heading .pane-unsplit:hover { color: var(--text); background: var(--hover); }
+.pane-heading > .tiny-dot {
+  width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%;
+  border: 1.5px solid var(--subtle); background: transparent; box-shadow: none;
+}
+.terminal-pane[data-status="connected"] .pane-heading > .tiny-dot { background: var(--success); border-color: var(--success); }
+.terminal-pane:is([data-status="connecting"], [data-status="auth-waiting"]) .pane-heading > .tiny-dot { border-color: var(--accent); }
+.terminal-pane[data-status="error"] .pane-heading > .tiny-dot { border-color: var(--danger); }
+.terminal-pane[data-status="disconnected"] .pane-heading > .tiny-dot { border-color: var(--subtle); }
+.pane-heading .pane-title, .pane-heading .pane-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-heading .pane-title { flex: 0 1 auto; font-weight: 500; }
+.terminal-pane.active .pane-heading .pane-title { font-weight: 600; }
+.pane-heading .pane-meta { flex: 0 2 auto; max-width: 45%; font-size: 10.5px; color: var(--subtle); opacity: .82; font-variant-numeric: tabular-nums; }
+.pane-heading .pane-spacer { flex: 1 1 auto; min-width: 0; }
+.pane-heading .pane-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; flex-shrink: 0; opacity: .45; }
+.terminal-pane:is(.active, :hover, :focus-within) .pane-heading .pane-actions { opacity: .88; }
+.pane-heading .pane-actions:hover { opacity: 1; }
+.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close) { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; flex: 0 0 20px; border-radius: 3px; color: var(--muted); cursor: pointer; }
+.pane-heading > :is(.pane-detach, .pane-unsplit, .pane-close) { margin-left: auto; }
+.pane-heading > :is(.pane-detach, .pane-unsplit, .pane-close) ~ :is(.pane-detach, .pane-unsplit, .pane-close) { margin-left: 0; }
+.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close) svg { width: 11px; height: 11px; }
+.pane-heading :is(.pane-detach, .pane-unsplit, .pane-close):hover { color: var(--text); background: var(--hover); }
+.pane-heading .pane-close:hover { color: var(--danger); background: var(--danger-bg); }
 .empty-workspace.session-drop-target { outline: 2px solid var(--accent); outline-offset: -3px; background: var(--accent-bg); }
 .terminal-mount { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .terminal-body { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; }
@@ -766,7 +864,10 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
   .menu-trigger { padding: 0 7px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .menu-trigger, .icon-button, .primary-button, .secondary-button, .connect-button, .tab-close, .import-option { transition: background-color 100ms, border-color 100ms, color 100ms, opacity 100ms; }
+  .menu-trigger, .icon-button, .primary-button, .secondary-button, .connect-button, .import-option { transition: background-color 100ms, border-color 100ms, color 100ms, opacity 100ms; }
+  .tab-close { transition: opacity .12s, background-color 100ms, color 100ms; }
+  .split-tab-group, .split-tab-badge { transition: background-color .12s, border-color .12s, color .12s; }
+  .pane-heading .pane-actions { transition: opacity .12s; }
 }
 
 /* WindTerm-style focus mode keeps the caption and terminal tabs accessible. */
@@ -794,7 +895,15 @@ body.light .icon-button.active { background: var(--accent-bg); border-color: var
 body.light .secondary-button { border-color: #7b8b9f; }
 body.light .secondary-button:hover:not(:disabled) { background: #e2e9f0; border-color: #4f5f73; }
 body.light .terminal-tab:not(.active):hover { background: #17212e14; }
-body.light .terminal-tab.active::after { height: 3px; }
+body.light .terminal-tab.active::after,
+body.light .split-tab-group.active > .terminal-tab.active::after { height: 3px; }
+body.light .split-tab-group { --split-tab-sep: #b7c3d1; --split-tab-fill: #17212e0d; }
+body.light .split-tab-group:not(.active):hover { background: #17212e16; }
+body.light .split-tab-group.active { background: var(--terminal-surface, var(--terminal)); border-color: var(--line); }
+body.light .terminal-panes[data-broadcast="split"] .terminal-pane.in-split.broadcast-target.active .pane-heading {
+  box-shadow: inset 3px 0 var(--accent), inset 0 2px var(--broadcast);
+}
+body.light #tabs.detach-drop-target { outline-width: 2px; }
 body.light .filter-tabs .selected, body.light .filter-tabs .selected:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 body.light :is(.session-row, .folder-heading).selected { box-shadow: inset 0 0 0 1px var(--accent); }
 body.light .session-categories button:hover:not(.selected) { background: #17212e12; }
@@ -834,4 +943,74 @@ body :is(.session-list :is(.folder-heading, .session-row), .session-categories b
   .filter-tabs { height: 24px; }
   .session-properties { max-height: 30px; }
   .session-properties .dock-heading { height: 0; min-height: 0; overflow: hidden; }
+}
+
+/* ---------- Graphite Teal: dark application chrome ---------- */
+/* Keep the layout, light theme and xterm foreground/ANSI palette untouched. */
+body:not(.light) {
+  --bg: #15181d;
+  --sidebar-surface: #1b1f26;
+  --rail: #16191f;
+  --panel: #20252d;
+  --panel2: #282e38;
+  --terminal: #111419;
+  --line: #303640;
+  --control-line: #45515f;
+  --control-bg: #15181d;
+  --accent-bg: #21393c;
+  --accent: #58c9bb;
+  --accent-strong: #24786e;
+  --accent-hover: #1f695f;
+  --selection-line: #58c9bb66;
+  --dock-preview: #58c9bb38;
+  --text: #e3e7ed;
+  --muted: #99a6b5;
+  --subtle: #99a6b5;
+  --success: #77d5a1;
+  --dialog-header: #252b34;
+}
+body:not(.light) :is(.sidebar, .sidebar-header, .session-properties, .filter-tabs) {
+  background-color: var(--sidebar-surface);
+}
+body:not(.light) .session-list :is(.session-row, .folder-heading):hover:not(.selected):not(.tree-drop-target) {
+  box-shadow: none;
+}
+body:not(.light) .session-list :is(.session-row, .folder-heading).selected {
+  background-color: var(--accent-bg);
+  box-shadow: inset 3px 0 var(--accent);
+}
+body:not(.light) .session-row.online:not(.selected) .session-symbol::after {
+  box-shadow: 0 0 0 1.5px var(--sidebar-surface);
+}
+body:not(.light) .filter-tabs .selected {
+  background-color: transparent;
+  box-shadow: inset 0 -1px var(--accent);
+}
+body:not(.light) .pane-heading .pane-meta,
+body:not(.light) .pane-heading .pane-actions:focus-within {
+  opacity: 1;
+}
+body:not(.light) .terminal-pane.in-split.active .pane-heading {
+  box-shadow: inset 3px 0 var(--accent);
+}
+/* Keep both channels of state visible when the focused pane is a send target.
+   The amber tint and line are unchanged on other panes in the send group. */
+body:not(.light) .terminal-panes[data-broadcast="split"] .terminal-pane.in-split.broadcast-target.active .pane-heading {
+  box-shadow: inset 3px 0 var(--accent), inset 0 2px var(--broadcast);
+}
+body:not(.light) :is(.terminal-tab, .split-tab-badge, .pane-heading button, .command-bar button):focus-visible {
+  outline: 1px solid var(--text);
+  outline-offset: -2px;
+}
+body:not(.light) .command-bar.broadcast #send-command:not(:disabled):focus-visible {
+  outline-color: #1d1500;
+}
+
+/* terminalSurface() supplies this exact value only for the opaque default
+   Wind dark backdrop. Substitute it here, not on xterm or in the saved
+   preset. Other schemes, user opacity and the modal's opaque fallback win. */
+@supports (background-color: if(style(--terminal-surface: #1c1c1cff): #111419; else: #1c1c1c)) {
+  body:not(.light):not(:has(dialog[open])) :is(.terminal-workspace, .empty-workspace:not(.session-drop-target), .terminal-tab.active:not(.in-split-group), .split-tab-group.active) {
+    background-color: if(style(--terminal-surface: #1c1c1cff): var(--terminal); else: var(--terminal-surface, var(--terminal)));
+  }
 }

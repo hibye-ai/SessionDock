@@ -29,6 +29,7 @@ function trustedBuildFixture(root) {
     const target = path.join(root, relative);
     fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(project, relative), target);
   }
+  copyReleaseGlobSupport(path.join(root, 'scripts/build-release.cjs'));
   return { wrapper: path.join(root, 'scripts/build-release.cjs'), env: { ...process.env } };
 }
 
@@ -236,12 +237,12 @@ Module._load = function(name, ...args) {
   }
 });
 
-test('package.json and both package-lock root versions stay on 0.2.1', () => {
+test('package.json and both package-lock root versions stay on 0.2.2', () => {
   const pkg = require('../package.json');
   const lock = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package-lock.json'), 'utf8'));
-  assert.equal(pkg.version, '0.2.1');
-  assert.equal(lock.version, '0.2.1');
-  assert.equal(lock.packages[''].version, '0.2.1');
+  assert.equal(pkg.version, '0.2.2');
+  assert.equal(lock.version, '0.2.2');
+  assert.equal(lock.packages[''].version, '0.2.2');
   assert.equal(lock.name, pkg.name);
   assert.equal(lock.packages[''].name, pkg.name);
   // The portable artifact name embeds this version, so a drift would publish
@@ -289,3 +290,19 @@ test('manifest rejects invalid artifact kinds before looking for files', async t
   await assert.rejects(writeManifest({ project: root, directory: path.join(root, 'win-unpacked'), kinds: ['zip'] }), /산출물을 찾지 못했습니다/);
 });
 
+
+function copyReleaseGlobSupport(fixtureBuildRelease) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const sourceScripts = path.resolve(__dirname, '..', 'scripts');
+  const fixtureScripts = path.dirname(fixtureBuildRelease);
+
+  for (const parts of [
+    ['register-glob-compat.cjs'],
+    ['glob-compat', 'index.cjs']
+  ]) {
+    const destination = path.join(fixtureScripts, ...parts);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(path.join(sourceScripts, ...parts), destination);
+  }
+}

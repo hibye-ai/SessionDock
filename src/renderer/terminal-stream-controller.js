@@ -28,11 +28,7 @@ const BUCKET_LOOKBACK = Math.min(BUCKET_COUNT, Math.max(1, Math.ceil(BURST_WINDO
 const BURST_BYTES_PER_100MS = 128 * 1024;
 const BURST_QUEUED_BYTES = 128 * 1024;
 const SETTLE_QUIET_MS = 200;
-// How often the burst state re-checks itself while no output arrives. The byte
-// window empties with time, so a timer must re-evaluate even when nothing is
-// enqueued or acknowledged; without it a terminal stayed in `burst` (and its
-// semantic/gutter addons stayed suppressed) until unrelated output arrived.
-const SETTLE_POLL_MS = 100;
+const SETTLE_DEADLINE_MS = 500;
 const SLOW_SLICE_MS = 12;
 const FAST_SLICE_MS = 3;
 const FAST_STREAK = 8;
@@ -48,15 +44,30 @@ function createStreamScheduler({ preferMessageChannel = typeof window !== 'undef
       usingMessageChannel = true;
     } catch { channel = null; }
   }
-  const controllers = [];
-  let cursor = 0;
+  const controllers = new Set();
+  // Insertion order is the round-robin queue. Only runnable terminals enter
+  // it, at most once, including when write() completes synchronously.
+  const ready = new Set();
   let pending = false;
   let timer = null;
   let disposed = false;
 
-  const hasRunnable = () => {
-    for (const controller of controllers) if (controller.runnable()) return true;
-    return false;
+  const offer = controller => {
+    if (controllers.has(controller) && !ready.has(controller) && !controller.disposed && controller.runnable()) ready.add(controller);
+  };
+  const wake = controller => {
+    if (disposed) return;
+    if (controller) offer(controller);
+    else for (const member of controllers) offer(member); // legacy explicit wake-all
+    if (ready.size) schedule();
+  };
+  const sleep = controller => {
+    ready.delete(controller);
+    if (!ready.size && timer != null) {
+      clearTimeout(timer);
+      timer = null;
+      pending = false;
+    }
   };
 
   const schedule = () => {
@@ -71,27 +82,16 @@ function createStreamScheduler({ preferMessageChannel = typeof window !== 'undef
     pending = false;
     timer = null;
     if (disposed) return;
-    const count = controllers.length;
-    if (!count) return;
-    // One terminal, one slice per turn: a terminal whose previous write has not
-    // returned yet is skipped instead of queued twice.
-    //
-    // The turn keeps its own start cursor. The previous loop mutated `cursor`
-    // inside the scan, so with three terminals where only the middle one was
-    // runnable the visit order became 0 → 2 → 2 and the runnable one was never
-    // reached: `hasRunnable()` stayed true (so an endless MessageChannel task
-    // spin) while no terminal ever stepped. Advance the cursor only past the
-    // terminal that was actually served.
-    const start = ((cursor % count) + count) % count;
-    for (let step = 0; step < count; step++) {
-      const index = (start + step) % count;
-      const controller = controllers[index];
-      if (!controller || controller.disposed || !controller.runnable()) continue;
-      cursor = (index + 1) % count;
+    for (const controller of ready) {
+      ready.delete(controller);
+      if (controller.disposed || !controller.runnable()) continue;
       controller.step();
+      // An async write will wake itself in its callback. A synchronous
+      // consumer with more work goes to the back of the queue.
+      offer(controller);
       break;
     }
-    if (hasRunnable()) schedule();
+    if (ready.size) schedule();
   }
 
   if (usingMessageChannel) {
@@ -100,22 +100,23 @@ function createStreamScheduler({ preferMessageChannel = typeof window !== 'undef
   }
 
   return {
-    add(controller) { if (!controllers.includes(controller)) { controllers.push(controller); schedule(); } },
-    remove(controller) {
-      const index = controllers.indexOf(controller);
-      if (index >= 0) { controllers.splice(index, 1); if (cursor > index) cursor--; }
+    add(controller) {
+      if (disposed || controllers.has(controller)) return;
+      controllers.add(controller);
+      wake(controller);
     },
-    // A terminal whose write callback just returned asks for the next turn.
-    wake() { schedule(); },
+    remove(controller) { controllers.delete(controller); sleep(controller); },
+    wake, sleep,
     dispose() {
       disposed = true;
-      controllers.length = 0;
+      controllers.clear();
+      ready.clear();
       if (usingMessageChannel) { channel.port1.onmessage = null; try { channel.port1.close(); channel.port2.close(); } catch {} }
-      else if (timer) clearTimeout(timer);
+      else if (timer != null) clearTimeout(timer);
       timer = null;
       pending = false;
     },
-    get size() { return controllers.length; },
+    get size() { return controllers.size; },
   };
 }
 
@@ -166,6 +167,9 @@ class TerminalStreamController {
     this.bucketIndex = 0;
     this.bucketStart = null;
     this.settleHandle = null;
+    this.settleGeneration = 0;
+    this.settleDeadline = null;
+    this.cancelVisual = null;
 
     this.counters = {
       events: 0, slices: 0, bytes: 0, acked: 0, ackSequences: 0,
@@ -201,7 +205,7 @@ class TerminalStreamController {
     if (this.queuedBytes > this.counters.maxQueuedBytes) this.counters.maxQueuedBytes = this.queuedBytes;
     this._recordBytes(view.length);
     this._evaluateState();
-    this.scheduler.wake();
+    this.scheduler.wake(this);
   }
 
   _current() {
@@ -259,7 +263,7 @@ class TerminalStreamController {
   // ---- state machine -------------------------------------------------------
 
   _evaluateState() {
-    if (this.disposed) return;
+    if (this.disposed || this.failed) return;
     const at = this.now();
     const recent = this._recentBytes();
     const pressure = this.backendBurst
@@ -269,31 +273,28 @@ class TerminalStreamController {
       // parsed. Without this expiry a terminal that ended in a slow streak could
       // never leave burst, because no further callback would reset the streak.
       || (this.slowStreak >= 2 && at - this.lastSliceAt < SETTLE_QUIET_MS);
-    if (pressure) {
-      this._cancelSettle();
-      if (this.state !== 'burst') this._setState('burst');
-      this._armSettlePoll();
-    } else if (this.state === 'burst') {
-      this._armSettle();
-    }
-  }
+    if (pressure && this.state !== 'burst') this._setState('burst');
+    if (this.state === 'normal') return;
 
-  // Re-evaluates the byte window on a timer while the terminal is in burst, so
-  // the quiet period is measured in real time instead of waiting for the next
-  // enqueue that may never come.
-  _armSettlePoll() {
-    if (this.settlePoll || this.disposed) return;
-    this.settlePoll = setTimeout(() => {
-      this.settlePoll = null;
-      if (this.disposed) return;
-      if (this.state !== 'burst') return;
-      this._evaluateState();
-    }, SETTLE_POLL_MS);
-    this.settlePoll.unref?.();
+    // The last parser callback (or release of backend pressure) is the next
+    // useful wake-up. The 200ms quiet period also exceeds the entire byte
+    // window, so no rolling-window poll is needed while the queue drains.
+    if (this.backendBurst || this.outstanding || this.queuedBytes || this.head < this.queue.length) {
+      this._cancelSettle();
+      return;
+    }
+    if (this.state === 'burst' || (this.visible && this.settleDeadline == null)) this._armSettle();
   }
 
   _cancelSettle() {
-    if (this.settleHandle) { clearTimeout(this.settleHandle); this.settleHandle = null; }
+    this.settleGeneration++;
+    if (this.settleHandle != null) clearTimeout(this.settleHandle);
+    if (this.settleDeadline != null) clearTimeout(this.settleDeadline);
+    this.settleHandle = null;
+    this.settleDeadline = null;
+    const cancel = this.cancelVisual;
+    this.cancelVisual = null;
+    try { cancel?.(); } catch {}
   }
 
   _setState(next) {
@@ -312,41 +313,48 @@ class TerminalStreamController {
   // backend hint is off and no data arrived for SETTLE_QUIET_MS. A visible rAF
   // loop alone never keeps a terminal in burst.
   _armSettle() {
-    if (this.settleHandle || this.disposed) return;
-    const quietFor = this.now() - Math.max(this.lastDataAt, this.lastQueueDrainAt);
-    const wait = Math.max(0, SETTLE_QUIET_MS - quietFor);
-    this.settleHandle = setTimeout(() => {
-      this.settleHandle = null;
-      if (this.disposed) return;
-      if (this.backendBurst || this.head < this.queue.length || this.queuedBytes > 0 || this.outstanding) {
-        this._evaluateState();
-        return;
-      }
-      if (this.now() - this.lastDataAt < SETTLE_QUIET_MS) { this._armSettle(); return; }
-      // Bytes still inside the rolling window are not pressure by themselves (the
-      // quiet period already elapsed), so settling is allowed to proceed.
-      this._setState('settling');
-      // Settling repaints the viewport with a 2ms/frame budget; when that work
-      // reports completion (or after the bounded window) the terminal is normal.
+    if (this.settleHandle != null || this.disposed || this.failed) return;
+    const epoch = this.epoch, generation = this.settleGeneration;
+    const quietSince = Math.max(this.lastDataAt, this.lastQueueDrainAt, this.lastSliceAt);
+    const wait = Math.max(0, SETTLE_QUIET_MS - (this.now() - quietSince));
+    if (this.state === 'settling' && !wait) {
       this._finishSettling();
-    }, wait + 1);
+      return;
+    }
+    this.settleHandle = setTimeout(() => {
+      if (this.disposed || this.failed || epoch !== this.epoch || generation !== this.settleGeneration) return;
+      this.settleHandle = null;
+      if (this.state === 'normal' || this.backendBurst || this.outstanding || this.head < this.queue.length) return;
+      if (this.state === 'settling' && !this.visible) return;
+      if (this.now() - quietSince < SETTLE_QUIET_MS) { this._armSettle(); return; }
+      if (this.state === 'burst') this._setState('settling');
+      this._finishSettling();
+    }, Math.ceil(wait));
     this.settleHandle.unref?.();
   }
 
   _finishSettling() {
-    if (this.disposed) return;
+    if (this.state !== 'settling' || this.disposed || this.failed || !this.visible || this.settleDeadline != null
+      || this.backendBurst || this.outstanding || this.head < this.queue.length) return;
+    const epoch = this.epoch, generation = this.settleGeneration;
+    const current = () => !this.disposed && !this.failed && this.visible && this.state === 'settling'
+      && epoch === this.epoch && generation === this.settleGeneration;
     const done = () => {
-      if (this.disposed) return;
-      if (this.state !== 'settling') return;
-      if (this.head < this.queue.length || this.backendBurst) { this._setState('burst'); return; }
+      if (!current()) return;
+      if (this.head < this.queue.length || this.outstanding || this.backendBurst) { this._setState('burst'); return; }
       this._setState('normal');
     };
-    try { this.semantic?.completeSettling?.(done); } catch { done(); }
-    if (this.state === 'settling') setTimeout(done, 500);
+    if (!this.semantic?.completeSettling) { done(); return; }
+    this.settleDeadline = setTimeout(done, SETTLE_DEADLINE_MS);
+    this.settleDeadline.unref?.();
+    try {
+      const cancel = this.semantic.completeSettling(done, { timeout: 0 });
+      if (current() && typeof cancel === 'function') this.cancelVisual = cancel;
+    } catch { done(); }
   }
 
   setPressure({ burst }) {
-    if (this.disposed) return;
+    if (this.disposed || this.failed) return;
     const next = !!burst;
     if (next === this.backendBurst) return;
     this.backendBurst = next;
@@ -356,10 +364,12 @@ class TerminalStreamController {
   // Visibility only affects visual work. Parsing, ACKs and timestamps continue,
   // so a hidden tab keeps draining and a minimized window never loses output.
   setVisible(visible) {
-    if (this.visible === !!visible) return;
+    if (this.disposed || this.visible === !!visible) return;
     this.visible = !!visible;
+    if (!this.visible && this.state === 'settling') this._cancelSettle();
     try { this.semantic?.setVisible(this.visible); } catch {}
     try { this.gutter?.setVisible(this.visible); } catch {}
+    if (this.visible && this.state === 'settling') this._evaluateState();
   }
 
   // ---- write pump ----------------------------------------------------------
@@ -427,14 +437,16 @@ class TerminalStreamController {
     this.outstanding = null;
     this.counters.consumerErrors = (this.counters.consumerErrors || 0) + 1;
     this.error = error;
-    if (this.settleHandle) { clearTimeout(this.settleHandle); this.settleHandle = null; }
+    this.epoch++;
+    this._cancelSettle();
+    this.scheduler.sleep?.(this);
     try { this.onConsumerError?.(error); } catch {}
   }
 
   _onSliceParsed(size, sequence) {
     const started = this.outstanding?.startedAt;
     this.outstanding = null;
-    if (this.disposed) return;
+    if (this.disposed || this.failed) return;
     if (started !== undefined) {
       const latency = this.now() - started;
       this.counters.latencySamples++;
@@ -464,8 +476,7 @@ class TerminalStreamController {
       try { this.acknowledge?.(sequence); } catch {}
     }
     this._evaluateState();
-    if (this.head < this.queue.length) this.scheduler.wake();
-    else this._evaluateState();
+    if (this.head < this.queue.length) this.scheduler.wake(this);
   }
 
   // ---- introspection -------------------------------------------------------
@@ -492,8 +503,8 @@ class TerminalStreamController {
   reset(connectionId = this.connectionId) {
     this.epoch++;
     this.connectionId = connectionId;
-    if (this.settleHandle) { clearTimeout(this.settleHandle); this.settleHandle = null; }
-    if (this.settlePoll) { clearTimeout(this.settlePoll); this.settlePoll = null; }
+    this._cancelSettle();
+    this.scheduler.sleep?.(this);
     for (let index = this.head; index < this.queue.length; index++) this.queue[index] = null;
     this.queue.length = 0;
     this.head = 0;
@@ -518,15 +529,13 @@ class TerminalStreamController {
     // previous connection's ramp (a fast LAN session left a slow link at 64 KiB).
     this.sliceBytes = START_SLICE;
     if (this.state !== 'normal') this._setState('normal');
-    else this._cancelSettle();
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
     this.epoch++;
-    if (this.settleHandle) { clearTimeout(this.settleHandle); this.settleHandle = null; }
-    if (this.settlePoll) { clearTimeout(this.settlePoll); this.settlePoll = null; }
+    this._cancelSettle();
     this.scheduler.remove(this);
     // Old callbacks must never touch a new record: they only observe `disposed`
     // and the epoch they captured.

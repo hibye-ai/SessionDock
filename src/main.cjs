@@ -19,9 +19,6 @@ const { parseConnectionAddress } = require('./lib/connection-address.cjs');
 const { telnetFallbackPorts } = require('./lib/hybrid-connect.cjs');
 const { probePort } = require('./lib/port-probe.cjs');
 const { logLocation } = require('./lib/logging-settings.cjs');
-const { importSecureCrtDirectory, importSecureCrtXml } = require('./lib/securecrt-import.cjs');
-const { importWindTermSessions } = require('./lib/windterm-import.cjs');
-const { importPuttyReg, readPuttyRegistry } = require('./lib/putty-import.cjs');
 const { assertOutputPathAsync, writeAtomicFile, readSessionFile, parseSessionFile, serializeSessionExport } = require('./lib/session-file.cjs');
 const { SharedSessions } = require('./lib/shared-sessions.cjs');
 const { createSharedStartup } = require('./lib/shared-startup.cjs');
@@ -56,6 +53,38 @@ let runtimeTransparent = false;
 const legacyOutput = !app.isPackaged && process.env.SESSIONDOCK_TEST_OUTPUT_MODE === 'legacy';
 let quitting = false;
 let quitReady = false;
+let quitPending = false, updateExitPending = false;
+const exitInProgress = () => quitting || quitPending || updateShutdown || updateExitPending;
+const batchChangesBlocked = () => exitInProgress() || !window || window.isDestroyed();
+async function requireConfirmedBatchSaves(snapshot, stillCurrent = () => true) {
+  if (!batch) return true;
+  const result = await batch.waitForManualSaves(undefined, snapshot.manual);
+  const pending = '일괄 결과 파일 저장이 아직 끝나지 않았습니다. 저장이 끝난 뒤 다시 시도해 주세요.';
+  const failed = '일괄 결과 TXT 자동 저장에 실패했습니다. 전체 TXT로 다시 저장한 뒤 시도해 주세요.';
+  if (result.timedOut) throw new Error(pending);
+  if (result.failed) throw new Error('일괄 결과 파일을 저장하지 못했습니다. 결과를 다시 저장한 뒤 시도해 주세요.');
+  if (!stillCurrent()) return false;
+
+  // Discard approval covers only earlier failures and this exit attempt.
+  // Keep all snapshots until final close in case another operation fails.
+  const hasNewFailure = () => [...batch.failedAutoSaves()].some(id => !snapshot.failedAuto.has(id));
+  if (hasNewFailure()) throw new Error(failed);
+  const count = batch.failedAutoSaves().size;
+  if (count) {
+    const answer = await dialog.showMessageBox(window, {
+      type: 'warning', title: '미저장 일괄 결과 확인',
+      message: `자동 저장하지 못한 일괄 결과 ${count}건을 폐기하시겠습니까?`,
+      detail: '돌아가서 전체 TXT로 다시 저장할 수 있습니다. 이미 저장한 파일은 삭제하지 않습니다.',
+      buttons: ['돌아가기', updateExitPending ? '폐기 후 업데이트' : '폐기 후 종료'], defaultId: 0, cancelId: 0
+    });
+    if (answer.response !== 1 || !stillCurrent()) return false;
+    if (hasNewFailure()) throw new Error(failed);
+  }
+  const auto = await batch.finishAutoSavesForExit();
+  if (auto.timedOut) throw new Error(pending);
+  if (auto.failed || hasNewFailure()) throw new Error(failed);
+  return true;
+}
 let serviceShutdown;
 function shutdownServices() {
   serviceShutdown ||= createServiceShutdown([() => batch?.close(), () => automation?.close(), () => ssh?.close()]);
@@ -63,11 +92,20 @@ function shutdownServices() {
 }
 app.on('second-instance', () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
 const requests = new Map();
-// A batch job owns its own prompt: its multifactor question must survive a renderer
-// reload (the job is still running and its own owner answers it), so it is never
-// rejected by `rejectStaleRequests` and never cancelled by a document retirement.
+// The job survives navigation; a question only belongs to its answering document.
 const BATCH_REQUEST_OWNER = 'batch';
-const selectedScripts=new Set(),selectedAutomationOutputs=new Set();
+let batchPromptPage = 'offline';
+const selectedScripts = new Set(), selectedAutomationOutputs = new Set();
+let activeCrtImport, folderSharedExport;
+function retireFileSelections() {
+  // These sets authorize future starts only. Running jobs own their paths.
+  selectedScripts.clear();
+  selectedAutomationOutputs.clear();
+  automation?.clearOutputSelections?.();
+  activeCrtImport?.abort();
+  activeCrtImport = null;
+  folderSharedExport?.clearPending();
+}
 const defaultConfigPath = path.join(process.env.APPDATA || app.getPath('appData'), 'VanDyke', 'Config');
 function trackLogLoss(event) {
   if (!logLossJournal || !['log','log-error','status'].includes(event.type)) return event;
@@ -111,9 +149,12 @@ const send = input => {
     const epoch = ownerEpochOf(event.id);
     if (epoch === null || ownerIsCurrent(epoch)) terminalOutput.open(event.id, epoch ?? rendererEpoch);
   }
-  if (terminalOutput && event.type === 'status' && ['error','disconnected'].includes(event.status)) {
+  if (terminalOutput && finalConnectionStatus(event)) {
     const epoch = ownerEpochOf(event.id);
     terminalOutput.finish(event, epoch === null ? {} : { ownerEpoch: epoch });
+    // A retired channel may no longer forward a final event. A live backlog
+    // keeps the owner until sendDirect delivers its final event or drops it.
+    if (!terminalOutput.channels.has(event.id)) archiveConnectionOwner(event.id);
     return;
   }
   sendDirect(event);
@@ -125,12 +166,14 @@ const sendDirect = input => {
   // Events belonging to a retired renderer document are not delivered to its
   // replacement: the transport drains and logs them, but the fresh page has no such
   // tab and must never receive a status for a session it did not open (V9-M-05).
+  const final = finalConnectionStatus(event);
   if (typeof event?.id === 'string') {
     const owner = ownerEpochOf(event.id);
+    if (final) archiveConnectionOwner(event.id);
     if (owner !== null && !ownerIsCurrent(owner)) return;
   }
   if (event.type === 'auth-state' && (event.generation !== event.id || ownerEpochOf(event.id) === null || !ownerIsCurrent(ownerEpochOf(event.id)))) return;
-  if (event.type === 'status' && ['error', 'disconnected'].includes(event.status)) {
+  if (final) {
     for (const [id, request] of requests) {
       if (request.connectionId !== event.id) continue;
       requests.delete(id); clearTimeout(request.timer);
@@ -156,23 +199,32 @@ const sendDirect = input => {
 // START of every top-level navigation and of a renderer crash; every IPC callback
 // captures the epoch it started under and re-checks it after every await and
 // immediately before it asks a transport for a socket.
-let orphanCandidates = null;
-// Bounded id -> owner maps. An entry is retained after retirement on purpose: it is
-// what proves that late output from the retiring transport is stale rather than a
-// new session, so a stray callback can never re-create a display channel.
+// Only completed connection records are bounded. A live tab must keep its
+// epoch across any number of other opens/closes, including while its final
+// display bytes are draining. Recent completions still fence late callbacks.
 const OWNER_RETENTION = 4096;
 let rendererEpoch = 0;
 let addressConnectGeneration = 0;
 const clipboardWriter = createClipboardWriter({ clipboard });
 const connectionOwners = new Map();
+const connectionOwnerHistory = new Map();
 const profileOwners = new Map();
+function finalConnectionStatus(event) {
+  return event?.type === 'status' && (event.status === 'error' || event.status === 'disconnected');
+}
 function rememberOwner(map, id, epoch) {
   if (typeof id !== 'string') return;
   map.set(id, epoch);
   if (map.size > OWNER_RETENTION) map.delete(map.keys().next().value);
 }
+function archiveConnectionOwner(id) {
+  if (!connectionOwners.has(id)) return;
+  const epoch = connectionOwners.get(id);
+  connectionOwners.delete(id);
+  rememberOwner(connectionOwnerHistory, id, epoch);
+}
 function ownerEpochOf(id) {
-  return connectionOwners.has(id) ? connectionOwners.get(id) : null;
+  return connectionOwners.get(id) ?? connectionOwnerHistory.get(id) ?? null;
 }
 function ownerIsCurrent(epoch) {
   return epoch === rendererEpoch;
@@ -185,11 +237,11 @@ function staleOwnerError() {
 // The gate every connection-creating path passes through: after the last await and
 // before the transport allocates a socket.
 function startOwnedConnect(ownerEpoch, start) {
-  if (updateShutdown) throw new Error('업데이트 종료 정리가 진행 중입니다.');
+  if (exitInProgress()) throw new Error('종료 정리가 진행 중입니다.');
   if (!ownerIsCurrent(ownerEpoch) || !window || window.isDestroyed()) throw staleOwnerError();
   const result = start();
   if (result && typeof result.id === 'string') {
-    rememberOwner(connectionOwners, result.id, ownerEpoch);
+    connectionOwners.set(result.id, ownerEpoch);
     const profileId = result.session?.id ?? result.sessionId;
     if (typeof profileId === 'string' && profileId.startsWith('temporary_')) rememberOwner(profileOwners, profileId, ownerEpoch);
   }
@@ -199,16 +251,25 @@ function startOwnedConnect(ownerEpoch, start) {
   }
   return result;
 }
-// Prompts the retired document can never answer are settled with an explicit code.
-// A batch prompt belongs to the job's own owner, so it is never touched here: only
-// the batch can cancel its own multifactor question.
-function rejectStaleRequests() {
+function batchPageError() {
+  const error = new Error('화면이 변경되어 일괄 인증을 취소했습니다. 해당 행을 다시 실행해 주세요.');
+  error.code = 'RENDERER_GONE';
+  return error;
+}
+function rejectPrompt(id, error) {
+  const request = requests.get(id);
+  if (!request) return;
+  requests.delete(id);
+  clearTimeout(request.timer);
+  request.reject(error);
+  try { send({ type: 'prompt-expired', requestId: id }); }
+  catch { /* The retiring document may no longer accept notifications. */ }
+}
+function rejectStaleRequests(batchOnly = false) {
   for (const [id, request] of requests) {
-    if (request.epoch === BATCH_REQUEST_OWNER || request.epoch === rendererEpoch) continue;
-    requests.delete(id);
-    clearTimeout(request.timer);
-    if (window && !window.isDestroyed()) window.webContents.send('app:event', { type: 'prompt-expired', requestId: id });
-    try { request.reject(staleOwnerError()); } catch { /* already settled */ }
+    if (request.epoch === BATCH_REQUEST_OWNER) {
+      if (batchPromptPage !== 'ready' || request.replyEpoch !== rendererEpoch) rejectPrompt(id, batchPageError());
+    } else if (!batchOnly && request.epoch !== rendererEpoch) rejectPrompt(id, staleOwnerError());
   }
 }
 function retireRendererPage(reason) {
@@ -233,7 +294,8 @@ function retireRendererPage(reason) {
     // A tombstone, not a plain dispose: the transport is still emitting and its
     // output must not be replayed into the replacement document.
     try { terminalOutput?.retire(connectionId); } catch { /* queue is already closed */ }
-    if (!info || !['connecting', 'connected'].includes(info.status)) continue;
+    if (!info) { archiveConnectionOwner(connectionId); continue; }
+    if (!['connecting', 'connected'].includes(info.status)) continue;
     retired.push(connectionId);
     try { screenReader?.cancelConnection(connectionId); } catch { /* no job for it */ }
     // Graceful close: the transport finishes its own cleanup (log stream, SFTP, close
@@ -257,15 +319,17 @@ function retireRendererPage(reason) {
       })
       .catch(() => {});
   }
-  orphanCandidates = null;
   return retired;
 }
-function expireBatchPrompts(event){for(const [id,request] of requests){if(request.connectionId!==event.id)continue;requests.delete(id);clearTimeout(request.timer);if(window&&!window.isDestroyed())window.webContents.send('app:event',{type:'prompt-expired',requestId:id});request.reject(new Error('일괄 연결이 종료되었습니다.'));}}
+function expireBatchPrompts(event) {
+  for (const [id, request] of requests) {
+    if (request.epoch === BATCH_REQUEST_OWNER && request.connectionId === event.id) {
+      rejectPrompt(id, new Error('일괄 연결이 종료되었습니다.'));
+    }
+  }
+}
 const ask = prompt => new Promise((resolve, reject) => {
   const requestId = crypto.randomUUID();
-  // Ownership of the question. A batch question belongs to its job (which outlives a
-  // renderer reload and cancels itself), every other question belongs to the document
-  // that opened the connection (V9-M-05).
   const isBatch = prompt?.batch === true;
   const epoch = isBatch ? BATCH_REQUEST_OWNER : ownerEpochOf(prompt?.connectionId);
   if (!window || window.isDestroyed() || !window.webContents ||
@@ -277,29 +341,37 @@ const ask = prompt => new Promise((resolve, reject) => {
       new Set(prompt.fields).size !== prompt.fields.length || prompt.fields.some(name => !['username','password','passphrase'].includes(name)))) {
     return reject(new Error('인증 요청이 올바르지 않습니다.'));
   }
+  if (isBatch && (batchPromptPage !== 'ready' || window.webContents.isDestroyed?.())) return reject(batchPageError());
   const ownerWebContents = window.webContents, replyEpoch = rendererEpoch;
   const timer = setTimeout(() => {
-    requests.delete(requestId); send({ type: 'prompt-expired', requestId });
-    // A fixed code, so a prompt deadline is never reported as a credential
-    // rejection or as a generic connection failure.
     const error = new Error('인증 응답 대기 시간이 초과되었습니다. 다시 연결해 주세요.');
     error.code = 'AUTH_RESPONSE_TIMEOUT';
-    reject(error);
+    rejectPrompt(requestId, error);
   }, 120000);
   requests.set(requestId, { resolve, reject, timer, connectionId: prompt.connectionId, epoch,
     ownerWebContents, replyEpoch, kind: prompt.kind, fields: prompt.fields, deadline: Date.now() + 120000 });
-  send({ type: 'prompt', requestId, ...prompt });
+  try { send({ type: 'prompt', requestId, ...prompt }); }
+  catch (error) { rejectPrompt(requestId, isBatch ? batchPageError() : error); }
 });
 function authorized(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame?.url !== pageUrl) throw new Error('허용되지 않은 요청입니다.');
+}
+// Even if every UTF-16 unit expands to a six-character JSON escape, eight
+// 4096-unit strings plus JSON punctuation are well below the 2 MiB IPC cap.
+function smallIpcArgs(args) {
+  if (args.length > 8) return false;
+  for (const value of args) {
+    if (value == null || typeof value === 'boolean' || typeof value === 'number') continue;
+    if (typeof value !== 'string' || value.length > 4096) return false;
+  }
+  return true;
 }
 function handle(channel, callback, options = {}) {
   ipcMain.handle(channel, async (event, ...args) => {
     authorized(event);
     if (options.mainFrame && (!window.webContents.mainFrame || event.senderFrame !== window.webContents.mainFrame)) return false;
-    if ((updateShutdown || quitting) && /^(ssh:(connect|quick-connect|address-connect)|batch:start|automation:(start|python)|settings:save|update:)/.test(channel)) throw new Error('종료 정리가 진행 중입니다.');
-    const payload = JSON.stringify(args);
-    if (payload.length > 2 * 1024 * 1024) {
+    if (exitInProgress() && /^(ssh:(connect|quick-connect|address-connect)|batch:(start|preview)|automation:(start|python)|settings:save|update:)/.test(channel)) throw new Error('종료 정리가 진행 중입니다.');
+    if (!smallIpcArgs(args) && JSON.stringify(args).length > 2 * 1024 * 1024) {
       // Still pass a credential reply through the request-owner checks so the
       // associated prompt is consumed instead of lingering until its TTL.
       if (options.oversize) return options.oversize(...args);
@@ -310,6 +382,35 @@ function handle(channel, callback, options = {}) {
 }
 function assertLocalSessions(ids) {
   if (Array.isArray(ids) && ids.some(id => typeof id === 'string' && id.startsWith('shared_'))) throw new Error('공유 세션은 읽기 전용입니다. 관리자가 공유 파일을 갱신해야 합니다.');
+}
+function hasAnyActiveSession(ids) {
+  return typeof ssh.hasAnyActiveSession === 'function'
+    ? ssh.hasAnyActiveSession(ids)
+    : ssh.listConnections().some(item => ids.has(item.sessionId) && ['connecting', 'connected'].includes(item.status));
+}
+function listPublicSessionsByIds(ids) {
+  if (!Array.isArray(ids)) throw new Error('세션 선택이 올바르지 않습니다.');
+  const requested = new Set();
+  for (const id of ids) {
+    if (typeof id !== 'string' || !id) throw new Error('세션 선택이 올바르지 않습니다.');
+    requested.add(id);
+  }
+  if (!requested.size) return [];
+  const found = new Map();
+  const collect = rows => {
+    for (const row of rows) {
+      if (row && requested.has(row.id) && !found.has(row.id)) found.set(row.id, row);
+    }
+  };
+  // Never use connection lookups here: these use the public projections
+  // already exposed by bootstrap, not connection credentials.
+  const idList = [...requested];
+  collect(typeof store.listSessionsByIds === 'function' ? store.listSessionsByIds(idList) : store.listSessions());
+  if (found.size < requested.size) {
+    const missing = idList.filter(id => !found.has(id));
+    collect(typeof shared.listSessionsByIds === 'function' ? shared.listSessionsByIds(missing) : shared.listSessions());
+  }
+  return idList.filter(id => found.has(id)).map(id => found.get(id));
 }
 function protectedOutputFiles() { return [store.filePath, store.templateFilePath, shared.filePath, logLossJournal?.filePath]; }
 function checkOutputPath(filename) { return assertOutputPathAsync(filename, protectedOutputFiles()); }
@@ -323,10 +424,62 @@ function lookupSessionForConnection(id) {
   const profile=shared.getSession(id),credentialId=store.getSettings().sharedCredentialBindings[profile.sharedSourceId];
   return profile.protocol!=='telnet'&&credentialId?store.resolveSessionWithCredential(profile,credentialId):profile;
 }
+function assertFileOwner(epoch) {
+  if (!ownerIsCurrent(epoch) || quitting || updateShutdown || !window || window.isDestroyed() ||
+      window.webContents?.isDestroyed?.()) throw staleOwnerError();
+}
+
+async function checkSelectedFile(filename, limit, message, epoch) {
+  const stat = await fs.promises.lstat(filename);
+  assertFileOwner(epoch);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > limit) throw new Error(message);
+  return stat;
+}
+
+async function readSelectedText(filename, limit, message, epoch) {
+  const selected = await checkSelectedFile(filename, limit, message, epoch);
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
+  const file = await fs.promises.open(filename, flags);
+  try {
+    const before = await file.stat();
+    assertFileOwner(epoch);
+    if (!before.isFile() || before.size > limit || selected.dev !== before.dev ||
+        selected.ino !== before.ino) throw new Error(message);
+    // Do not trust a size check followed by an unbounded read if a file grows.
+    const buffer = Buffer.allocUnsafe(before.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, null);
+      assertFileOwner(epoch);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (offset !== before.size) throw new Error(message);
+    return buffer.toString('utf8', 0, offset);
+  } finally { await file.close(); }
+}
+
+async function importSecureCrt(kind, filename, epoch) {
+  assertFileOwner(epoch);
+  if (activeCrtImport) throw new Error('다른 SecureCRT 가져오기가 진행 중입니다.');
+  const { importSecureCrtDirectoryAsync, importSecureCrtXmlFileAsync } = require('./lib/securecrt-import.cjs');
+  const run = kind === 'directory' ? importSecureCrtDirectoryAsync : importSecureCrtXmlFileAsync;
+  const task = new AbortController();
+  activeCrtImport = task;
+  try { return await run(filename, { signal: task.signal }); }
+  finally { if (activeCrtImport === task) activeCrtImport = null; }
+}
+
 function installHandlers() {
   handle('batch:preview',input=>batch.preview(input));
   handle('batch:clear-preview',()=>batch.clearPreview());
-  handle('batch:start',(token,options)=>batch.start(token,options));
+  handle('batch:start',(token,options)=>{
+    // Starting replaces the current result, which may still need to be
+    // saved again if the pending quit is abandoned after a write error.
+    if (batchChangesBlocked()) throw new Error('종료 준비 중에는 새 일괄 작업을 시작할 수 없습니다.');
+    if (batch.hasManualSaves()) throw new Error('일괄 결과 파일 저장이 아직 끝나지 않았습니다. 저장이 끝난 뒤 다시 시도해 주세요.');
+    return batch.start(token,options);
+  });
   handle('batch:open-results',async (...args)=>{
     if(args.length!==1)throw new Error('저장한 작업을 확인해 주세요.');
     const [id]=args;
@@ -338,39 +491,92 @@ function installHandlers() {
     return !(await shell.openPath(directory));
   });
   handle('batch:summary',()=>batch.summary());
-  handle('batch:cancel',()=>batch.cancel());
+  handle('batch:cancel', () => {
+    const cancelled = batch.cancel();
+    if (cancelled) {
+      for (const [id, request] of requests) {
+        if (request.epoch === BATCH_REQUEST_OWNER) rejectPrompt(id, new Error('일괄 작업을 취소했습니다.'));
+      }
+    }
+    return cancelled;
+  });
   handle('batch:rows',input=>batch.rows(input||{}));
   handle('batch:detail',input=>batch.detail(input||{}));
   handle('batch:list-templates',()=>store.batchTemplateSnapshot());
   handle('batch:save-template',input=>store.saveBatchTemplate(input));
   handle('batch:delete-template',(id,revision)=>store.deleteBatchTemplate(id,revision));
-  handle('batch:import-targets',async()=>{const result=await dialog.showOpenDialog(window,{title:'IP 목록 불러오기',properties:['openFile'],filters:[{name:'IP 목록 (.txt, .csv)',extensions:['txt','csv']}]});if(result.canceled)return null;const file=result.filePaths[0],stat=fs.statSync(file);if(!stat.isFile()||stat.size>512*1024)throw new Error('IP 목록은 512KB 이하로 줄인 텍스트 파일을 선택하세요.');return fs.readFileSync(file,'utf8').replace(/^\ufeff/,'');});
-  registerBatchExport({handle,batch,dialog,shell,getWindow:()=>window,checkOutputPath,protectedOutputFiles});
+  handle('batch:import-targets', async () => {
+    const epoch = rendererEpoch;
+    const result = await dialog.showOpenDialog(window, { title: 'IP 목록 불러오기', properties: ['openFile'], filters: [{ name: 'IP 목록 (.txt, .csv)', extensions: ['txt', 'csv'] }] });
+    if (result.canceled) return null;
+    assertFileOwner(epoch);
+    const text = await readSelectedText(result.filePaths[0], 512 * 1024, 'IP 목록은 512KB 이하로 줄인 텍스트 파일을 선택하세요.', epoch);
+    assertFileOwner(epoch);
+    return text.replace(/^\ufeff/, '');
+  });
+  registerBatchExport({handle,batch,dialog,shell,getWindow:()=>window,checkOutputPath,protectedOutputFiles,isShuttingDown:batchChangesBlocked});
   handle('automation:screen-reply',(requestId,text)=>screenReader.reply(requestId,text));
   handle('automation:jobs',()=>automation.listJobs());
   handle('automation:cancel',id=>automation.cancel(id));
   const checkOutput=async input=>{if(input.outputFile){if(!selectedAutomationOutputs.has(path.resolve(input.outputFile)))throw new Error('결과 저장 위치를 먼저 선택해 주세요.');await checkOutputPath(input.outputFile);}};
-  handle('automation:start',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||updateShutdown)throw staleOwnerError();return automation.start(input);});
-  handle('automation:python',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||updateShutdown)throw staleOwnerError();if(!selectedScripts.has(path.resolve(input.scriptPath||'')))throw new Error('실행할 Python 파일을 먼저 선택해 주세요.');return automation.startPython(input);});
-  handle('automation:choose-python',async()=>{const result=await dialog.showOpenDialog(window,{title:'Python 스크립트 선택',properties:['openFile'],filters:[{name:'Python',extensions:['py']}]});if(result.canceled)return null;const filename=path.resolve(result.filePaths[0]),stat=fs.statSync(filename);if(!stat.isFile()||stat.size>1024*1024)throw new Error('스크립트는 1MB 이하로 줄인 .py 파일을 선택하세요.');selectedScripts.add(filename);return filename;});
-  handle('automation:choose-output',async()=>{const result=await dialog.showSaveDialog(window,{title:'자동화 결과 저장',defaultPath:'automation-output.txt'});if(result.canceled)return null;const filename=await checkOutputPath(result.filePath);selectedAutomationOutputs.add(filename);return filename;});
-  handle('automation:open-flow',async()=>{const result=await dialog.showOpenDialog(window,{title:'자동화 작업 불러오기',properties:['openFile'],filters:[{name:'SessionDock 자동화',extensions:['json']}]});if(result.canceled)return null;const filename=result.filePaths[0],stat=fs.statSync(filename);if(!stat.isFile()||stat.size>512*1024)throw new Error('자동화 작업 파일이 너무 큽니다.');const flow=JSON.parse(fs.readFileSync(filename,'utf8'));if(flow.version!==1||!Array.isArray(flow.steps)||flow.steps.length>500)throw new Error('자동화 작업 파일 형식이 올바르지 않습니다.');return {name:flow.name,steps:flow.steps};});
+  handle('automation:start',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||exitInProgress())throw staleOwnerError();return automation.start(input);});
+  handle('automation:python',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||exitInProgress())throw staleOwnerError();if(!selectedScripts.has(path.resolve(input.scriptPath||'')))throw new Error('실행할 Python 파일을 먼저 선택해 주세요.');return automation.startPython(input);});
+  handle('automation:choose-python', async () => {
+    const epoch = rendererEpoch;
+    const result = await dialog.showOpenDialog(window, { title: 'Python 스크립트 선택', properties: ['openFile'], filters: [{ name: 'Python', extensions: ['py'] }] });
+    if (result.canceled) return null;
+    assertFileOwner(epoch);
+    const filename = path.resolve(result.filePaths[0]);
+    await checkSelectedFile(filename, 1024 * 1024, '스크립트는 1MB 이하로 줄인 .py 파일을 선택하세요.', epoch);
+    assertFileOwner(epoch);
+    selectedScripts.add(filename);
+    return filename;
+  });
+  handle('automation:choose-output', async () => {
+    const epoch = rendererEpoch;
+    const result = await dialog.showSaveDialog(window, { title: '자동화 결과 저장', defaultPath: 'automation-output.txt' });
+    if (result.canceled) return null;
+    assertFileOwner(epoch);
+    const filename = await checkOutputPath(result.filePath);
+    assertFileOwner(epoch);
+    const selected = await automation.rememberOutputSelection(filename);
+    assertFileOwner(epoch);
+    selectedAutomationOutputs.add(selected);
+    return selected;
+  });
+  handle('automation:open-flow', async () => {
+    const epoch = rendererEpoch;
+    const result = await dialog.showOpenDialog(window, { title: '자동화 작업 불러오기', properties: ['openFile'], filters: [{ name: 'SessionDock 자동화', extensions: ['json'] }] });
+    if (result.canceled) return null;
+    assertFileOwner(epoch);
+    const text = await readSelectedText(result.filePaths[0], 512 * 1024, '자동화 작업 파일이 너무 큽니다.', epoch);
+    assertFileOwner(epoch);
+    const flow = JSON.parse(text);
+    if (flow.version !== 1 || !Array.isArray(flow.steps) || flow.steps.length > 500) throw new Error('자동화 작업 파일 형식이 올바르지 않습니다.');
+    return { name: flow.name, steps: flow.steps };
+  });
   handle('automation:save-flow',async input=>{if(!input||!Array.isArray(input.steps)||input.steps.length>500)throw new Error('자동화 단계가 올바르지 않습니다.');const content=JSON.stringify({version:1,name:String(input.name||'').slice(0,100),steps:input.steps},null,2);if(Buffer.byteLength(content)>512*1024)throw new Error('자동화 작업이 너무 큽니다.');const result=await dialog.showSaveDialog(window,{title:'자동화 작업 저장',defaultPath:'automation.json',filters:[{name:'SessionDock 자동화',extensions:['json']}]});if(result.canceled)return null;return writeAtomicFile(result.filePath,content,protectedOutputFiles());});
   handle('settings:fonts', () => require('./lib/system-fonts.cjs').systemFonts());
   handle('folders:windterm-plan', () => store.planWindTermFolders());
   handle('folders:windterm-repair', revision => store.repairWindTermFolders(revision));
   handle('app:bootstrap', () => ({ folders: store.listFolders(), sessions: [...store.listSessions(), ...shared.listSessions()], sharedSources: shared.listSources(), snippets: store.listSnippets(), credentials: store.listCredentials(), settings: store.getSettings(), windowState: windowState(), defaultLogDirectory: path.join(app.getPath('userData'),'logs'), version: app.getVersion(), encryptionAvailable: safeStorage.isEncryptionAvailable(), defaultConfigPath, testMode: !app.isPackaged && !!process.env.SESSIONDOCK_TEST_USER_DATA }));
-  handle('app:renderer-ready', () => { updateRestartReceipt?.rendererReady(); return true; });
+  handle('app:renderer-ready', () => {
+    if (batchPromptPage === 'committed') batchPromptPage = 'ready';
+    updateRestartReceipt?.rendererReady();
+    updater?.startupReady('renderer');
+    return true;
+  }, { mainFrame: true });
   handle('folders:save', input => store.saveFolder(input));
   handle('folders:delete-plan', path => store.planFolderDeletion(path));
   handle('folders:delete', (path, revision) => {
     const plan = store.planFolderDeletion(path);
     if (plan) {
       const ids = new Set(plan.sessionIds);
-      if (ssh.listConnections().some(c => ids.has(c.sessionId) && ['connecting', 'connected'].includes(c.status))) throw new Error('폴더 안의 세션을 삭제하기 전에 연결을 종료해 주세요.');
+      if (hasAnyActiveSession(ids)) throw new Error('폴더 안의 세션을 삭제하기 전에 연결을 종료해 주세요.');
     }
     return store.deleteFolder(path, revision);
   });
+  handle('sessions:get-many', listPublicSessionsByIds, { mainFrame: true });
   handle('sessions:save', input => { assertLocalSessions([input?.id]); return store.saveSession(input); });
   handle('credentials:list', () => store.listCredentials());
   handle('credentials:save', input => store.saveCredential(input));
@@ -381,61 +587,67 @@ function installHandlers() {
   handle('sessions:delete-many', ids => {
     if (!Array.isArray(ids)) throw new Error('세션 선택이 올바르지 않습니다.');
     assertLocalSessions(ids);
-    if (ssh.listConnections().some(c => ids.includes(c.sessionId) && ['connecting', 'connected'].includes(c.status))) throw new Error('선택한 세션을 삭제하기 전에 연결을 종료해 주세요.');
+    const selected = new Set(ids);
+    if (hasAnyActiveSession(selected)) throw new Error('선택한 세션을 삭제하기 전에 연결을 종료해 주세요.');
     return store.deleteSessions(ids);
   });
-  handle('sessions:delete', id => { assertLocalSessions([id]); if (ssh.listConnections().some(c => c.sessionId === id && ['connecting', 'connected'].includes(c.status))) throw new Error('세션을 삭제하기 전에 연결을 종료해 주세요.'); return store.deleteSession(id); });
+  handle('sessions:delete', id => { assertLocalSessions([id]); if (hasAnyActiveSession(new Set([id]))) throw new Error('세션을 삭제하기 전에 연결을 종료해 주세요.'); return store.deleteSession(id); });
   handle('shared:choose-file', async () => { const result = await dialog.showOpenDialog(window, { title:'공유 세션 파일 선택', properties:['openFile'], filters:[{name:'SessionDock 공유 세션',extensions:['json']}] }); return result.canceled ? null : result.filePaths[0]; });
   handle('shared:add', async input => { const result = await shared.addSource(input); sendDirect({type:'shared-sessions-changed'}); return result; });
   handle('shared:refresh', async id => { try { return await shared.refreshSource(id); } finally { sendDirect({type:'shared-sessions-changed'}); } });
   handle('shared:startup-notice', () => sharedStartup.takeNotice());
   handle('shared:remove', async id => { const result = await shared.removeSource(id); sendDirect({type:'shared-sessions-changed'}); return result; });
   handle('sessions:import', async kind => {
-    if (kind === 'securecrt') {
-      const chosen = await dialog.showOpenDialog(window, { title: 'SecureCRT의 Config 또는 Sessions 폴더 선택', defaultPath: fs.existsSync(defaultConfigPath) ? defaultConfigPath : app.getPath('documents'), properties: ['openDirectory'] });
-      if (chosen.canceled) return null;
-      const result = await importSecureCrtDirectory(chosen.filePaths[0]);
-      const { sessions } = store.importData({ version: 1, sessions: result.sessions });
+    const epoch = rendererEpoch;
+    assertFileOwner(epoch);
+    function commit(result, withFolders = false) {
+      assertFileOwner(epoch);
+      if (withFolders && !result.sessions.length && !result.folders.length) return { ...result, sessions: [], added: 0 };
+      const data = { version: 1, sessions: result.sessions };
+      if (withFolders) data.folders = result.folders;
+      const { sessions } = store.importData(data);
       return { ...result, sessions, added: sessions.length };
     }
+    if (kind === 'securecrt') {
+      const config = await fs.promises.lstat(defaultConfigPath).catch(() => null);
+      assertFileOwner(epoch);
+      const defaultPath = config?.isDirectory() ? defaultConfigPath : app.getPath('documents');
+      const chosen = await dialog.showOpenDialog(window, { title: 'SecureCRT의 Config 또는 Sessions 폴더 선택', defaultPath, properties: ['openDirectory'] });
+      if (chosen.canceled) return null;
+      return commit(await importSecureCrt('directory', chosen.filePaths[0], epoch));
+    }
     if (kind === 'putty') {
-      const result = await readPuttyRegistry();
-      if (!result.sessions.length && !result.folders.length) return { ...result, sessions: [], added: 0 };
-      const { sessions } = store.importData({ version: 1, sessions: result.sessions, folders: result.folders });
-      return { ...result, sessions, added: sessions.length };
+      // The PuTTY adapter owns registry reading and normalization. Do not
+      // expose or use the lower-level raw registry reader in the IPC layer.
+      const { readPuttyRegistry } = require('./lib/putty-import.cjs');
+      return commit(await readPuttyRegistry(), true);
     }
     if (!['file', 'windterm', 'putty-file'].includes(kind)) throw new Error('가져오기 형식이 올바르지 않습니다.');
     if (kind === 'putty-file') {
       const chosen = await dialog.showOpenDialog(window, { title: 'PuTTY 세션 .reg 파일 선택', properties: ['openFile'], filters: [{ name: 'PuTTY 레지스트리 내보내기', extensions: ['reg'] }, { name: '모든 파일', extensions: ['*'] }] });
       if (chosen.canceled) return null;
-      const result = importPuttyReg(readSessionFile(chosen.filePaths[0]));
-      if (!result.sessions.length && !result.folders.length) return { ...result, sessions: [], added: 0 };
-      const { sessions } = store.importData({ version: 1, sessions: result.sessions, folders: result.folders });
-      return { ...result, sessions, added: sessions.length };
+      assertFileOwner(epoch);
+      const { importPuttyReg } = require('./lib/putty-import.cjs');
+      return commit(importPuttyReg(readSessionFile(chosen.filePaths[0])), true);
     }
     const windterm = kind === 'windterm';
     const chosen = await dialog.showOpenDialog(window, { title: windterm ? 'WindTerm의 user.sessions 파일 선택' : '세션 설정 가져오기', properties: ['openFile'], filters: [{ name: windterm ? 'WindTerm' : 'SessionDock / SecureCRT / WindTerm / PuTTY', extensions: windterm ? ['sessions', 'json'] : ['json', 'xml', 'sessions', 'reg'] }, { name: '모든 파일', extensions: ['*'] }] });
     if (chosen.canceled) return null;
+    assertFileOwner(epoch);
     const filename = chosen.filePaths[0];
-    const isXml = !windterm && path.extname(filename).toLowerCase() === '.xml';
-    const isPutty = !windterm && path.extname(filename).toLowerCase() === '.reg';
-    const fileBytes = readSessionFile(filename, { legacy: windterm || isXml });
-    if (isPutty) {
-      const result = importPuttyReg(fileBytes);
-      if (!result.sessions.length && !result.folders.length) return { ...result, sessions: [], added: 0 };
-      const { sessions } = store.importData({ version: 1, sessions: result.sessions, folders: result.folders });
-      return { ...result, sessions, added: sessions.length };
-    }
-    if (!windterm && path.extname(filename).toLowerCase() === '.xml') {
-      const result = await importSecureCrtXml(fileBytes);
-      const { sessions } = store.importData({ version: 1, sessions: result.sessions });
-      return { ...result, sessions, added: sessions.length };
+    const extension = path.extname(filename).toLowerCase();
+    if (!windterm && extension === '.xml') return commit(await importSecureCrt('xml-file', filename, epoch));
+    const fileBytes = readSessionFile(filename, { legacy: windterm });
+    if (!windterm && extension === '.reg') {
+      const { importPuttyReg } = require('./lib/putty-import.cjs');
+      return commit(importPuttyReg(fileBytes), true);
     }
     const data = parseSessionFile(fileBytes, { windterm });
     if (windterm || Array.isArray(data)) {
-      const result = importWindTermSessions(data), { sessions } = store.importData({ version: 1, sessions: result.sessions });
-      return { ...result, sessions, added: sessions.length };
+      const { importWindTermSessions } = require('./lib/windterm-import.cjs');
+      return commit(importWindTermSessions(data));
     }
+    assertFileOwner(epoch);
     const result = store.importData(data);
     return { added: typeof result === 'number' ? result : result?.added ?? result?.sessions?.length ?? 0, sessions: store.listSessions(), skipped: [], warnings: [] };
   });
@@ -445,6 +657,30 @@ function installHandlers() {
     const destination = writeAtomicFile(chosen.filePath, serializeSessionExport(store.exportData()), protectedOutputFiles());
     return { path: destination };
   });
+  let windTermExportBusy = false;
+  handle('sessions:export-windterm', async (...args) => {
+    if (args.length) throw new Error('WindTerm 내보내기는 인자를 받지 않습니다.');
+    if (windTermExportBusy) throw new Error('WindTerm 내보내기가 이미 진행 중입니다.');
+    const epoch = rendererEpoch;
+    const validate = () => {
+      if (exitInProgress()) throw new Error('종료 중에는 저장할 수 없습니다.');
+      assertFileOwner(epoch);
+    };
+    validate();
+    windTermExportBusy = true;
+    try {
+      return await require('./lib/windterm-export-file.cjs').saveWindTermFile({
+        dialog, parent: window, validate,
+        getSessions: () => store.exportData().sessions,
+        checkOutput: file => assertOutputPathAsync(file, [
+          ...protectedOutputFiles(), ...shared.listSources().map(source => source.path)
+        ])
+      });
+    } finally {
+      windTermExportBusy = false;
+    }
+  }, { mainFrame: true });
+  handle('snippets:list', () => store.listSnippets());
   handle('snippets:save', input => store.saveSnippet(input));
   handle('snippets:delete', id => store.deleteSnippet(id));
   handle('settings:save', async input => {
@@ -459,10 +695,14 @@ function installHandlers() {
       const normalized = await normalizeUpdateFolder(runWorker, updater.pythonExecutable, updater.helperPath, input.updateDirectory);
       input = {...input, updateDirectory:normalized.folder};
     }
-    if (!ownerIsCurrent(epoch) || updateShutdown || quitting || saveGeneration !== settingsSaveGeneration) throw staleOwnerError();
+    if (!ownerIsCurrent(epoch) || exitInProgress() || saveGeneration !== settingsSaveGeneration) throw staleOwnerError();
     if (updater?.installPending && changesSource) throw new Error('업데이트 설치 준비를 먼저 취소해 주세요.');
     const next = store.saveSettings(input);
-    if (updateLocation(next) !== updateLocation(previous) || !next.updateCheckOnStartup || next.updateSnoozeUntil > Date.now()) { startupUpdateGeneration++; updateNotice.clear(); }
+    if (changesSource || updateLocation(next) !== updateLocation(previous) || !next.updateCheckOnStartup) {
+      startupUpdateGeneration++;
+      updater?.cancelStartupCheck();
+      updateNotice.clear();
+    }
     updater?.setFolder(updateLocation(next));
     for (const error of await ssh.applyGlobalLogging(previous, next)) send({ type: 'log-error', ...error });
     return next;
@@ -500,30 +740,41 @@ function installHandlers() {
   });
   handle('update:install', async () => {
     if (!app.isPackaged) throw new Error('설치된 앱에서만 업데이트할 수 있습니다.');
-    if (updater.status().busy) throw new Error('업데이트 작업이 진행 중입니다.');
+    if (quitPending || updateExitPending || updater.status().busy) throw new Error('업데이트 또는 종료 작업이 진행 중입니다.');
     if (!updater.prepared) throw new Error('업데이트가 준비되지 않았습니다.');
     const epoch=rendererEpoch, generation=updater.generation, prepared=updater.prepared;
-    updater.confirming = true;
-    let confirmed;
-    try { confirmed = await dialog.showMessageBox(window, {type:'question',title:'업데이트 후 다시 시작',message:'열린 연결과 작업을 종료하고 업데이트하시겠습니까?',buttons:['나중에','업데이트 후 다시 시작'],defaultId:0,cancelId:0}); }
-    finally { updater.confirming = false; }
-    if (confirmed.response !== 1 || quitting || !ownerIsCurrent(epoch)) return false;
-    if (generation !== updater.generation || prepared !== updater.prepared) throw new Error('업데이트가 변경되었습니다. 다시 확인해 주세요.');
-    const runner=await updater.install({profileArg:requestedUserData ? '--user-data-dir='+path.resolve(requestedUserData) : '', theme:store.getSettings().theme});
-    if (quitting || !ownerIsCurrent(epoch)) { await runner.cancel(); throw staleOwnerError(); }
-    try { runner.assertReady(); } catch(error) { await runner.cancel(); throw error; }
-    updateShutdown=true;
-    const result=await shutdownServices();
-    if(quitting || result.timedOut || result.failed) {
-      await runner.cancel();
-      throw new Error('종료 정리가 실패하여 업데이트를 취소했습니다. 일부 연결이 종료되었으므로 앱을 종료하고 다시 실행해 주세요.');
-    }
-    try { await runner.approve(); } catch(error) { await runner.cancel(); throw new Error('업데이트 승인이 실패했습니다. 앱을 종료하고 다시 실행해 주세요.'); }
-    if (quitting) return true;
-    quitting=true; quitReady=true;
-    if(window && !window.isDestroyed()) window.forceClose=true;
-    app.quit();
-    return true;
+    const current=()=>{
+      if (quitting || quitPending || !ownerIsCurrent(epoch)) return false;
+      if (generation !== updater.generation || prepared !== updater.prepared) throw new Error('업데이트가 변경되었습니다. 다시 확인해 주세요.');
+      return true;
+    };
+    updateExitPending=true;
+    try {
+      updater.confirming=true;
+      try {
+        const snapshot=batch?.captureExitSaves();
+        const confirmed=await dialog.showMessageBox(window, {type:'question',title:'업데이트 후 다시 시작',message:'열린 연결과 작업을 종료하고 업데이트하시겠습니까?',buttons:['나중에','업데이트 후 다시 시작'],defaultId:0,cancelId:0});
+        if (confirmed.response !== 1 || !current()) return false;
+        if (!await requireConfirmedBatchSaves(snapshot, current) || !current()) return false;
+      } finally { updater.confirming=false; }
+      const runner=await updater.install({profileArg:requestedUserData ? '--user-data-dir='+path.resolve(requestedUserData) : '', theme:store.getSettings().theme});
+      if (quitting || quitPending || !ownerIsCurrent(epoch)) { await runner.cancel(); throw staleOwnerError(); }
+      try { runner.assertReady(); } catch(error) { await runner.cancel(); throw error; }
+      updateShutdown=true;
+      retireFileSelections();
+      updater.cancelStartupCheck();
+      const result=await shutdownServices();
+      if(quitting || quitPending || result.timedOut || result.failed) {
+        await runner.cancel();
+        throw new Error('종료 정리가 실패하여 업데이트를 취소했습니다. 일부 연결이 종료되었으므로 앱을 종료하고 다시 실행해 주세요.');
+      }
+      try { await runner.approve(); } catch(error) { await runner.cancel(); throw new Error('업데이트 승인이 실패했습니다. 앱을 종료하고 다시 실행해 주세요.'); }
+      if (quitting) return true;
+      quitting=true; quitReady=true;
+      if(window && !window.isDestroyed()) window.forceClose=true;
+      app.quit();
+      return true;
+    } finally { updateExitPending=false; }
   });
   handle('settings:layout-read', () => store.getSettings().layout);
   handle('settings:log-preview', input => { const current=store.getSettings();return logLocation({...current,...input},path.join(app.getPath('userData'),'logs'),{name:'예시 세션 1',host:'192.0.2.10',port:22,username:'example-user',protocol:'ssh'},'preview1').filename; });
@@ -561,10 +812,14 @@ function installHandlers() {
   handle('ssh:release-temporary', id => ssh.releaseTemporary(id));
   handle('ssh:disconnect', async id => { await ssh.disconnect(id); await terminalOutput?.drain(id); });
   handle('ssh:disconnect-and-wait-closed', async id => {
-    if (typeof id !== 'string' || ownerEpochOf(id) !== rendererEpoch) return false;
+    if (typeof id !== 'string') return false;
+    const epoch = ownerEpochOf(id);
+    if (!ownerIsCurrent(epoch)) return false;
     const closed = await ssh.disconnectAndWaitClosed(id, { timeoutMs: 2000 });
     await terminalOutput?.drain(id);
-    return closed === true && ownerEpochOf(id) === rendererEpoch;
+    // History may be recycled while waiting for the already-owned close. The
+    // renderer must still be current, but the finished id need not be retained.
+    return closed === true && ownerIsCurrent(epoch);
   }, { mainFrame: true });
   ipcMain.on('terminal:ack', (event, id, sequence) => { try{authorized(event);}catch{return;} if (typeof id === 'string' && id.length <= 128 && Number.isSafeInteger(sequence) && sequence > 0) terminalOutput?.acknowledge(id, sequence); });
   handle('terminal:stats', () => terminalOutput ? { ...terminalOutput.snapshot(), channels: terminalOutput.channels.size } : { mode:'legacy' });
@@ -630,14 +885,15 @@ function installHandlers() {
     const chosen = await dialog.showOpenDialog(window, { title: '업로드할 파일 선택', properties: ['openFile', 'multiSelections'] });
     if (chosen.canceled) return null;
     const existing = await ssh.listDirectory(id, remoteDirectory);
+    const names = new Set(existing.entries.map(entry => entry.name));
     let count = 0;
     for (const localPath of chosen.filePaths) {
       const name = path.basename(localPath);
-      if (existing.entries.some(entry => entry.name === name)) {
+      if (names.has(name)) {
         const answer = await dialog.showMessageBox(window, { type: 'question', title: '파일 덮어쓰기', message: `${name} 파일이 이미 있습니다. 덮어쓰시겠습니까?`, buttons: ['취소', '덮어쓰기'], defaultId: 0, cancelId: 0 });
         if (answer.response !== 1) continue;
       }
-      try { await ssh.upload(id, localPath, path.posix.join(existing.path, name)); count++; }
+      try { await ssh.upload(id, localPath, path.posix.join(existing.path, name)); names.add(name); count++; }
       catch (error) { if (error.code === 'TRANSFER_CANCELLED') return { count, cancelled: true }; throw error; }
     }
     return { count };
@@ -715,13 +971,19 @@ function createWindow() {
   // A top-level renderer navigation replaces the document that owned every
   // interactive connection. The epoch is bumped here, at the START of the load, so
   // work that is still awaiting (an auto-probe, an authentication reply, a log open)
-  // is fenced before it can create a socket. Ids are also snapshotted, which covers a
-  // connection whose owner stamp was never recorded (V9-M-05).
+  // is fenced before it can create a socket (V9-M-05). Retirement also looks
+  // at live connections whose owner stamp was never recorded.
   window.webContents.on('did-start-navigation', details => {
     const isMainFrame = details?.isMainFrame !== false;
     if (!isMainFrame || details?.isSameDocument) return;
-    orphanCandidates = new Set((ssh?.listConnections?.() || []).map(connection => connection.id));
     rendererEpoch++;
+    batchPromptPage = 'loading';
+    rejectStaleRequests(true);
+    retireFileSelections();
+    updater?.startupRendererUnready();
+  });
+  window.webContents.on('did-navigate', (event, url) => {
+    if (batchPromptPage === 'loading' && (url ?? event?.url) === pageUrl) batchPromptPage = 'committed';
   });
   window.webContents.on('did-finish-load', () => {
     // The new page starts with no tabs, so it cannot adopt the previous page's
@@ -738,29 +1000,27 @@ function createWindow() {
     // without waiting for a `did-finish-load` that will never arrive (V9-M-05).
     if (isMainFrame === false || errorCode === -3 /* ERR_ABORTED: a newer load superseded this one */) return;
     if (url && url !== pageUrl) return;
+    batchPromptPage = 'offline';
     const retired = retireRendererPage('navigation-failure');
     if (retired.length) console.warn(`Renderer load failed (${errorDescription}): retired ${retired.length} connection(s).`);
   });
   window.webContents.on('render-process-gone', (_event, details) => {
     // A crashed renderer leaves the same orphans; the next page cannot adopt them.
-    orphanCandidates = new Set((ssh?.listConnections?.() || []).map(connection => connection.id));
     rendererEpoch++;
+    batchPromptPage = 'offline';
+    retireFileSelections();
+    updater?.startupRendererUnready();
     const retired = retireRendererPage('crash');
     if (retired.length) console.warn(`Renderer gone (${details?.reason || 'crashed'}): retired ${retired.length} connection(s).`);
   });
   for (const name of ['maximize', 'unmaximize', 'restore', 'focus', 'blur']) window.on(name, () => sendDirect({ type: 'window-state', ...windowState() }));
-  window.once('ready-to-show', () => { window.show(); updateRestartReceipt?.shown(); });
-  window.on('close', event => {
-    const connections = ssh.listConnections().filter(c => ['connected', 'connecting'].includes(c.status));
-    const batchRunning=batch?.summary()?.active;
-    if ((connections.length||batchRunning) && store.getSettings().confirmAppExit && !window.forceClose) {
-      event.preventDefault();
-      if (window.closePrompt) return;
-      const target = window; target.closePrompt = true;
-      dialog.showMessageBox(target, { type: 'question', title: 'SessionDock 종료', message: `${batchRunning?'실행 중인 일괄 작업을 취소하고 ':''}${connections.length}개의 연결을 종료한 뒤 앱을 닫으시겠습니까?`, buttons: ['돌아가기', '연결 종료 후 닫기'], defaultId: 0, cancelId: 0 }).then(answer => { if (answer.response === 1 && !target.isDestroyed()) { target.forceClose = true; target.close(); } }).finally(() => { target.closePrompt = false; });
-    }
+  window.once('ready-to-show', () => {
+    window.show();
+    updateRestartReceipt?.shown();
+    updater?.startupReady('window');
   });
-  window.on('closed', () => { screenReader?.close();terminalOutput?.close(); if (!quitting) void updater?.close(); shutdownServices(); for (const request of requests.values()) { clearTimeout(request.timer); request.reject(new Error('앱이 종료되었습니다.')); } requests.clear(); window = null; });
+  window.on('close', requestOrdinaryQuit);
+  window.on('closed', () => { retireFileSelections();screenReader?.close();terminalOutput?.close(); for (const request of requests.values()) { clearTimeout(request.timer); request.reject(new Error('앱이 종료되었습니다.')); } requests.clear(); window = null; });
   window.loadURL(pageUrl);
 }
 app.whenReady().then(() => {
@@ -781,7 +1041,7 @@ app.whenReady().then(() => {
     encrypt: text => { if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 자격 증명 암호화를 사용할 수 없습니다. 개인키 암호 저장 옵션을 해제해 주세요.'); return safeStorage.encryptString(text).toString('base64'); },
     decrypt: text => { if (!safeStorage.isEncryptionAvailable()) throw new Error('저장된 자격 증명을 복호화할 수 없습니다.'); return safeStorage.decryptString(Buffer.from(text, 'base64')); }
   });
-  updater = new UpdateService({pythonExecutable:app.isPackaged?path.join(process.resourcesPath,'python-runtime','python.exe'):path.join(__dirname,'../assets/python-runtime/python.exe'),helperPath:app.isPackaged?path.join(process.resourcesPath,'automation','update_helper.py'):path.join(__dirname,'../assets/automation/update_helper.py'),currentVersion:app.getVersion(),installDir:path.dirname(process.execPath),userDataDir:root});
+  updater = new UpdateService({deferStartup:true,requireRendererReady:true,pythonExecutable:app.isPackaged?path.join(process.resourcesPath,'python-runtime','python.exe'):path.join(__dirname,'../assets/python-runtime/python.exe'),helperPath:app.isPackaged?path.join(process.resourcesPath,'automation','update_helper.py'):path.join(__dirname,'../assets/automation/update_helper.py'),currentVersion:app.getVersion(),installDir:path.dirname(process.execPath),userDataDir:root});
   updater.setFolder(updateLocation(store.getSettings()));
   shared = new SharedSessions({root});
   sharedStartup = createSharedStartup({ initialize: () => shared.initialize(), onChanged: () => sendDirect({type:'shared-sessions-changed'}), onNotice: () => sendDirect({type:'shared-startup-notice'}) });
@@ -831,24 +1091,57 @@ app.whenReady().then(() => {
   });
   electronSession.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   require('./lib/session-table-ipc.cjs').registerTableImport({handle,dialog,getWindow:()=>window,store,protectedFiles:protectedOutputFiles,owner:()=>rendererEpoch});
-  require('./lib/folder-shared-export-ipc.cjs').registerFolderSharedExport({handle,dialog,getWindow:()=>window,store,protectedFiles:()=>protectedOutputFiles(),sharedSourceFiles:()=>shared.listSources().map(source=>source.path),owner:()=>rendererEpoch,isShuttingDown:()=>updateShutdown||quitting});
+  folderSharedExport = require('./lib/folder-shared-export-ipc.cjs').registerFolderSharedExport({handle,dialog,getWindow:()=>window,store,protectedFiles:()=>protectedOutputFiles(),sharedSourceFiles:()=>shared.listSources().map(source=>source.path),owner:()=>rendererEpoch,isShuttingDown:()=>updateShutdown||quitting});
   installHandlers(); createWindow();
   sharedStartup.start();
-  updateNotice = createUpdateNotice({ getSettings:()=>store.getSettings(), saveSettings:input=>store.saveSettings(input), getStatus:()=>updater.status(), getGeneration:()=>updater.generation, onNotice:()=>sendDirect({type:'update-notice'}) });
+  updateNotice = createUpdateNotice({ getSettings:()=>store.getSettings(), getStatus:()=>updater.status(), getGeneration:()=>updater.generation, onNotice:()=>sendDirect({type:'update-notice'}) });
   if(store.getSettings().updateCheckOnStartup) {
     const folder=updateLocation(store.getSettings()), startupGeneration=startupUpdateGeneration;
-    if (folder !== '') updater.check(folder).then(result=>{if(startupGeneration===startupUpdateGeneration)updateNotice.publish(result.candidate,folder,result.generation);}).catch(()=>{});
+    if (folder !== '') updater.scheduleStartupCheck(folder, result => {
+      if (startupGeneration === startupUpdateGeneration) updateNotice.publish(result.candidate, folder, result.generation);
+    }, () => {
+      const settings = store.getSettings();
+      return !!settings.updateCheckOnStartup && updateLocation(settings) === folder;
+    });
   }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch(error => { dialog.showErrorBox('SessionDock 시작 실패', startupErrorText(error)); app.quit(); });
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', event => {
-  if (quitting) { if (!quitReady) event.preventDefault(); return; }
-  event.preventDefault(); quitting = true;
+// Window close and app.quit capture the same receipts before any dialog.
+function requestOrdinaryQuit(event) {
+  if (quitting && quitReady) return;
+  event.preventDefault();
+  if (quitting || quitPending || updateExitPending) return;
+  quitPending = true;
+  void finishOrdinaryQuit();
+}
+async function finishOrdinaryQuit() {
+  try {
+    const snapshot = batch?.captureExitSaves();
+    const connections = ssh?.listConnections().filter(c => ['connected', 'connecting'].includes(c.status)) || [];
+    const batchRunning = batch?.summary()?.active;
+    if (window && !window.isDestroyed() && !window.forceClose && (connections.length || batchRunning) && store.getSettings().confirmAppExit) {
+      const answer = await dialog.showMessageBox(window, {
+        type: 'question', title: 'SessionDock 종료',
+        message: `${batchRunning?'실행 중인 일괄 작업을 취소하고 ':''}${connections.length}개의 연결을 종료한 뒤 앱을 닫으시겠습니까?`,
+        buttons: ['돌아가기', '연결 종료 후 닫기'], defaultId: 0, cancelId: 0
+      });
+      if (answer.response !== 1) return;
+    }
+    if (!await requireConfirmedBatchSaves(snapshot)) return;
+  } catch (error) {
+    const canStay = window && !window.isDestroyed();
+    if (canStay) window.forceClose = false;
+    dialog.showErrorBox(canStay ? 'SessionDock 종료 취소' : 'SessionDock 결과 저장 실패', error.message);
+    if (canStay) return;
+  } finally { quitPending = false; }
+  quitting = true;
+  retireFileSelections();
+  updater?.cancelStartupCheck();
   let serviceResult;
   const shutdown = createServiceShutdown([async () => { serviceResult = await shutdownServices(); }, () => updater?.close()]);
-  shutdown().then(result => {
-    if (result.timedOut || serviceResult?.timedOut) { console.error('SessionDock 종료 정리가 제한 시간을 초과했습니다. 미완료 파일 작업이 있을 수 있습니다.'); app.exit(1); }
-    else { quitReady = true; app.quit(); }
-  });
-});
+  const result = await shutdown();
+  if (result.timedOut || serviceResult?.timedOut) { console.error('SessionDock 종료 정리가 제한 시간을 초과했습니다. 미완료 파일 작업이 있을 수 있습니다.'); app.exit(1); }
+  else { quitReady = true; app.quit(); }
+}
+app.on('before-quit', requestOrdinaryQuit);

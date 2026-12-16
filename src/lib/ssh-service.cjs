@@ -1719,13 +1719,13 @@ class SshService {
       await this._sftpRequest(connection, sftp, done => {
         let source, destination;
         try {
-          source = direction === 'upload' ? fs.createReadStream(localPath)
-            : this._boundedTransferStream(sftp.createReadStream(remote, { handle: remoteHandle }), signal);
+          source = direction === 'upload' ? fs.createReadStream(localPath, { highWaterMark: 128 * 1024 })
+            : this._boundedTransferStream(sftp.createReadStream(remote, { handle: remoteHandle, highWaterMark: 128 * 1024 }), signal);
           if (direction === 'download') { remoteStream = source; remoteHandle = null; }
           source.on('error', () => {});
           destination = direction === 'upload'
-            ? this._boundedTransferStream(sftp.createWriteStream(staged, { handle: remoteHandle, flags: 'wx', mode: 0o600 }), signal)
-            : fs.createWriteStream(staged, { flags: 'wx', mode: 0o600 });
+            ? this._boundedTransferStream(sftp.createWriteStream(staged, { handle: remoteHandle, flags: 'wx', mode: 0o600, highWaterMark: 128 * 1024 }), signal)
+            : fs.createWriteStream(staged, { flags: 'wx', mode: 0o600, highWaterMark: 128 * 1024 });
           if (direction === 'upload') { remoteStream = destination; remoteHandle = null; }
           destination.on('error', () => {});
           // Only remove a staging file whose exclusive OPEN succeeded. An
@@ -1733,7 +1733,7 @@ class SshService {
           destination.once('open', () => { staging = true; });
           // Install pipeline handlers synchronously with stream creation, even
           // when cancellation or the pending-operation limit is reached.
-          const progress = new Transform({ transform(chunk, encoding, callback) {
+          const progress = new Transform({ highWaterMark: 256 * 1024, transform(chunk, encoding, callback) {
             job.transferred += chunk.length;
             if (Date.now() - job.lastProgress >= 100) {
               job.lastProgress = Date.now();

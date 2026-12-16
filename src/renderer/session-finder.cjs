@@ -1,5 +1,6 @@
 'use strict';
-const labelKey=value=>value.normalize('NFKC').toLowerCase().replace(/[_\-\s]+/gu,' ').trim();
+const NON_ASCII = /[^\x00-\x7f]/;
+const labelKey=value=>(NON_ASCII.test(value)?value.normalize('NFKC'):value).toLowerCase().replace(/[_\-\s]+/gu,' ').trim();
 // Check user@host and user@host:port without retaining concatenated aliases.
 function matchesParts(value, prefix, target) {
   return value.length === prefix.length + target.length &&
@@ -33,7 +34,7 @@ class SessionFinder {
     // Keep stable ordering on equal keys: insert after existing equal entries.
     // Other slice() limits retain the original full-sort semantics.
     const bounded=Number.isSafeInteger(limit)&&limit>=0&&limit<=128;
-    const compare=(a,b)=>a.rank-b.rank||SessionFinder.collator.compare(a.session.name,b.session.name)||a.session.id.localeCompare(b.session.id);
+    const compare=(a,b)=>a.rank-b.rank||SessionFinder.collator.compare(a.session.name,b.session.name)||(a.session.id===b.session.id?0:SessionFinder.idCollator.compare(a.session.id,b.session.id));
     let total=0;
     for(const record of this.records){
       if(protocol&&record.protocol!==protocol)continue;
@@ -60,4 +61,5 @@ class SessionFinder {
   }
 }
 SessionFinder.collator=new Intl.Collator('ko');
+SessionFinder.idCollator=new Intl.Collator();
 module.exports={SessionFinder};

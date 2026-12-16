@@ -14,6 +14,11 @@ function createLayoutPersistence({ api, onSaved = () => {} }) {
     if (!layout || typeof layout !== 'object' || Array.isArray(layout)) throw new Error('화면 배치 설정을 불러오지 못했습니다.');
     return structuredClone(layout);
   };
+  async function readLayout() {
+    const layout = typeof api.readLayout === 'function'
+      ? await api.readLayout() : (await api.bootstrap())?.settings?.layout;
+    return layoutFrom(layout);
+  }
   async function commit(current, patch) {
     const next = { ...current, ...structuredClone(patch) };
     // Only explicit collection edits may replace these fields, even when an
@@ -27,14 +32,15 @@ function createLayoutPersistence({ api, onSaved = () => {} }) {
     return saved;
   }
   return {
-    readData: () => enqueue(() => api.bootstrap()),
+    readData: () => enqueue(() => api.bootstrap()), // older callers/tests
+    readLayout: () => enqueue(readLayout),
     save(patch) {
       const captured = structuredClone(patch);
-      return enqueue(async () => commit(layoutFrom(await api.readLayout()), captured));
+      return enqueue(async () => commit(await readLayout(), captured));
     },
     update(change) {
       return enqueue(async () => {
-        const current = layoutFrom(await api.readLayout());
+        const current = await readLayout();
         const { patch, result } = change(structuredClone(current));
         const layout = await commit(current, patch);
         return { layout, result };
@@ -51,4 +57,47 @@ function createLayoutPersistence({ api, onSaved = () => {} }) {
   };
 }
 
-module.exports = { createLayoutPersistence };
+// Keep fetch selection and compatibility independent of the dialog DOM.
+function createOperationsReads({ api }) {
+  const narrowReads = typeof api.listSessionsByIds === 'function';
+  async function readCredentials(snapshot) {
+    const data = snapshot ?? await api.bootstrap();
+    // Production bootstrap already includes the same public credential list
+    // (plus the local/shared usage data). Old fixtures can omit that field.
+    return { data, credentialData: data?.credentials ?? await api.listCredentials() };
+  }
+  async function readSessions(ids) {
+    // Do not silently retry via bootstrap after an actual narrow IPC failure.
+    if (!narrowReads) return api.bootstrap();
+    return { sessions: await api.listSessionsByIds([...ids]) };
+  }
+  async function readBulk(ids) {
+    if (!narrowReads) return readCredentials();
+    const [data, credentialData] = await Promise.all([readSessions(ids), api.listCredentials()]);
+    return { data, credentialData };
+  }
+  return { readCredentials, readSessions, readBulk };
+}
+
+// Track missing IDs within a real data version too. Without an explicit
+// version preserve the previous recheck for unknown IDs: an old caller may
+// replace rows in place while holding the same array and length.
+function createSessionIndex(state) {
+  const indexes = new WeakMap();
+  const empty = [];
+  return function stateSessionIndex(ids) {
+    const rows = state.sessions || empty;
+    const version = state.sessionsVersion ?? state.dataVersion ?? state.version;
+    let index = indexes.get(rows);
+    if (!index || index.version !== version || index.length !== rows.length
+      || ids.some(id => index.positions.has(id) ? index.get(id)?.id !== id : version == null)) {
+      const positions = new Map();
+      for (let i = 0; i < rows.length; i++) positions.set(rows[i].id, i);
+      index = { version, length: rows.length, positions, get: id => rows[positions.get(id)] };
+      indexes.set(rows, index);
+    }
+    return index;
+  };
+}
+
+module.exports = { createLayoutPersistence, createOperationsReads, createSessionIndex };

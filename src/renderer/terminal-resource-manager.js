@@ -1,6 +1,6 @@
 /**
- * Visible-pane GPU ownership only. No terminal buffer, parser, input, transport,
- * timestamp capture, timers or animation frames are touched here.
+ * GPU ownership only. No terminal buffer, parser, input, transport or
+ * timestamp capture are touched here.
  *
  * createTerminalResourceManager({
  *   createRenderer(record, { onContextLoss }) -> addon,
@@ -9,7 +9,9 @@
  *   onVisibilityChange(record, visible)?,
  *   resourcePolicy(record)? -> boolean, // false selects DOM, even when visible
  *   retainHidden(record)? -> boolean,   // keep a hidden renderer instead of disposing it
- *   maxRenderers? -> number,            // upper bound on live renderers (default 8)
+ *   maxWebgl? / maxRenderers? -> number, // hard GPU ownership limit (default 8)
+ *   isPaneActive(record)? -> boolean,   // defaults to .terminal-pane.active
+ *   promotionDelayMs? -> number,       // dwell before replacing a visible owner
  *   onError(sanitizedError)?
  * })
  *
@@ -17,10 +19,10 @@
  * renderer of a hidden pane while that terminal is alive, which is what stops a
  * tab switch from destroying and recreating a GPU context every time. Retained
  * renderers still get `onVisibilityChange(false)`, so visual addon work stops;
- * only the context stays allocated. `maxRenderers` bounds the total number of
- * live renderers: past it, the least recently visible hidden renderer is
- * released first, and a visible renderer is never evicted. Context loss always
- * retires a retained renderer.
+ * only the context stays allocated. The limit includes retained contexts.
+ * Active and recently visible panes get first claim; a visible owner is only
+ * demoted for a still-active pane after a short dwell. Other panes keep DOM
+ * rendering. Context loss always retires a retained renderer.
  *
  * The synchronous factory creates/loads the addon and wires its loss event to
  * the supplied callback. It must clean up its own partial allocation if it
@@ -62,21 +64,39 @@ function defaultVisible(record) {
   return !record.closing && !!record.pane?.classList && !record.pane.classList.contains('hidden');
 }
 
+function defaultActive(record) {
+  return record.pane?.classList?.contains('active') === true;
+}
+
 export class TerminalResourceManager {
   constructor(options = {}) {
     if (!options || typeof options !== 'object' || typeof options.createRenderer !== 'function') invalid('createRenderer callback required');
-    for (const name of ['disposeRenderer', 'isPaneVisible', 'onVisibilityChange', 'resourcePolicy', 'retainHidden', 'onError']) {
+    for (const name of ['disposeRenderer', 'isPaneVisible', 'isPaneActive', 'onVisibilityChange', 'resourcePolicy', 'retainHidden', 'onError']) {
       if (options[name] !== undefined && typeof options[name] !== 'function') invalid('optional callbacks must be functions');
     }
-    const limit = options.maxRenderers;
-    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) invalid('maxRenderers must be a positive integer');
+    for (const key of ['maxRenderers', 'maxWebgl']) {
+      const value = options[key];
+      if (value !== undefined && (!Number.isInteger(value) || value < 1)) invalid(`${key} must be a positive integer`);
+    }
+    const dwell = options.promotionDelayMs ?? 120;
+    if (!Number.isFinite(dwell) || dwell < 0) invalid('promotionDelayMs must be a nonnegative finite number');
     this._create = options.createRenderer;
     this._disposeRenderer = options.disposeRenderer || (renderer => renderer.dispose());
     this._visible = options.isPaneVisible || defaultVisible;
+    this._active = options.isPaneActive || defaultActive;
     this._notify = options.onVisibilityChange;
     this._policy = options.resourcePolicy || (() => true);
     this._retain = options.retainHidden || (() => false);
-    this._limit = limit ?? 8;
+    this._limit = options.maxWebgl ?? options.maxRenderers ?? 8;
+    this._dwell = dwell;
+    this._activeState = null;
+    this._promotionCandidate = null;
+    this._promotionGeneration = 0;
+    this._promotionReady = null;
+    this._promotionTimer = null;
+    // If a custom disposer throws/rejects, the context is not proven released.
+    // Keep its slot unavailable rather than creating more than the limit.
+    this._unconfirmedReleases = 0;
     this._onError = options.onError;
     this._states = new Map();
     this._released = new WeakSet();
@@ -118,6 +138,8 @@ export class TerminalResourceManager {
   close() {
     if (!this._closed) {
       this._closed = true;
+      this._waitForActive(null);
+      this._activeState = null;
       this._targets.clear();
       for (const state of [...this._states.values()]) this._forget(state);
     }
@@ -160,30 +182,52 @@ export class TerminalResourceManager {
     catch { this._report('retention policy'); return false; }
   }
 
-  // Bound total live renderers. Hidden retained renderers are evicted oldest
-  // first; a wanted (visible) renderer is never evicted, even when that leaves
-  // the bound exceeded, because dropping it would break the pane the user sees.
-  // Wanted states that have not allocated yet reserve a slot here, so the bound
-  // holds after allocation instead of being exceeded for one frame.
+  _isActive(record) {
+    try { return !!this._active(record); }
+    catch { this._report('active check'); return false; }
+  }
+
+  _waitForActive(candidate) {
+    if (candidate === this._promotionCandidate) return;
+    if (this._promotionTimer != null) clearTimeout(this._promotionTimer);
+    this._promotionTimer = null;
+    this._promotionReady = null;
+    this._promotionCandidate = candidate;
+    const generation = ++this._promotionGeneration;
+    if (!candidate || this._closed) return;
+    this._promotionTimer = setTimeout(() => {
+      if (this._closed || generation !== this._promotionGeneration) return;
+      this._promotionTimer = null;
+      this._promotionReady = candidate;
+      this._reconcile();
+    }, this._dwell);
+    this._promotionTimer.unref?.();
+  }
+
+  // Select at most the available number of contexts *before* releasing or
+  // allocating anything. Keep visible ownership across transient focus moves;
+  // only a stable newly focused pane can displace another visible owner.
   _enforceLimit(states) {
-    const live = states.filter(state => this._isCurrent(state) && state.token?.renderer);
-    const pending = states.filter(state => this._isCurrent(state) && state.wanted && !state.token?.renderer).length;
-    let excess = live.length + pending - this._limit;
-    if (excess <= 0) return;
-    const evictable = live
-      .filter(state => !state.wanted && !state.token.retired && !state.token.disposalStarted)
-      .sort((first, second) => (first.seen ?? 0) - (second.seen ?? 0));
-    for (const state of evictable) {
-      if (excess <= 0) break;
-      state.keep = false;
-      this._retire(state.token);
-      excess--;
-    }
+    const limit = Math.max(0, this._limit - this._unconfirmedReleases);
+    const visible = states.filter(state => this._isCurrent(state) && state.wanted && !state.blocked);
+    const recent = (a, b) => (b.seen ?? 0) - (a.seen ?? 0);
+    const owners = visible.filter(state => state.token?.renderer).sort(recent);
+    const active = visible.includes(this._activeState) ? this._activeState : null;
+    const desired = new Set();
+    const offer = state => { if (state && desired.size < limit) desired.add(state); };
+    if (active && (owners.length < limit || active.token?.renderer || this._promotionReady === active)) offer(active);
+    for (const state of owners) offer(state);
+    for (const state of visible.sort(recent)) offer(state);
+    const hidden = states.filter(state => this._isCurrent(state) && state.keep && state.token?.renderer).sort(recent);
+    for (const state of hidden) offer(state);
+    this._waitForActive(limit > 0 && active && !desired.has(active) ? active : null);
+    return desired;
   }
 
   _notifyVisible(state, visible) {
     if (state.visible === visible) return;
     state.visible = visible;
+    if (visible) state.seen = ++this._clock;
     state.blocked = false;
     const record = state.record;
     if (this._notify) {
@@ -222,26 +266,32 @@ export class TerminalResourceManager {
           }
         }
         const states = [...this._states.values()];
+        let active = null;
         for (const state of states) {
           if (!this._isCurrent(state)) continue;
           this._notifyVisible(state, this._isVisible(state.record));
           const visible = this._isCurrent(state) && state.visible;
           state.wanted = visible && this._allowed(state.record);
-          // A retained hidden renderer is not wanted for painting but must not be
-          // retired; retire() below only acts on states whose want is false AND
-          // which are not retained, so retention never resurrects a visible pane.
-          if (visible) { state.seen = ++this._clock; state.keep = false; }
-          else state.keep = this._isRetained(state.record);
+          // Hidden retention is eligible only for a slot left by visible panes.
+          if (visible) {
+            if (!state.seen) state.seen = ++this._clock;
+            if (this._isActive(state.record)) active = state;
+            state.keep = false;
+          } else state.keep = this._isRetained(state.record);
         }
-        // Release EVERY hidden context before allocating the newly shown one,
-        // except contexts a retention policy keeps alive.
+        if (active !== this._activeState) {
+          this._activeState = active;
+          if (active) active.seen = ++this._clock;
+        }
+        const desired = this._enforceLimit(states);
         for (const state of states) {
-          if (!this._isCurrent(state) || state.wanted || state.keep) continue;
+          if (!this._isCurrent(state) || desired.has(state)) continue;
           this._retire(state.token);
         }
-        this._enforceLimit(states);
-        if (!this._disposing) {
-          for (const state of states) {
+        // Pending disposals (or failures shrinking the limit) must settle
+        // before a new plan can claim a released slot.
+        if (!this._disposing && !this._again) {
+          for (const state of desired) {
             if (this._closed || this._disposing) break;
             if (this._isCurrent(state) && state.wanted && !state.blocked && !state.token) this._start(state);
           }
@@ -293,6 +343,7 @@ export class TerminalResourceManager {
       state.blocked = true;
       this._retire(token);
       this._report('creation');
+      this._again = true;
       return;
     }
     token.renderer = renderer;
@@ -340,11 +391,11 @@ export class TerminalResourceManager {
     const finish = () => { this._disposing--; this._reconcile(); };
     let result;
     try { result = this._disposeRenderer(token.renderer, token.state.record); }
-    catch { this._report('disposal'); finish(); return; }
+    catch { this._unconfirmedReleases++; this._report('disposal'); finish(); return; }
     if (result && typeof result.then === 'function') {
       const pending = Promise.resolve(result).then(
         () => finish(),
-        () => { this._report('disposal'); finish(); }
+        () => { this._unconfirmedReleases++; this._report('disposal'); finish(); }
       );
       this._pending.add(pending);
       pending.then(() => this._pending.delete(pending));

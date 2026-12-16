@@ -8,16 +8,24 @@ const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const BUILD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const fail = message => { throw new Error(message); };
 
+// Synchronous release steps hash many files. Reuse one scratch page across
+// calls rather than allocating another MiB for each file in the package tree.
+const HASH_CHUNK_BYTES = 1024 * 1024;
+let hashBuffer;
 function fileDigest(file) {
   const stat = fs.lstatSync(file);
   if (!stat.isFile() || stat.isSymbolicLink()) fail('Release file must be a regular, non-link file.');
-  const fd = fs.openSync(file, 'r');
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
   try {
-    const before = fs.fstatSync(fd), hash = crypto.createHash('sha256'), buffer = Buffer.alloc(1024 * 1024);
+    const before = fs.fstatSync(fd);
+    if (!before.isFile() || before.ino !== stat.ino || before.dev !== stat.dev) fail('Release file changed while opening.');
+    const hash = crypto.createHash('sha256'), buffer = hashBuffer ||= Buffer.allocUnsafe(HASH_CHUNK_BYTES);
     let size = 0, count;
     while ((count = fs.readSync(fd, buffer, 0, buffer.length, null))) { hash.update(buffer.subarray(0, count)); size += count; }
-    const after = fs.fstatSync(fd);
-    if (size !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) fail('Release file changed while hashing.');
+    const after = fs.fstatSync(fd), current = fs.lstatSync(file);
+    if (!current.isFile() || current.isSymbolicLink() || current.dev !== before.dev || current.ino !== before.ino ||
+        size !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs ||
+        after.ctimeMs !== before.ctimeMs) fail('Release file changed while hashing.');
     return { size, sha256: hash.digest('hex') };
   } finally { fs.closeSync(fd); }
 }
