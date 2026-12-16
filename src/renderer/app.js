@@ -205,22 +205,67 @@ async function showSharedStartupNotice() {
 }
 let updateNoticeId = null, updateNoticeSnooze = false, updateNoticeResponding = false, updateNoticeRequest = 0;
 let updateProgressOperation = null, updateProgressSequence = 0;
-const updatePhaseLabels = {download:'업데이트 파일 다운로드', copy:'업데이트 파일 복사', verify:'복사본 및 원본 확인', extract:'압축 해제'};
+let updateProgressSeenExtract = false;
+const updatePhaseLabels = {
+  download: '업데이트 파일 다운로드',
+  copy: '업데이트 파일 복사',
+  verify: '업데이트 파일 검증',
+  extract: '압축 해제'
+};
+const updatePhaseNext = {
+  download: '이후: 파일 검증 · 압축 해제',
+  copy: '이후: 파일 검증 · 압축 해제',
+  verify: '이후: 압축 해제'
+};
+const updateProgressNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
+
+function updateProgressAmount(completed, total, unit) {
+  const format = value => updateProgressNumber.format(value);
+  if (unit === 'files') return format(completed) + ' / ' + format(total) + '개';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  let scale = 1, index = 0;
+  while (index < units.length - 1 && total >= scale * 1024) {
+    scale *= 1024;
+    index++;
+  }
+  return format(completed / scale) + ' / ' + format(total / scale) + ' ' + units[index];
+}
+
 function showUpdateProgress(event) {
   if (!updateProgressOperation || event.opId !== updateProgressOperation || !updatePhaseLabels[event.phase] || !['bytes','files'].includes(event.unit) || !Number.isSafeInteger(event.sequence) || event.sequence <= updateProgressSequence || !Number.isSafeInteger(event.completed) || !Number.isSafeInteger(event.total) || event.completed < 0 || event.total < event.completed) return;
   updateProgressSequence = event.sequence;
-  const bar = $('update-progress-bar');
-  $('update-progress-status').textContent = updatePhaseLabels[event.phase];
+  const dialog = $('update-progress-dialog'), bar = $('update-progress-bar');
+  const status = $('update-progress-status'), detail = $('update-progress-detail');
+  const next = $('update-progress-next');
+  const phase = event.phase;
+  if (dialog.dataset.updatePhase !== phase) {
+    dialog.dataset.updatePhase = phase;
+    status.textContent = updatePhaseLabels[phase];
+    if (phase === 'extract') updateProgressSeenExtract = true;
+    next.textContent = updateProgressSeenExtract ? '' : (updatePhaseNext[phase] ?? '');
+    next.hidden = !next.textContent;
+  }
   if (event.total > 0) {
     const percent = Math.min(100, Math.floor(event.completed / event.total * 100));
-    bar.value = percent; $('update-progress-detail').textContent = `현재 단계 ${percent}%`;
-  } else { bar.removeAttribute('value'); $('update-progress-detail').textContent = '진행 중…'; }
+    bar.value = percent;
+    detail.textContent = '현재 단계 ' + percent + '% · ' + updateProgressAmount(event.completed, event.total, event.unit);
+  } else {
+    bar.removeAttribute('value');
+    detail.textContent = '진행률 정보 없음';
+  }
 }
+
 async function prepareAndInstallUpdate(expected) {
   if (updateProgressOperation) throw new Error('업데이트 작업이 진행 중입니다.');
   const opId = crypto.randomUUID(), dialog = $('update-progress-dialog');
   updateProgressOperation = opId; updateProgressSequence = 0;
-  $('update-progress-status').textContent = '준비 중…'; $('update-progress-detail').textContent = ''; $('update-progress-bar').removeAttribute('value');
+  updateProgressSeenExtract = false;
+  dialog.dataset.updatePhase = 'prepare';
+  $('update-progress-status').textContent = '준비 중…';
+  $('update-progress-detail').textContent = '';
+  $('update-progress-bar').removeAttribute('value');
+  const next = $('update-progress-next');
+  next.textContent = ''; next.hidden = true;
   try {
     dialog.showModal();
     await api.prepareUpdate(expected, opId);

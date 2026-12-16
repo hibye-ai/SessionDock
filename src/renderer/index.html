@@ -66,9 +66,19 @@
     <div class="modal-body"><p id="update-notice-message"></p><p id="update-notice-notes" class="hidden" tabindex="0"></p><label class="check-label"><input id="update-notice-snooze" type="checkbox"> 7일 동안 알림 숨기기</label><p id="update-notice-error" class="form-error" role="alert"></p></div>
     <div class="modal-footer"><button type="button" id="update-notice-cancel" class="secondary-button">취소</button><button type="button" id="update-notice-install" class="primary-button">업데이트</button></div>
   </dialog>
-  <dialog id="update-progress-dialog" class="modal compact-modal update-progress-dialog" aria-labelledby="update-progress-title" aria-describedby="update-progress-status">
+  <dialog id="update-progress-dialog" class="modal compact-modal update-progress-dialog" aria-labelledby="update-progress-title" aria-describedby="update-progress-status update-progress-note" data-update-phase="prepare">
     <div class="modal-header"><h2 id="update-progress-title">업데이트 준비</h2></div>
-    <div class="modal-body"><p id="update-progress-status" role="status" aria-live="polite">준비 중…</p><progress id="update-progress-bar" max="100" aria-label="현재 단계 진행률"></progress><p id="update-progress-detail"></p></div>
+    <div class="modal-body update-progress-body">
+      <div class="update-progress-panel">
+        <div class="update-progress-heading">
+          <p id="update-progress-status" role="status" aria-live="polite">준비 중…</p>
+          <p id="update-progress-detail"></p>
+        </div>
+        <progress id="update-progress-bar" max="100" aria-label="현재 단계 진행률"></progress>
+        <p id="update-progress-next" hidden></p>
+      </div>
+      <p id="update-progress-note">준비가 끝나면 설치 확인 창이 열립니다.</p>
+    </div>
   </dialog>
   <dialog id="session-dialog" class="modal session-modal">
     <form id="session-form">

@@ -237,12 +237,12 @@ Module._load = function(name, ...args) {
   }
 });
 
-test('package.json and both package-lock root versions stay on 0.2.1', () => {
+test('package.json and both package-lock root versions stay on 0.2.2', () => {
   const pkg = require('../package.json');
   const lock = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package-lock.json'), 'utf8'));
-  assert.equal(pkg.version, '0.2.1');
-  assert.equal(lock.version, '0.2.1');
-  assert.equal(lock.packages[''].version, '0.2.1');
+  assert.equal(pkg.version, '0.2.2');
+  assert.equal(lock.version, '0.2.2');
+  assert.equal(lock.packages[''].version, '0.2.2');
   assert.equal(lock.name, pkg.name);
   assert.equal(lock.packages[''].name, pkg.name);
   // The portable artifact name embeds this version, so a drift would publish

@@ -29,7 +29,7 @@
     },
     {
       "path": "assets/automation/update_helper.py",
-      "sha256": "008be605eddad8d442465597d678d14f676ff69c0c1b78296028dee4fcfd4ee8"
+      "sha256": "6fd0fa2378c4c624ac24ca1c1da1fc4874bfe2666229e85d93c9463d2063bcae"
     },
     {
       "path": "assets/icon.ico",
@@ -101,11 +101,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "a904f00e6087bd3f9845576b8f5f115c911d3d6fafac8800eb3cce66fceeec09"
+      "sha256": "62b823a4e96e091f47cc62c64df2bbc65b4f9f12bfed3d5e0755554c0318d52b"
     },
     {
       "path": "package.json",
-      "sha256": "4b345d9f3d53587e554139340173b0db5799f3a78f835e3db048c6914d6e2c1f"
+      "sha256": "9e1c3e603fd25f4e2b6b8738db57e1add08190fce3aa1ffce3758fd847ededb0"
     },
     {
       "path": "scripts/after-pack.cjs",
@@ -517,7 +517,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "cc09a509118fa6911b4a0dd0a1fb5fc95e56c8546021c633dbd470597c7255f3"
+      "sha256": "83fb9b580fa2f58b275c7f6d90c400a421c4b290d68abf00619ad4db9ff9a694"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -545,7 +545,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "4e3637af489e74bd5620eb126a999e08891b59d3b5668d90daf6815d065a545d"
+      "sha256": "a9f12b785dd5861387cf644157f0997d42e9c95aad74fb55b3cbe4ceb7869394"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -561,7 +561,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "28441803e2e473391b1253c37e815ebd0c721b8443f6d59df68aea5bab5a42d2"
+      "sha256": "1d9ccf47bb452c840533a6f5d6fb3cd303eae745426399058255fbc735ac5b88"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",
@@ -736,7 +736,7 @@
     },
     {
       "path": "tests/dependency-security.test.cjs",
-      "sha256": "ee8cd19263db925c3413ec9360756e658a916355197e4f4fb94006143278f313"
+      "sha256": "f7ccc48787ef54568d839403fd01005747015b12537bcc5e3b29b1b3b29608c6"
     },
     {
       "path": "tests/device-password-batch.test.cjs",
@@ -771,7 +771,7 @@
     },
     {
       "path": "tests/release-config.test.cjs",
-      "sha256": "1d19d7ad3f857748efd7af04d4e2c167270b41006be8d4edc53c837962f0dbe1"
+      "sha256": "9e82ea5f33b8c295df35adb6f0ef9049335b5e54702b59efae81494497082e92"
     },
     {
       "path": "tests/session-data-feedback.test.cjs",
@@ -783,11 +783,11 @@
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
-      "sha256": "7d8bc49f63255f8cefeae6bbbcb799a091c70c7ec1ca72c2912a223e4ee7abb8"
+      "sha256": "d8e1464086eb49da9153b7d70b90992c635664944bf701dfbdafa9ef4478a34a"
     },
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",
-      "sha256": "f5724a95380c3af03f11a5bb494c1800577cbad1ccc6ba14ab6c23aeb874e536"
+      "sha256": "4423614a9b9451fe071843ed9939cdc7553a4f8272cbaf0d43ba16383678659f"
     },
     {
       "path": "tests/sftp-download-size.test.cjs",

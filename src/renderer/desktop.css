@@ -40,10 +40,39 @@ body.light {
 * { box-sizing: border-box; }
 /* body keeps line-height: normal so xterm measurements are unchanged; UI surfaces below opt in. */
 body { margin: 0; overflow: hidden; background: transparent; color: var(--text); font: 12px var(--font-ui); }
-dialog.update-progress-dialog { width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+dialog.update-progress-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
 #update-notice-notes { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 16px; max-height: 32px; overflow: auto; color: var(--text); }
-.update-progress-dialog progress { width: 100%; height: 12px; accent-color: var(--accent-strong); }
-.update-progress-dialog #update-progress-detail { color: var(--muted); margin-bottom: 0; }
+.update-progress-dialog .update-progress-body { min-width: 0; gap: 10px; }
+.update-progress-dialog .update-progress-panel {
+  display: grid; gap: 10px; min-width: 0; padding: 12px;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel2);
+}
+.update-progress-dialog .update-progress-heading {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+  gap: 4px 12px; min-width: 0;
+}
+.update-progress-dialog :is(#update-progress-status, #update-progress-detail, #update-progress-next, #update-progress-note) {
+  min-width: 0; margin: 0; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.5;
+}
+.update-progress-dialog #update-progress-status { color: var(--text); font-size: 13px; font-weight: 600; }
+.update-progress-dialog #update-progress-detail { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.update-progress-dialog #update-progress-detail:empty { display: none; }
+.update-progress-dialog :is(#update-progress-next, #update-progress-note) { color: var(--muted); font-size: 11px; }
+.update-progress-dialog progress {
+  display: block; width: 100%; height: 8px; appearance: none; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--control-radius);
+  background: var(--control-bg); accent-color: var(--accent);
+}
+.update-progress-dialog progress::-webkit-progress-bar { background: var(--control-bg); }
+.update-progress-dialog progress::-webkit-progress-value { background: var(--accent); }
+/* An unknown total has a stationary track, never a made-up fill. */
+.update-progress-dialog progress:indeterminate::-webkit-progress-bar {
+  background: repeating-linear-gradient(135deg, var(--control-bg) 0 6px, var(--line) 6px 8px);
+}
+.update-progress-dialog progress:indeterminate::-webkit-progress-value { background: transparent; animation: none; }
+@media (forced-colors: active) {
+  .update-progress-dialog progress { appearance: auto; accent-color: auto; }
+}
 .modal, .context-menu, .menu-popup, .toasts { line-height: 1.4; }
 /* Korean copy wraps at word boundaries; long paths still break when they must. */
 .field-hint, .form-warning, .form-error, .toast, .message-details, .prompt-modal p, .import-option p, .sidebar-empty, .empty-workspace p, .scut-meta, .operations-modal p { word-break: keep-all; overflow-wrap: break-word; }
