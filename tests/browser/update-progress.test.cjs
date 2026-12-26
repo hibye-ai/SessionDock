@@ -220,6 +220,10 @@ for (const theme of ['dark', 'light']) {
     assert.equal(await page.locator(barSelector).getAttribute('value'), '33');
     assert.match(await page.locator(detailSelector).innerText(), /현재 단계\s*33\s*%/);
     assert.match(await page.locator('#update-progress-next').innerText(), /이후:.*압축/);
+    const bar = await dialog.locator(barSelector).boundingBox();
+    const note = await dialog.locator('#update-progress-note').boundingBox();
+    assert.ok(Math.abs(bar.x - note.x) < 1 && Math.abs(bar.width - note.width) < 1,
+      'the progress bar and installation note share the dialog body margins');
     await stage(page, 'extract', 3, 2, 3, 'files');
     assert.equal(await dialog.getAttribute('data-update-phase'), 'extract');
     assert.equal(await page.locator(barSelector).getAttribute('value'), '66');

@@ -545,7 +545,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "a9f12b785dd5861387cf644157f0997d42e9c95aad74fb55b3cbe4ceb7869394"
+      "sha256": "ac22a968ea8b6edf86dcab1165c5880a3fc43552e32f4b57c94c1561c5333ccd"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -561,7 +561,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "cb6787ea79d9fbaf4a4b947ff86e2b9f52ebf6dace7e9da7d62df761fed75808"
+      "sha256": "7c0917df1d64a9956415c115ab1f1056a0d2d502dbfbf1ff2155308a087f89d7"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",

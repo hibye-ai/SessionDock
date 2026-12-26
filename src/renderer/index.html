@@ -69,14 +69,12 @@
   <dialog id="update-progress-dialog" class="modal compact-modal update-progress-dialog" aria-labelledby="update-progress-title" aria-describedby="update-progress-status update-progress-note" data-update-phase="prepare">
     <div class="modal-header"><h2 id="update-progress-title">업데이트 준비</h2></div>
     <div class="modal-body update-progress-body">
-      <div class="update-progress-panel">
-        <div class="update-progress-heading">
-          <p id="update-progress-status" role="status" aria-live="polite">준비 중…</p>
-          <p id="update-progress-detail"></p>
-        </div>
-        <progress id="update-progress-bar" max="100" aria-label="현재 단계 진행률"></progress>
-        <p id="update-progress-next" hidden></p>
+      <div class="update-progress-heading">
+        <p id="update-progress-status" role="status" aria-live="polite">준비 중…</p>
+        <p id="update-progress-detail"></p>
       </div>
+      <progress id="update-progress-bar" max="100" aria-label="현재 단계 진행률"></progress>
+      <p id="update-progress-next" hidden></p>
       <p id="update-progress-note">준비가 끝나면 설치 확인 창이 열립니다.</p>
     </div>
   </dialog>
