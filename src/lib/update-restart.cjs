@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { pythonLaunchPath } = require('./windows-system-tools.cjs');
 
 function validRoot(root, token, install, user, allowMissing = false) {
   if (typeof root !== 'string' || !path.isAbsolute(root) || path.normalize(root) !== root || !/^[0-9a-f]{64}$/.test(token || '')) return false;
@@ -53,7 +54,7 @@ function retryCleanup({ installDir, userDataDir }) {
     if (fs.lstatSync(pending).isSymbolicLink()) return;
     const data = JSON.parse(fs.readFileSync(pending, 'utf8'));
     if (data.installDir !== installDir || data.userDataDir !== userDataDir || !Number.isSafeInteger(data.helperPid) || data.helperPid <= 0 || !validRoot(data.root, data.token, installDir, userDataDir, true)) return;
-    const child = spawn(path.join(installDir, 'resources', 'python-runtime', 'pythonw.exe'), ['-I', '-S', path.join(installDir, 'resources', 'automation', 'update_helper.py'), 'cleanup'], { windowsHide: true, detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    const child = spawn(pythonLaunchPath(path.join(installDir, 'resources', 'python-runtime', 'pythonw.exe')), ['-I', '-S', path.join(installDir, 'resources', 'automation', 'update_helper.py'), 'cleanup'], { windowsHide: true, detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
     child.on('error', error => console.error('업데이트 정리 재시도 실패:', error.message));
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(data)); child.unref();

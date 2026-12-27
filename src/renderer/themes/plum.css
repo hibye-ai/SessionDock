@@ -1,0 +1,141 @@
+/* Plum Night | Original SessionDock chrome.
+   WezTerm's Rosé Pine listings informed the low-chroma surface hierarchy,
+   not the color values. Preserve the user's ANSI scheme and opacity.
+   https://wezterm.org/colorschemes/r/index.html#rose-pine */
+body[data-ui-theme="plum"] {
+  color-scheme: dark;
+  --rail: #1e1a26;
+  --bg: #221d29;
+  --sidebar-surface: #292331;
+  --panel: #2a2433;
+  --panel2: #332b3d;
+  --dialog-header: #362d40;
+  --line: #484052;
+  --control-line: #877b91;
+  --control-bg: #231c2a;
+  --text: #e9e2ec;
+  --muted: #c0b3ca;
+  --subtle: #b6a7c0;
+  --accent: #c0a8e5;
+  --accent-bg: #493858;
+  --accent-strong: #6c5388;
+  --accent-hover: #785c95;
+  --selection-line: #aa90cd;
+  --dock-preview: #bc9ae04a;
+  --hover: #d4b8e514;
+  --caption-hover: #c8adc51b;
+  --caption-active: #c8adc534;
+  --tree-guide: #6b5c77;
+
+  --terminal: #18151e;
+  --terminal-text: #e4dce7;
+  --gutter-text: #ab9db9;
+  --gutter-faint: #967fa8;
+  --folder: #dcbf91;
+  --favorite: #e2bf7a;
+  --success: #9bd2b1;
+  --telnet: #deaa91;
+  --danger: #f1a3ac;
+  --danger-strong: #9d4059;
+  --danger-bg: #ef98a023;
+  --broadcast: #f1c987;
+  --broadcast-bg: #dfae6326;
+
+  accent-color: var(--accent);
+}
+
+/* Selection and keyboard focus are distinct from success, error and the
+   amber broadcast indication. Leave the existing layout and hit areas. */
+body[data-ui-theme="plum"] .terminal-pane.in-split.active .pane-heading {
+  background-color: var(--accent-bg);
+}
+body[data-ui-theme="plum"] .terminal-tab.active .tab-label {
+  color: var(--text);
+}
+body[data-ui-theme="plum"] .primary-button:focus-visible {
+  outline-color: #e5cfeb;
+}
+body[data-ui-theme="plum"] :is(.menu-popup, .context-menu, .address-suggestions, .command-suggestions) {
+  border-color: var(--control-line);
+}
+
+/* Plum in daylight: lavender layers and aubergine ink, without repainting
+   ANSI/truecolor output or overriding the persisted terminal surface. */
+body.light[data-ui-theme="plum"] {
+  color-scheme: light;
+  --rail: #ece1ed;
+  --bg: #f0e7f2;
+  --sidebar-surface: #f4edf4;
+  --panel: #f9f4fa;
+  --panel2: #eee7f2;
+  --dialog-header: #eee1f0;
+  --line: #d3c5d7;
+  --control-line: #877290;
+  --control-bg: #fdfafd;
+  --text: #332640;
+  --muted: #5a4b64;
+  --subtle: #61556f;
+  --accent: #6b477d;
+  --accent-bg: #e9dcf0;
+  --accent-strong: #6f4b80;
+  --accent-hover: #573460;
+  --selection-line: #805b91;
+  --dock-preview: #9571aa37;
+  --hover: #61466714;
+  --caption-hover: #5d3d6820;
+  --caption-active: #5d3d6834;
+  --tree-guide: #c9b8d0;
+  --shadow: 0 10px 28px #35264030, 0 2px 6px #35264014;
+
+  --terminal: #fdfaff;
+  --terminal-text: #332640;
+  --gutter-text: #574666;
+  --gutter-faint: #66546f;
+  --folder: #7e5a2f;
+  --favorite: #855922;
+  --success: #21604e;
+  --telnet: #924e37;
+  --danger: #a23957;
+  --danger-strong: #963653;
+  --danger-bg: #f4dce5;
+  --broadcast: #794e06;
+  --broadcast-bg: #f7e6cc;
+
+  & :is(.sidebar, .sidebar-header, .session-properties, .filter-tabs) {
+    background-color: var(--sidebar-surface);
+  }
+  & .menu-trigger[aria-expanded="true"],
+  & :is(.menu-popup, .context-menu) button:not(.context-danger):is(:hover, :focus):not(:disabled),
+  & .session-categories button.selected {
+    color: var(--text);
+  }
+  & .menu-popup button:is(:hover, :focus):not(:disabled) span { color: var(--muted); }
+  & :is(.menu-popup, .context-menu, .address-suggestions, .command-suggestions) {
+    background-color: var(--panel);
+    border-color: var(--control-line);
+  }
+  & .context-menu button.context-danger:is(:hover, :focus):not(:disabled) {
+    color: var(--danger);
+    background-color: var(--danger-bg);
+  }
+  & :is(.menu-trigger, .icon-button, .terminal-tab:not(.active), .split-tab-group:not(.active), .session-categories button:not(.selected)):hover:not(:disabled) {
+    background-color: var(--hover);
+  }
+  & :is(.menu-trigger[aria-expanded="true"], .icon-button.active):hover:not(:disabled) {
+    background-color: var(--accent-bg);
+  }
+  & .secondary-button { border-color: var(--control-line); }
+  & .secondary-button:hover:not(:disabled) {
+    background-color: var(--accent-bg);
+    border-color: var(--selection-line);
+  }
+  & .secondary-button.danger-button:hover:not(:disabled) {
+    background-color: var(--danger-bg);
+    border-color: var(--danger);
+  }
+  & :is(.primary-button, .command-bar.broadcast #send-command):not(:disabled):focus-visible {
+    outline-color: #ffffff;
+  }
+}
+
+:root { --sd-theme-plum-ready: 1; }

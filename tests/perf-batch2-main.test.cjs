@@ -355,7 +355,8 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
     ['./lib/terminal-output.cjs', { TerminalOutput }],
     ['./lib/window-geometry.cjs', { displayAtCursor() {}, geometryForDisplay: () => ({}), installWindowGeometry() {} }],
     ['./lib/service-shutdown.cjs', { createServiceShutdown }],
-    ['./lib/session-file.cjs', { assertOutputPathAsync: async filename => filename }],
+    ['./lib/automation-service.cjs', require('../src/lib/automation-service.cjs')],
+    ['./lib/session-file.cjs', { ...require('../src/lib/session-file.cjs'), assertOutputPathAsync: async filename => filename }],
     ['./lib/folder-shared-export-ipc.cjs', { registerFolderSharedExport }],
     ['./lib/batch-export-ipc.cjs', {
       registerBatchExport: options => require('../src/lib/batch-export-ipc.cjs').registerBatchExport({ ...options, writeResult })
@@ -382,7 +383,7 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
   const window = hooks.init();
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   return {
-    state, batch, updater, app, window, output, events, closedIds, hooks, connections,
+    state, batch, updater, app, window, output, events, closedIds, hooks, connections, shared, store,
     invokeFrame: (senderFrame, name, ...args) => handlers.get(name)({ ...event, senderFrame }, ...args),
     invoke: (name, ...args) => handlers.get(name)(event, ...args),
     acknowledge: (id, sequence) => listeners.get('terminal:ack')(event, id, sequence)
@@ -954,3 +955,96 @@ for (const mode of ['ordinary', 'update']) {
     assert.equal((await f.invoke('batch:start', 'next')).id, 'next');
   });
 }
+
+test('desktop update: cleanup lost its renderer before approval, cancel the helper', async t => {
+  const f = desktopFixture(t);
+  f.batch.autoSaveSnapshots.clear();
+  const stopping = Promise.withResolvers(), release = Promise.withResolvers();
+  t.mock.method(f.batch, 'close', async () => { stopping.resolve(); await release.promise; });
+  const installing = beginExit(f, 'update');
+  await stopping.promise;
+  f.window.webContents.emit('did-start-navigation', { isMainFrame: true });
+  f.window.webContents.emit('did-finish-load');
+  release.resolve();
+  await assert.rejects(installing, /업데이트를 취소.*다시 실행/);
+  assert.deepEqual(f.state.install, ['start','ready','cancel']);
+  assert.equal(f.state.quitAccepted,0);
+  // The old renderer that invoked install no longer exists to show its IPC error.
+  assert.deepEqual(f.state.errors,[{title:'SessionDock 업데이트 취소',
+    message:'종료 중 화면이나 설정이 변경되어 업데이트를 취소했습니다. 앱을 다시 실행한 뒤 시도해 주세요.'}]);
+});
+
+test('desktop update: overlapping exit cannot install and has actionable feedback', async t => {
+  const f = savingFixture(t);
+  const save = f.invoke('batch:export', recovered);
+  await f.entered;
+  f.app.quit();
+  await tick();
+  try {
+    await assert.rejects(f.invoke('update:install'), e => {
+      assert.match(updateErrorText(e), /종료.*다시 시도/);
+      return true;
+    });
+    assert.deepEqual(f.state.install, []);
+  } finally {
+    f.write.resolve();
+    await save;
+  }
+});
+
+test('desktop update: unexpected save check failure blocks handoff without exposing exception text', async t => {
+  const f = desktopFixture(t);
+  f.batch.autoSaveSnapshots.clear();
+  t.mock.method(f.batch,'waitForManualSaves',async () => { throw Error('internal fixture details'); });
+  await assertExitStopped(f,beginExit(f,'update'),/결과.*확인.*다시 저장/);
+});
+
+test('desktop update: stalled auto TXT names the save and retry action', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const f = autoFixture(t,'current');
+  const installing = beginExit(f,'update');
+  await tick();
+  t.mock.timers.tick(15000);
+  try {
+    await assertExitStopped(f,installing,/TXT 자동 저장이 아직 끝나지 않았습니다.*다시 시도/);
+  } finally { f.write.resolve('fixture.txt'); }
+  await tick();
+  await assertExitCompleted(f,beginExit(f,'update'));
+});
+
+test('safety: a registered shared catalog survives ordinary JSON export and regular files can be replaced', async t=>{
+  const f=desktopFixture(t);
+  f.store.exportData=()=>({version:1,sessions:[],snippets:[],folders:[]});
+  fs.writeFileSync(f.output,'original');
+  f.shared.listSources=()=>[{path:f.output}];
+  await assert.rejects(f.invoke('sessions:export'));
+  assert.equal(fs.readFileSync(f.output,'utf8'),'original');
+  f.shared.listSources=()=>[];
+  await f.invoke('sessions:export');
+  assert.equal(JSON.parse(fs.readFileSync(f.output,'utf8')).version,1);
+});
+
+test('safety: saving an automation file keeps the entire accepted name',async t=>{
+  const f=desktopFixture(t);
+  const name='기기-'+ 'x'.repeat(97)+'A';
+  await f.invoke('automation:save-flow',{name,steps:[]});
+  assert.equal(JSON.parse(fs.readFileSync(f.output,'utf8')).name,name);
+});
+
+test('safety: legacy blank waits reopen for editing but cannot run or replace an existing file',async t=>{
+  const f=desktopFixture(t);
+  const {validateFlowSteps,AutomationService}=require('../src/lib/automation-service.cjs');
+  const steps=[{type:'sendLine',text:'show clock'},{type:'waitFor',pattern:''}];
+  assert.doesNotThrow(()=>validateFlowSteps(steps,{editing:true}));
+  assert.throws(()=>validateFlowSteps([...steps,null],{editing:true}));
+  assert.throws(()=>validateFlowSteps(steps));
+  const service=new AutomationService({getConnectionInfo:()=>({status:'connected'}),input:assert.fail});
+  t.after(()=>service.close());
+  assert.throws(()=>service.start({connectionId:'local',steps}),{code:'ERR_AUTOMATION_VALIDATION'});
+  fs.writeFileSync(f.output,'keep existing');
+  await assert.rejects(f.invoke('automation:save-flow',{name:'초안',steps}),/대기 문자/);
+  assert.equal(fs.readFileSync(f.output,'utf8'),'keep existing');
+  steps[1].pattern='#';
+  await f.invoke('automation:save-flow',{name:'마침',steps});
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.output,'utf8')).steps,steps);
+});

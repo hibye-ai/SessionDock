@@ -4,9 +4,46 @@
 const MAX_TEXT = 8192;
 const PRESETS = require('./terminal-color-presets.cjs');
 function colorMode(settings = {}) { return ['securecrt','classic'].includes(settings.terminalColorScheme) ? 'securecrt' : 'wind'; }
-function colorPreset(settings = {}) { return PRESETS[colorMode(settings)][settings.theme === 'light' ? 'light' : 'dark']; }
+const palettes = require('./classic-palettes.cjs');
+function colorPreset(settings = {}) {
+  const mode = colorMode(settings), brightness = settings.theme === 'light' ? 'light' : 'dark';
+  const preset = PRESETS[mode][brightness];
+  if (mode !== 'wind' || settings.terminalTransparency || !Object.hasOwn(palettes, settings.uiTheme)) return preset;
+  const [background,foreground,cursor,secondary,selectionBackground] =
+    palettes[settings.uiTheme][brightness].split(' ').map(hex => '#' + hex);
+  const theme = { ...preset.theme, background, foreground, cursor, cursorAccent:background, selectionBackground };
+  const readable = color => readableColor(color, background, standardContrast(settings));
+  const tint = (color, target, amount) => '#' + color.slice(1).match(/../g).map((byte,i) =>
+    Math.round(parseInt(byte,16)*(1-amount) + parseInt(target.slice(1+2*i,3+2*i),16)*amount).toString(16).padStart(2,'0')).join('');
+  // Reserve the full accent for the cursor and UI. Soften only our default
+  // text, keeping explicit terminal colors and the three status hues intact.
+  const emphasis = tint(cursor, foreground, settings.uiTheme === 'neon' ? .42 : .25);
+  for (const key of Object.keys(preset.theme)) {
+    if (!/^(bright)?(black|red|green|yellow|blue|magenta|cyan|white)$/i.test(key)) continue;
+    const tone = tint(theme[key], key.startsWith('bright') ? secondary : emphasis, .12);
+    theme[key] = /black|white/i.test(key) ? tone : readable(tint(tone, foreground, .16));
+  }
+  const semantic = { ...preset.semantic, prompt:emphasis, command:foreground, number:secondary,
+    address:emphasis, path:secondary, string:secondary, info:theme.brightBlue };
+  for (const key of ['option', 'permissions', 'boolean', 'sign', 'debug']) {
+    semantic[key] = tint(semantic[key], foreground, .2);
+  }
+  return { theme, semantic };
+}
 function terminalTheme(settings = {}) { return { ...colorPreset(settings).theme }; }
-function terminalContrast(settings = {}) { return settings.theme === 'light' ? 7 : 4.5; }
+function standardContrast(settings) { return settings.theme === 'light' ? 7 : 4.5; }
+function terminalContrast(settings = {}) {
+  const standard = standardContrast(settings);
+  if (colorMode(settings) !== 'wind' || Number(settings.terminalTransparency) > 0) return standard;
+  // Retain extra contrast headroom on these palettes.
+  switch (settings.uiTheme) {
+    case 'cobalt': return standard === 7 ? 7.4 : standard;
+    case 'amber': return standard === 7 ? 7.2 : standard;
+    case 'ice':
+    case 'sage': return standard === 4.5 ? 4.8 : standard;
+    default: return standard;
+  }
+}
 function luminance(color) {
   return color.slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
 }
@@ -20,9 +57,12 @@ function readableColor(color, background, minimum = 4.5) {
   }
   return target?'#ffffff':'#000000';
 }
-function semanticPalette(settings = {}) {
-  const preset=colorPreset(settings),base=preset.theme.foreground;
-  return Object.fromEntries(Object.entries({prompt:base,command:base,path:base,option:base,string:base,number:base,boolean:base,permissions:base,sign:base,...preset.semantic}).map(([kind,color])=>[kind,readableColor(color,preset.theme.background,terminalContrast(settings))]));
+function semanticPalette(settings = {}, opaqueBackground) {
+  const preset = colorPreset(settings), base = preset.theme.foreground;
+  // A verified opaque surface replaces the nominal background. Alpha colors
+  // cannot tell us what desktop pixels are behind a transparent terminal.
+  const background = typeof opaqueBackground === 'string' && /^#[0-9a-f]{6}$/i.test(opaqueBackground) ? opaqueBackground : preset.theme.background;
+  return Object.fromEntries(Object.entries({prompt:base,command:base,path:base,option:base,string:base,number:base,boolean:base,permissions:base,sign:base,...preset.semantic}).map(([kind,color])=>[kind,readableColor(color,background,standardContrast(settings))]));
 }
 
 // Paint the background once, behind both the transparent xterm canvas and gutter.
@@ -101,4 +141,4 @@ function semanticRuns(line, tokens, offset, cols) {
   return runs;
 }
 
-module.exports = { MAX_TEXT, colorMode, terminalTheme, terminalSurface, terminalContrast, semanticPalette, semanticTokens, semanticRuns };
+module.exports = { MAX_TEXT, colorMode, terminalTheme, terminalSurface, terminalContrast, readableColor, semanticPalette, semanticTokens, semanticRuns };

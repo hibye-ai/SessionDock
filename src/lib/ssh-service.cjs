@@ -6,6 +6,8 @@ const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
+const { execFile } = require('node:child_process');
+const { pythonLaunchPath } = require('./windows-system-tools.cjs');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { performance } = require('node:perf_hooks');
@@ -59,6 +61,87 @@ class ServiceError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+// Node rename can replace an intervening file. On Windows only, the bundled
+// interpreter's os.rename uses MoveFileExW without REPLACE_EXISTING or
+// COPY_ALLOWED. Keep both names in the same directory and out of the program.
+const moveNewDownload = `import errno, os, stat, sys
+if os.name != 'nt': sys.exit(1)
+try:
+    # Check again after interpreter startup. libuv reports the low 32 bits
+    # of the volume serial number and the low 64 bits of the file index.
+    source = os.lstat(sys.argv[1])
+    identity = (source.st_dev & 0xffffffff, source.st_ino & 0xffffffffffffffff, source.st_size)
+    if not stat.S_ISREG(source.st_mode) or identity != tuple(map(int, sys.argv[3:])):
+        sys.exit(13)
+    os.rename(sys.argv[1], sys.argv[2])
+except FileExistsError:
+    sys.exit(10)
+except PermissionError:
+    sys.exit(11)
+except FileNotFoundError:
+    sys.exit(13)
+except OSError as exc:
+    if exc.errno in (errno.ENOSPC, getattr(errno, 'EDQUOT', -1)) or getattr(exc, 'winerror', None) in (39, 112):
+        sys.exit(14)
+    if exc.errno == errno.EIO:
+        sys.exit(15)
+    if exc.errno == errno.EROFS:
+        sys.exit(11)
+    if exc.errno in (errno.ENOSYS, getattr(errno, 'ENOTSUP', -1), getattr(errno, 'EOPNOTSUPP', -1)) or getattr(exc, 'winerror', None) in (1, 50):
+        sys.exit(12)
+    sys.exit(16)
+`;
+function cannotPublish() {
+  return new ServiceError('이 위치에 새 파일을 안전하게 저장할 수 없습니다. 하드 링크를 지원하는 로컬 폴더를 선택해 다시 다운로드해 주세요.', 'DOWNLOAD_NO_REPLACE');
+}
+function changedStage() {
+  return new ServiceError('임시 파일의 원본을 확인할 수 없습니다. 저장 폴더를 확인한 뒤 다른 로컬 폴더에 다시 다운로드해 주세요.', 'DOWNLOAD_STAGE_CHANGED');
+}
+function targetExists() {
+  return new ServiceError('저장 대상이 새로 생겨 덮어쓰지 않았습니다. 다른 이름으로 다운로드해 주세요.', 'DOWNLOAD_TARGET_CHANGED');
+}
+function storageFull() {
+  return new ServiceError('저장 공간이 부족합니다 (ENOSPC). 대상 드라이브에 공간을 확보한 뒤 다시 다운로드해 주세요.', 'ENOSPC');
+}
+function storageIOError() {
+  return new ServiceError('파일 저장 중 입출력 오류가 발생했습니다. 저장 장치와 대상 파일을 확인한 뒤 다시 시도해 주세요.', 'EIO');
+}
+function unknownCommit() {
+  return new ServiceError('파일 저장 결과를 확인하지 못했습니다. 저장 폴더에서 파일을 확인한 뒤 다시 시도해 주세요.', 'DOWNLOAD_COMMIT_UNKNOWN');
+}
+function writeDenied(code) {
+  return new ServiceError('파일을 저장하지 못했습니다. 저장 폴더의 쓰기 권한을 확인하거나 다른 폴더에 다시 다운로드해 주세요.', code);
+}
+async function publishDownload(staged, target, python, verifyStage) {
+  try {
+    await fs.promises.link(staged, target);
+    return false; // Still own the staging name.
+  } catch (error) {
+    if (error.code === 'EEXIST') throw targetExists();
+    if (['ENOSPC', 'EDQUOT'].includes(error.code)) throw storageFull();
+    if (error.code === 'EIO') throw storageIOError();
+    if (['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw writeDenied(error.code);
+    if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL', 'EISDIR', 'UNKNOWN'].includes(error.code)) throw error;
+  }
+  const file = await verifyStage();
+  if (process.platform !== 'win32' || !python || !path.isAbsolute(python)) throw cannotPublish();
+  await new Promise((resolve, reject) => {
+    const args = ['-I', '-S', '-c', moveNewDownload, path.toNamespacedPath(staged), path.toNamespacedPath(target),
+      String(file.dev), String(file.ino), String(file.size)];
+    execFile(pythonLaunchPath(python), args, { windowsHide: true, timeout: 30000 }, error => {
+      if (!error) return resolve();
+      if (error.code === 13) return reject(changedStage());
+      if (error.code === 10) return reject(targetExists());
+      if (error.code === 11) return reject(writeDenied('EACCES'));
+      if (error.code === 14) return reject(storageFull());
+      if (error.code === 15) return reject(storageIOError());
+      if (error.code === 12 || error.code === 'ENOENT') return reject(cannotPublish());
+      reject(unknownCommit());
+    });
+  });
+  return true; // Move consumed the staging name. Never unlink a subsequent file.
 }
 
 // Never relay arbitrary ssh2, filesystem, server, or UI error text: it can contain
@@ -177,7 +260,7 @@ function destroy(resource) {
 }
 
 class SshService {
-  constructor({ lookupSession, emit, ask, knownHosts, logDirectory, getLogSettings, logClock = () => new Date(), handshakeTimeoutMs = 30000, receiveDrainTimeoutMs = 5000, logOpenTimeoutMs = 10000, binaryOutput = false, logBudget = null, receiveSource = null } = {}) {
+  constructor({ lookupSession, emit, ask, knownHosts, pythonExecutable, logDirectory, getLogSettings, logClock = () => new Date(), handshakeTimeoutMs = 30000, receiveDrainTimeoutMs = 5000, logOpenTimeoutMs = 10000, binaryOutput = false, logBudget = null, receiveSource = null, waitForInitialSize = false } = {}) {
     if (typeof lookupSession !== 'function' || typeof emit !== 'function'
       || typeof ask !== 'function' || !knownHosts
       || typeof knownHosts.get !== 'function' || typeof knownHosts.set !== 'function') {
@@ -189,6 +272,7 @@ class SshService {
     if (!Number.isInteger(receiveDrainTimeoutMs) || receiveDrainTimeoutMs < 10 || receiveDrainTimeoutMs > 300000) {
       throw new TypeError('receiveDrainTimeoutMs must be an integer between 10 and 300000.');
     }
+    this.waitForInitialSize = waitForInitialSize;
     this.lookupSession = lookupSession;
     this.emit = emit;
     this.ask = ask;
@@ -201,6 +285,8 @@ class SshService {
     this.handshakeTimeoutMs = handshakeTimeoutMs;
     this.receiveDrainTimeoutMs = receiveDrainTimeoutMs;
     this.connections = new Map();
+    this.pythonExecutable = pythonExecutable;
+    this.downloadPaths = new Set();
     this.receiving = new Map();
     // In-flight terminal teardown, keyed by connection id. `connections` is
     // deleted as soon as a finish starts, so a caller that only has the id
@@ -369,13 +455,13 @@ class SshService {
     }, signal);
   }
 
-  connect(sessionId, { cols = 100, rows = 30, password, passphrase,handshakeTimeoutMs=this.handshakeTimeoutMs,sshCompatibility='compatible',autoEncoding=false } = {}) {
+  connect(sessionId, { cols = 100, rows = 30, password, passphrase,expectedTarget,handshakeTimeoutMs=this.handshakeTimeoutMs,sshCompatibility='compatible',autoEncoding=false } = {}) {
     if (this.closed) throw new ServiceError('SSH 서비스가 종료되었습니다.', 'SERVICE_CLOSED');
     if(!Number.isInteger(handshakeTimeoutMs)||handshakeTimeoutMs<10||handshakeTimeoutMs>300000)throw new ServiceError('접속 제한 시간은 10–300000ms 범위여야 합니다.','INVALID_TIMEOUT');
     sshCompatibility=compatibility.sshCompatibility(sshCompatibility);
     const id = randomUUID();
     const connection = {
-      id, sessionId, status: 'connecting', closed: false, ...dimensions(cols, rows),
+      id, sessionId, expectedTarget, status: 'connecting', closed: false, ...dimensions(cols, rows),
       info: {},handshakeTimeoutMs,sshCompatibility,autoEncoding:autoEncoding===true, pending: new Set(), clients: new Map(), resources: new Set(), handshakes: new Set(),
       servers: new Set(), forwardSockets: new Set(), forwards: [], jobs: new Map(),
       shell: null, sftp: null, sftpPromise: null, logStream: null, logPath: null,
@@ -403,9 +489,22 @@ class SshService {
     return { id, sessionId };
   }
 
+  _checkTarget(connection, session) {
+    // Re-read after setImmediate and compare the resolved, public endpoint
+    // before opening either transport. A catalog refresh can race IPC.
+    const target = connection.expectedTarget;
+    if (target && (!session || (session.protocol || 'ssh') !== target.protocol ||
+        session.host !== target.host || session.port !== target.port ||
+        (session.jumpSessionId || '') !== target.jumpSessionId ||
+        (target.username !== undefined && session.username !== target.username))) {
+      throw new ServiceError('접속 대상이 변경되었습니다. 목록을 새로고침하고 다시 연결해 주세요.', 'TARGET_CHANGED');
+    }
+  }
+
   async _session(connection, id) {
     const session = await this._await(connection, () => this.lookupSession(id));
     this._assertOpen(connection);
+    if (id === connection.sessionId) this._checkTarget(connection, session);
     if (!session || typeof session.host !== 'string' || !session.host.trim()
       || /[\s\0]/.test(session.host) || typeof session.username !== 'string') {
       throw new ServiceError('세션의 호스트와 사용자 이름을 입력해 주세요.', 'INVALID_SESSION');
@@ -548,7 +647,9 @@ class SshService {
         started = performance.now();
         timer = setTimeout(() => {
           clock.stop();
-          this._fail(connection, new ServiceError('SSH 연결 협상 시간이 초과되었습니다. 서버 상태를 확인한 뒤 다시 연결해 주세요.', 'HANDSHAKE_TIMEOUT'));
+          this._fail(connection, connection.sizeReady && this.waitForInitialSize === 'required'
+            ? new ServiceError('터미널 크기를 확인하지 못했습니다. 창을 표시한 뒤 다시 연결해 주세요.', 'INITIAL_SIZE_TIMEOUT')
+            : new ServiceError('SSH 연결 협상 시간이 초과되었습니다. 서버 상태를 확인한 뒤 다시 연결해 주세요.', 'HANDSHAKE_TIMEOUT'));
         }, Math.max(1, remaining));
       },
       pause: () => {
@@ -851,6 +952,27 @@ class SshService {
     const autoLog = session.logEnabled || this.getLogSettings().logEnabled;
     connection.initialLogRequested = !!autoLog;
     if (autoLog) connection.logFormat = this.getLogSettings().logFormat || DEFAULT_LOG_SETTINGS.logFormat;
+    // A fast login can beat the first renderer fit. Full-screen applications
+    // can set scroll margins for that provisional PTY before a window-change
+    // arrives. Wait only for interactive panes, within the handshake deadline.
+    if (this.waitForInitialSize && !connection.sizeReported) {
+      let timer;
+      try {
+        await this._pending(connection, done => {
+          connection.sizeReady = () => done(null);
+          // Desktop panes explicitly report a fitted grid, even when hidden.
+          // A missed report must never turn the placeholder into a remote PTY.
+          // Keep the optional fallback for callers with an authoritative size.
+          timer = this.waitForInitialSize === 'required'
+            ? setTimeout(() => done(new ServiceError('터미널 크기를 확인하지 못했습니다. 창을 표시한 뒤 다시 연결해 주세요.', 'INITIAL_SIZE_TIMEOUT')), connection.handshakeTimeoutMs)
+            : setTimeout(connection.sizeReady, 1000);
+        });
+      } finally {
+        clearTimeout(timer);
+        connection.sizeReady = null;
+      }
+      this._assertOpen(connection);
+    }
     // Remember the size the PTY is actually opened with, so a later resize that
     // asks for the same dimensions is not sent as a window-change.
     const opened = dimensions(connection.cols, connection.rows);
@@ -1007,7 +1129,7 @@ class SshService {
     if (!connection.logOpening && !connection.initialLogRequested) {
       // Logging is off, or this writer was detached after a failure. In the second
       // case the output can never be recorded, so count it as an explicit loss.
-      if (connection.logIncomplete) connection.logIntendedBytes = (connection.logIntendedBytes || 0) + (connection.logFormat === 'raw' ? bytes.length : display.length);
+      if (connection.logIncomplete && !connection.logDisabled) connection.logIntendedBytes = (connection.logIntendedBytes || 0) + (connection.logFormat === 'raw' ? bytes.length : display.length);
       return;
     }
     const pending = connection.logPending || (connection.logPending = []);
@@ -1157,7 +1279,7 @@ class SshService {
     if (!formatter) {
       // The writer was detached (a previous log failure). This output can never be
       // recorded, so it is counted as an explicit loss instead of vanishing.
-      if (connection.logIncomplete) connection.logIntendedBytes = (connection.logIntendedBytes || 0) + (connection.logFormat === 'raw' ? bytes.length : display.length);
+      if (connection.logIncomplete && !connection.logDisabled) connection.logIntendedBytes = (connection.logIntendedBytes || 0) + (connection.logFormat === 'raw' ? bytes.length : display.length);
       return;
     }
     let logBytes;
@@ -1281,6 +1403,8 @@ class SshService {
     const connection = this._connection(id, false);
     const next = dimensions(cols, rows);
     Object.assign(connection, next);
+    connection.sizeReported = true;
+    connection.sizeReady?.();
     if (!connection.shell) return;
     // A window-change with unchanged dimensions costs a round trip and makes a
     // device pager (EXOS `show ports`) redraw from its first page, so a resize
@@ -1519,6 +1643,7 @@ class SshService {
       const cancelled = job.controller.signal.reason?.code === 'TRANSFER_CANCELLED';
       return { transferId, cancelled, status: cancelled ? 'cancelled' : 'error' };
     }
+    if (job.phase === 'cleaning') return { transferId, cancelled: false, status: 'cleaning' };
     job.cancel(new ServiceError('파일 전송을 취소했습니다.', 'TRANSFER_CANCELLED'));
     return { transferId, cancelled: true, status: 'cancelled' };
   }
@@ -1553,6 +1678,17 @@ class SshService {
     });
   }
 
+  async _localFileVersion(name, missingAllowed = false) {
+    try {
+      const stat = await fs.promises.lstat(name, { bigint: true });
+      if (!stat.isFile()) throw new ServiceError('일반 파일만 전송할 수 있습니다.', 'INVALID_FILE');
+      return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
+    } catch (error) {
+      if (missingAllowed && error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   async _transfer(id, direction, localPath, value) {
     const connection = this._connection(id);
     const remote = remotePath(value);
@@ -1575,12 +1711,19 @@ class SshService {
       if (['completed', 'cancelled', 'error'].includes(status)) job.terminal = true;
       this._emit({ type: 'transfer', id,
       transferId, direction, localPath, remotePath: remote,
-      transferred: job.transferred, total: job.total, status, ...fields });
+      // Read-ahead can consume the entire source before the first WRITE
+      // receives a reply. Only a confirmed rename publishes an upload.
+      processed: job.transferred,
+      transferred: direction === 'upload' && status !== 'completed' ? 0 : job.transferred,
+      total: job.total, status, ...fields });
     };
     job.cancel = (reason = new ServiceError('연결이 끊어졌습니다.', 'NOT_CONNECTED')) => {
-      if (job.controller.signal.aborted) return;
+      // A rename that has started cannot be recalled. Its completion (or
+      // loss of the server response) owns the single terminal event.
+      if (job.phase === 'committing' || job.phase === 'completed' || job.controller.signal.aborted) return;
+      // Acknowledge the request immediately via cancelTransfer. Only
+      // _runTransfer can report the final outcome, after closing and cleanup.
       job.controller.abort(reason);
-      event('cancelled', { message: reason.message, code: reason.code });
     };
     event('started');
     return this._cleanup(this._runTransfer(connection, job, event));
@@ -1609,14 +1752,18 @@ class SshService {
         }
       });
     } catch (error) {
-      if (connection.closed) throw error;
+      if (connection.closed || error.code === 'SFTP_CLOSED' || error.code === 'NOT_CONNECTED') {
+        throw new ServiceError('교체 응답 전에 연결이 끊겨 업로드 결과를 확인할 수 없습니다. 재접속 후 원격 파일을 먼저 확인해 주세요.', 'UPLOAD_COMMIT_UNKNOWN');
+      }
       throw new ServiceError('업로드를 안전하게 마무리하지 못했습니다. 서버가 기존 파일 덮어쓰기를 거부했을 수 있으니 새 파일 이름을 사용하거나 원격 권한을 확인해 주세요. 원래 대상 파일은 삭제하지 않았습니다.', 'UPLOAD_COMMIT_FAILED');
     }
   }
 
   _transferHandle(connection, sftp, job, value, writable) {
     return this._sftpRequest(connection, sftp, done => {
+      if (writable) job.awaitingOpen = true;
       sftp.open(value, writable ? 'wx' : 'r', 0o600, (error, handle) => {
+        if (writable) job.awaitingOpen = error?.message === 'No response from server';
         if (done(error, handle) || !handle) return;
         // OPEN cannot be recalled on the server. If it succeeds after cancel,
         // close the orphaned handle and remove only our exclusive staging file.
@@ -1642,16 +1789,35 @@ class SshService {
     finally { clearTimeout(timer); }
   }
 
-  async _removeUploadPart(connection, sftp, staged) {
-    if (connection.closed || connection.sftp !== sftp || sftp.destroyed) return;
-    let timer;
+  async _removeUploadPart(connection, sftp, staged, job) {
+    if (connection.closed) return false;
+    let timer, cleanupChannel, expired = false;
+    const close = channel => { try { channel?.end(); } catch { /* already closed */ } };
     try {
-      await this._pending(connection, done => {
-        timer = setTimeout(() => done(null), 1000);
-        sftp.unlink(staged, done);
+      return await this._pending(connection, done => {
+        timer = setTimeout(() => done(null, false), 1000);
+        const remove = channel => channel.unlink(staged, error => done(null, !error || error.code === 2));
+        if (connection.sftp === sftp && !sftp.destroyed) return remove(sftp);
+        // Only the SFTP subsystem died. Use one bounded cleanup channel on
+        // this very SSH transport, never a new login or another transfer.
+        // Only an exclusive OPEN observed by this still-reserved job qualifies.
+        const client = connection.client;
+        if (!job || job.phase === 'committing' || !client || client._sock?.destroyed ||
+            connection.jobs.get(job.transferId) !== job || job.staged !== staged) return done(null, false);
+        client.sftp((error, channel) => {
+          if (error || !channel) return done(null, false);
+          channel.on('error', () => done(null, false));
+          if (expired || connection.closed || client !== connection.client ||
+              connection.jobs.get(job.transferId) !== job) {
+            close(channel);
+            return done(null, false);
+          }
+          cleanupChannel = channel;
+          try { remove(channel); } catch { done(null, false); }
+        });
       });
-    } catch { /* best effort while the remote channel is available */ }
-    finally { clearTimeout(timer); }
+    } catch { return false; }
+    finally { expired = true; clearTimeout(timer); close(cleanupChannel); }
   }
 
   _boundedTransferStream(stream, signal) {
@@ -1694,7 +1860,30 @@ class SshService {
       if (signal.aborted) throw abortedTransfer(signal);
     };
     let sftp, copying, remoteStream, remoteHandle, staging = false, committed = false;
+    let reservation, failure, localHandle, openedFile, cleanupWarning;
+    const verifyStage = async (cleanup = false) => {
+      const current = await fs.promises.lstat(staged, { bigint: true });
+      if (!openedFile?.ino || !current.isFile() || current.ino !== openedFile.ino || current.dev !== openedFile.dev ||
+          (!cleanup && current.size !== BigInt(job.transferred))) {
+        throw changedStage();
+      }
+      return current;
+    };
     try {
+      const download = direction === 'download';
+      const version = await this._localFileVersion(localPath, download);
+      check();
+      if (download) {
+        const parent = await fs.promises.realpath(path.dirname(localPath));
+        check();
+        // Resolve parent aliases and retain the reservation through cleanup,
+        // even if this tab disappears while the local rename is in flight.
+        const key = path.join(parent, path.basename(localPath)).toLowerCase();
+        if (this.downloadPaths.has(key)) throw new ServiceError('다른 탭이 이 경로에 저장 중입니다. 완료 후 다시 시도해 주세요.', 'REMOTE_BUSY');
+        this.downloadPaths.add(key);
+        reservation = key;
+        job.newFile = version === null;
+      }
       // Cancelling one waiter must not cancel shared SFTP initialization.
       sftp = await this._await(connection, () => this._sftp(connection), signal);
       job.sftp = sftp;
@@ -1715,6 +1904,14 @@ class SshService {
         direction === 'upload' ? staged : remote, direction === 'upload');
       if (direction === 'upload') staging = true;
       check();
+      if (download) {
+        // Capture ownership before the pipeline can be cancelled. An async
+        // fstat from the stream's open event can race auto-close and get EBADF.
+        localHandle = await fs.promises.open(staged, 'wx', 0o600);
+        staging = true;
+        openedFile = await localHandle.stat({ bigint: true });
+        check();
+      }
       job.phase = 'copying';
       await this._sftpRequest(connection, sftp, done => {
         let source, destination;
@@ -1725,12 +1922,9 @@ class SshService {
           source.on('error', () => {});
           destination = direction === 'upload'
             ? this._boundedTransferStream(sftp.createWriteStream(staged, { handle: remoteHandle, flags: 'wx', mode: 0o600, highWaterMark: 128 * 1024 }), signal)
-            : fs.createWriteStream(staged, { flags: 'wx', mode: 0o600, highWaterMark: 128 * 1024 });
+            : localHandle.createWriteStream({ highWaterMark: 128 * 1024 });
           if (direction === 'upload') { remoteStream = destination; remoteHandle = null; }
           destination.on('error', () => {});
-          // Only remove a staging file whose exclusive OPEN succeeded. An
-          // existing .part (even with our random ID) belongs to someone else.
-          destination.once('open', () => { staging = true; });
           // Install pipeline handlers synchronously with stream creation, even
           // when cancellation or the pending-operation limit is reached.
           const progress = new Transform({ highWaterMark: 256 * 1024, transform(chunk, encoding, callback) {
@@ -1759,38 +1953,75 @@ class SshService {
       if (direction === 'download' && job.total != null && job.transferred !== job.total) {
         throw new ServiceError('전송받은 크기가 원격 파일 크기와 달라 저장하지 않았습니다. 원격 파일을 확인한 뒤 다시 다운로드해 주세요.', 'DOWNLOAD_SIZE_MISMATCH');
       }
+      if (direction === 'upload' && (job.transferred !== job.total ||
+          await this._localFileVersion(localPath) !== version)) {
+        throw new ServiceError('전송 중 원본 파일이 변경되어 업로드하지 않았습니다. 파일을 확인한 뒤 다시 시도해 주세요.', 'UPLOAD_SOURCE_CHANGED');
+      }
+      if (download && (await this._localFileVersion(localPath, true) !== version ||
+          path.join(await fs.promises.realpath(path.dirname(localPath)), path.basename(localPath)).toLowerCase() !== reservation)) {
+        throw new ServiceError('전송 중 저장 대상이 변경되어 덮어쓰지 않았습니다. 파일을 확인하고 다시 다운로드해 주세요.', 'DOWNLOAD_TARGET_CHANGED');
+      }
+      if (download) await verifyStage();
+      check();
       // After the final rename has been issued it cannot be recalled safely.
       // Reject late cancellation instead of reporting a cancelled replacement.
       job.phase = 'committing';
       if (direction === 'upload') await this._renameUpload(connection, sftp, staged, remote);
-      else await fs.promises.rename(staged, localPath);
+      else if (version === null) {
+        // An absent file may appear even after the last stat. Publish the
+        // complete staging file with create-only semantics, never replace it.
+        if (await publishDownload(staged, localPath, this.pythonExecutable, verifyStage)) staging = false;
+      } else await fs.promises.rename(staged, localPath);
       committed = true;
       job.phase = 'completed';
-      this._assertOpen(connection, true);
-      event('completed');
-      return { transferId, direction, localPath, remotePath: remote, transferred: job.transferred, total: job.total };
     } catch (error) {
-      const safe = publicError(signal.aborted && !connection.closed ? abortedTransfer(signal) : error, `${direction === 'upload' ? '파일을 업로드하지' : '파일을 다운로드하지'} 못했습니다`);
-      if (!connection.closed) event(safe.code === 'TRANSFER_CANCELLED' ? 'cancelled' : 'error', { message: safe.message, code: safe.code });
-      throw safe;
+      const cancelled = signal.aborted && job.phase !== 'committing' &&
+        (!connection.closed || signal.reason?.code === 'TRANSFER_CANCELLED');
+      job.phase = 'cleaning';
+      failure = publicError(cancelled ? abortedTransfer(signal) : error, `${direction === 'upload' ? '파일을 업로드하지' : '파일을 다운로드하지'} 못했습니다`);
     } finally {
       // _pending rejects immediately on disconnect. Streams can still be closing
       // then, especially on Windows; wait before unlinking the staged download.
       if (copying) await Promise.allSettled([copying]);
+      // If cancellation occurred before stream creation there is no auto-close.
+      if (localHandle?.fd >= 0) await Promise.allSettled([localHandle.close()]);
       if (remoteStream) await Promise.allSettled([remoteStream.transferClosed]);
       if (remoteHandle) await this._closeTransferHandle(connection, sftp, remoteHandle);
       try {
-        if (staging && !committed) {
+        if (staging && (!committed || (direction === 'download' && job.newFile))) {
           if (direction === 'download') {
-            try { await fs.promises.unlink(staged); }
-            catch (error) { if (error.code !== 'ENOENT') throw publicError(error, '임시 다운로드 파일을 삭제하지 못했습니다'); }
-          } else if (!connection.closed && connection.sftp === sftp && sftp && !sftp.destroyed) {
-            // Disconnect may leave a remote .part file; never delete the target.
-            await this._removeUploadPart(connection, sftp, staged);
+            try { await verifyStage(true); await fs.promises.unlink(staged); }
+            catch (error) {
+              if (error.code !== 'ENOENT') {
+                cleanupWarning = '임시 파일을 정리하지 못했습니다. 저장 폴더에서 숨김 파일을 표시하고 .sessiondock-' +
+                  transferId + '.part 로 끝나는 파일을 확인해 주세요.';
+                if (failure) failure = new ServiceError(failure.message + ' ' + cleanupWarning, failure.code);
+              }
+            }
+          } else if (failure.code === 'UPLOAD_COMMIT_UNKNOWN' ||
+                     !await this._removeUploadPart(connection, sftp, staged, job)) {
+            job.cleanupUnknown = true;
           }
         }
-      } finally { connection.jobs.delete(transferId); }
+      } finally {
+        if (reservation) this.downloadPaths.delete(reservation);
+        connection.jobs.delete(transferId);
+      }
     }
+    if (committed) {
+      const warning = cleanupWarning ? { cleanupIncomplete: true } : {};
+      event('completed', cleanupWarning ? { ...warning, message: '다운로드를 완료했습니다. ' + cleanupWarning } : {});
+      return { transferId, direction, localPath, remotePath: remote, transferred: job.transferred, total: job.total, ...warning };
+    }
+    if (job.cleanupUnknown || job.awaitingOpen) {
+      failure = new ServiceError(failure.message + ' 원격 임시 파일이 남아 있을 수 있습니다. 대상 폴더에서 숨김 파일을 표시하고 .sessiondock-' +
+        transferId + '.part 로 끝나는 파일과 원본을 확인한 뒤 다시 시도해 주세요.', failure.code);
+      failure.cleanupUnknown = true;
+    }
+    event(failure.code === 'TRANSFER_CANCELLED' ? 'cancelled' : 'error', {
+      message: failure.message, code: failure.code, ...(cleanupWarning || failure.cleanupUnknown ? {cleanupIncomplete: true} : {})
+    });
+    throw failure;
   }
 
   setLogging(id, enabled, source = 'manual') {
@@ -1812,6 +2043,9 @@ class SshService {
       // Global policy never turns off an explicit session/manual log. Check at
       // execution time, after any pending open in this connection's log queue.
       if (source === 'global' && connection.logSource !== 'global') return { enabled: !!connection.logStream, path: connection.logPath };
+      // Historical loss remains visible after recovery. New bytes are not
+      // intended for the log during an explicitly disabled interval.
+      connection.logDisabled = true;
       await this._stopLog(connection);
       this._assertOpen(connection);
       return { enabled: false, path: null };
@@ -1829,6 +2063,7 @@ class SshService {
     // Opening a log file can take seconds on a UNC path. The transport keeps
     // reading; the bytes are retained in the bounded pre-open buffer instead of
     // pausing the shell (which used to stall the SSH channel window).
+    connection.logDisabled = false;
     connection.logOpening = true;
     connection.logPending = connection.logPending || [];
     try {
@@ -1881,7 +2116,7 @@ class SshService {
           connection.logStream = next.stream; connection.logPath = next.path;
           this._emit({ type: 'log', id: connection.id, enabled: true, path: next.path, format: settings.logFormat, source: connection.logSource });
         },
-        onRotationError: error => this._emit({ type: 'log-error', id: connection.id,
+        onRotationError: error => this._emit({ type: 'log-error', id: connection.id, code: 'LOG_ROTATION_CONTINUED',
           message: publicError(error, '새 로그 파일로 전환하지 못해 현재 파일에 계속 기록합니다').message })
       });
       // The error handler is fenced on the writer's identity, not just the
@@ -1917,7 +2152,9 @@ class SshService {
       const carriedLoss = connection.logIncomplete ? this.logLossBytes(connection) : 0;
       connection.logBytesWritten = 0;
       connection.logIntendedBytes = carriedLoss;
-      connection.logUnconfirmedBytes = 0;
+      // The journal compares cumulative totals across writers on this
+      // connection. Unconfirmed bytes, like carried loss, must survive reopen.
+      connection.logUnconfirmedBytes ??= 0;
       // The pump owns all writer calls. Backpressure waits inside the bounded
       // queue; it never pauses the shell.
       const generation = this.logQueue.attach(connection.id, entry => {

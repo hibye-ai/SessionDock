@@ -189,7 +189,7 @@ function folders(input = [], sessions = []) {
     if (typeof item !== 'string' || item.length > 1024 || /[\x00-\x1f\x7f]/.test(item)) {
       throw failure('공유 폴더 경로가 올바르지 않습니다.');
     }
-    const normalized = item.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
+    const normalized = item.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
     if (normalized.split('/').some(part => part === '.' || part === '..')) throw failure('공유 폴더에 상대 경로를 사용할 수 없습니다.');
     let parent = '';
     for (const part of normalized.split('/').filter(Boolean)) {

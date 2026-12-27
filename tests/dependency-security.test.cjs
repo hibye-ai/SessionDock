@@ -18,20 +18,20 @@ test('dependency guard preserves reviewed postinstall hooks and application vers
   'semver@7.x': '7.8.6',
   '@electron/asar@3.4.1': { 'glob@7.x': '$glob' },
   'rimraf@2.6.3': { 'glob@7.x': '$glob' },
-  'global-agent':'4.1.3',
-  'tar':'8.1.5',
-  'app-builder-lib@26.18.0':{'minimatch@^10.2.5':'11.0.11','@electron/universal@2.0.3':{'minimatch@^9.0.3':'11.0.11'}},
+  'global-agent':'4.1.11',
+  'tar':'8.2.2',
+  'app-builder-lib@26.18.0':{'minimatch@^10.2.5':'11.0.28','@electron/universal@2.0.3':{'minimatch@^9.0.3':'11.0.28'}},
  };
  assert.deepEqual(pkg.overrides,expected,'Only the reviewed consumer/version-scoped override is allowed');
   require('node:assert/strict').strictEqual(
     require('../package.json').devDependencies?.glob,
-    '14.0.6',
+    '15.0.16',
     'Only the reviewed direct glob build dependency is allowed'
   );
  const {createRequire}=require('node:module');
  for(const parent of ['app-builder-lib','@electron/universal']){
   const req=createRequire(require.resolve(parent+'/package.json'));
-  assert.equal(req('minimatch/package.json').version,'11.0.11');
+  assert.equal(req('minimatch/package.json').version,'11.0.28');
  }
  // Consumers needing older RegExp/makeRe APIs must not receive v11.
  for(const [parent,version] of [['@electron/asar','3.1.5'],['dir-compare','3.1.5'],['filelist','5.1.9']]){
@@ -45,9 +45,9 @@ test('dependency guard preserves reviewed postinstall hooks and application vers
   const requireFromGlob=createRequire(globManifestPath);
   const installedGlob=requireFromGlob(globManifestPath);
   assert.equal(installedGlob.name,'glob');
-  assert.equal(installedGlob.version,'14.0.6');
-  assert.equal(installedGlob.dependencies.minimatch,'^11.0.5');
-  assert.equal(requireFromGlob('minimatch/package.json').version,'11.0.13','glob@14.0.6');
+  assert.equal(installedGlob.version,'15.0.16');
+  assert.equal(installedGlob.dependencies.minimatch,'^11.0.28');
+  assert.equal(requireFromGlob('minimatch/package.json').version,'11.0.28','glob@15.0.16');
  }
  for(const [n,v] of Object.entries(pkg.devDependencies))assert.equal(lock.packages[''].devDependencies[n],v);
 });

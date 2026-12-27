@@ -35,9 +35,10 @@ ${methodOld}`;
 function apply(){
  const file='node_modules/ssh2/lib/Channel.js',target=path.join(root,file),hash=x=>crypto.createHash('sha256').update(x).digest('hex');
  const text=fs.readFileSync(target,'utf8'),original=text.replace(channelNew,channelOld).replace(methodNew,methodOld);
- if(hash(original)!=='53e92988a025009b192b72be110bd240b5653f88dbdec93e515e3e401e7f94aa')throw Error('SSH Channel differs from reviewed 1.17.0');
+ if(hash(original)!=='101f94ec3b90629e9875551e56aa6763c42cbe5e586d4e559d4bd70b861cb6a5')throw Error('SSH Channel differs from reviewed 2.0.0');
+ if(original.split(channelOld).length!==2||original.split(methodOld).length!==2)throw Error('SSH Channel window anchors differ');
  const patched=original.replace(channelOld,channelNew).replace(methodOld,methodNew);fs.writeFileSync(target,patched);
  const client=path.join(root,'node_modules/ssh2/lib/client.js');fs.writeFileSync(client,transform(transform(fs.readFileSync(client,'utf8'),true)));
- fs.writeFileSync(path.join(root,'assets/ssh2-window-patch.json'),JSON.stringify({dependency:'ssh2',version:'1.17.0',file,upstreamSha256:hash(original),patchedSha256:hash(patched),reason:'Opt-in shell window=0; receive budget grants counted shared stdout/stderr wire credit; other channels unchanged.'},null,2)+'\n');
+ fs.writeFileSync(path.join(root,'assets/ssh2-window-patch.json'),JSON.stringify({dependency:'ssh2',version:'2.0.0',file,upstreamSha256:hash(original),patchedSha256:hash(patched),reason:'Opt-in shell window=0; receive budget grants counted shared stdout/stderr wire credit; other channels unchanged.'},null,2)+'\n');
 }
 module.exports={stripClient:text=>transform(text,true),apply};

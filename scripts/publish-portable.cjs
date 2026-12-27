@@ -146,7 +146,11 @@ function prepareZip({outputDirectory=path.resolve('dist'),version=require('../pa
 function zipVersion(file) {
   regular(file);
   const {spawnSync}=require('node:child_process');
-  const root=path.resolve(__dirname,'..'), python=path.join(root,'assets','python-runtime','python.exe'), helper=path.join(root,'assets','automation','update_helper.py');
+  const root=path.resolve(__dirname,'..'), helper=path.join(root,'assets','automation','update_helper.py');
+  // Linux cross-builds cannot execute the embedded Windows PE. Use the host
+  // interpreter only to inspect ZIP metadata during a local build-only run.
+  const python = process.platform === 'linux' && process.argv.includes('--build-only')
+    ? '/usr/bin/python3' : path.join(root,'assets','python-runtime','python.exe');
   const result=spawnSync(python,['-I','-S',helper,'metadata'],{input:JSON.stringify({path:file}),encoding:'utf8',windowsHide:true,timeout:30000,maxBuffer:65536});
   if(result.error||result.status!==0)throw new Error('기존 ZIP의 제품/버전을 확인하지 못했습니다. 기존 배포를 보존합니다.');
   let value;try{value=JSON.parse(result.stdout);}catch{throw new Error('기존 ZIP의 제품/버전을 확인하지 못했습니다.');}

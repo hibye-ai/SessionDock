@@ -32,7 +32,7 @@ class LogLossJournal{
  observe(event){
   if(!event||!['log','log-error','status'].includes(event.type))return null;
   const binding=this.bindings.get(event.id);if(!binding)return null;
-  const incomplete=event.type==='log-error'||event.incomplete===true||event.logIncomplete===true;
+  const incomplete=(event.type==='log-error'&&event.code!=='LOG_ROTATION_CONTINUED')||event.incomplete===true||event.logIncomplete===true;
   if(!incomplete)return this.get(binding.profileId);
   const dropped=Math.max(binding.dropped,integer(event.droppedLogBytes)),unconfirmed=Math.max(binding.unconfirmed,integer(event.unconfirmedLogBytes));
   if(binding.reported&&dropped===binding.dropped&&unconfirmed===binding.unconfirmed)return this.get(binding.profileId);

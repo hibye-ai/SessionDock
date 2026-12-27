@@ -12,6 +12,8 @@ test('invalid timing focuses the first group without starting a job and preserve
     for(const path of ['src/renderer/desktop.css','src/renderer/batch.css'])await p.addStyleTag({content:require('node:fs').readFileSync(path,'utf8')});
     await p.addScriptTag({content:bundle.outputFiles[0].text});
     await p.evaluate(async()=>{window.calls=[];const noop=async()=>null,api={listCredentials:async()=>[],listBatchTemplates:async()=>({templates:[],revision:'empty'}),batchSummary:noop,clearBatchPreview:noop,previewBatch:async input=>{calls.push(input);return {token:'approved',needsPassword:false,deviceCount:1,commandCount:1,concurrency:1,duplicates:0,groups:[]};},startBatch:async()=>{calls.push('start');}};window.ui=installBatchUI({api,toast:()=>{},showError:()=>{}});await ui.open();});
+    assert.equal(await p.locator('[name=targets]').inputValue(), '');
+    assert.equal(await p.locator('[name=commands]').inputValue(), '');
     await p.locator('.batch-options summary').click();
     await p.locator('[name=targets]').fill('192.0.2.10');await p.locator('[name=commands]').fill('show version');
     await p.locator('[name=timeoutMs]').fill('1000');await p.locator('[name=quietMs]').fill('2000');
@@ -33,7 +35,7 @@ test('invalid timing focuses the first group without starting a job and preserve
     assert.equal(await p.locator('#batch-run').isDisabled(),true);await p.locator('#batch-hide').click();await p.evaluate(()=>ui.open());
     assert.equal(await p.locator('#batch-timing-error').count(),0);assert.equal(await p.locator('[name=quietMs]').inputValue(),'2000');
     await p.locator('#batch-add').click();await p.locator('[name=quietMs]').fill('3000');await p.locator('#batch-preview-plan').click();
-    assert.equal(await p.locator('#batch-group-list button.selected').innerText(),'예시 그룹 1');
+    assert.equal(await p.locator('#batch-group-list button.selected').innerText(),'그룹 1');
     assert.equal(await p.locator('[name=quietMs]').inputValue(),'2000');assert.equal(await p.evaluate(()=>calls.length),1);
   }finally{await browser.close();}
 });

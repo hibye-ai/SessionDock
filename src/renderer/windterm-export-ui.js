@@ -1,7 +1,7 @@
 'use strict';
 
 // Loaded by the renderer bundle. The main process owns the file picker and data.
-module.exports = function installWindTermExportUI(view = window) {
+module.exports = function installWindTermExportUI(view = window, setBusy = () => {}) {
   const { document } = view;
   const button = document.getElementById('export-windterm');
   const output = document.getElementById('session-data-result');
@@ -9,6 +9,7 @@ module.exports = function installWindTermExportUI(view = window) {
 
   function report(message, state = '') {
     output.dataset.state = state;
+    output.setAttribute?.('role', state === 'error' ? 'alert' : 'status');
     output.textContent = message;
     output.scrollIntoView({ block: 'nearest' });
   }
@@ -21,6 +22,7 @@ module.exports = function installWindTermExportUI(view = window) {
     }
 
     pending = true;
+    setBusy(true);
     const focused = document.activeElement === button;
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
@@ -42,6 +44,7 @@ module.exports = function installWindTermExportUI(view = window) {
       report('WindTerm 저장 결과를 확인하지 못했습니다. 기존 파일을 선택했다면 다시 저장하기 전에 대상 파일과 백업을 확인하세요. 파일 형식과 쓰기 권한도 확인해 주세요.', 'error');
     } finally {
       pending = false;
+      setBusy(false);
       button.removeAttribute('aria-busy');
       button.disabled = false;
       if (focused && document.activeElement === document.body) button.focus({ preventScroll: true });

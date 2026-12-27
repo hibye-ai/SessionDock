@@ -24,7 +24,9 @@ async function editor(t, steps) {
       saveAutomationFlow: async flow => { window.file = JSON.stringify({ version: 1, ...flow }); return true; },
       startAutomation: async request => { window.runs.push(request); return 'job'; }
     };
-    window.ui = advanced.installAdvancedTerminalUI({ state, api, toast() {},
+    window.editorApi = api;
+    window.notices = [];
+    window.ui = advanced.installAdvancedTerminalUI({ state, api, toast(message) { notices.push(message); },
       message: async () => true, showError: error => { throw error; } });
     ui.openAutomation();
   }, steps);
@@ -161,4 +163,18 @@ test('automation: editing imported multiline delimiters and replies preserves CR
   await click('불러오기…');
   await click('현재 탭에서 실행');
   await replay(await page.evaluate(() => runs[0]));
+});
+
+test('safety: cancelled saves and malformed imports leave the automation draft intact',async t=>{
+  const {page,click,row}=await editor(t,[{type:'sendLine',text:'draft'}]);
+  await page.evaluate(()=>{
+    editorApi.saveAutomationFlow=async()=>null;
+    editorApi.openAutomationFlow=async()=>({name:'bad',steps:[{type:'send',text:'replacement'},null]});
+  });
+  const error=new Promise(resolve=>page.once('pageerror',e=>resolve(e.message)));
+  await click('저장…');await click('불러오기…');
+  assert.match(await error,/단계/);
+  assert.deepEqual(await page.evaluate(()=>notices),[]);
+  assert.equal(await row(0).locator('[name=text]').inputValue(),'draft');
+  assert.equal(await page.inputValue('#automation-dialog [name=name]'),'조회');
 });

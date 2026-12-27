@@ -28,7 +28,7 @@ const LOOKAHEAD_ROWS = 4;
 const cancelFrame = id => { if (id != null && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(id); };
 
 export class SemanticColorAddon {
-  constructor(settings) {
+  constructor(settings, opaqueBackground) {
     this.entries = [];
     this.listeners = [];
     this.dirtyRows = new Set();
@@ -47,7 +47,7 @@ export class SemanticColorAddon {
     this.rowDirtyGeneration = new Map();
     this.cursorRow = -1;
     this.lastViewportEnd = -1;
-    this.configure(settings);
+    this.configure(settings, opaqueBackground);
   }
 
   // Marks rows as needing a refresh and invalidates the progressive cursor.
@@ -148,10 +148,13 @@ export class SemanticColorAddon {
 
   needed() { return this.enabled && this.settings.semanticColoring !== false; }
 
-  configure(settings) {
+  configure(settings, opaqueBackground) {
+    const paletteKey = JSON.stringify([settings.theme, settings.terminalColorScheme, settings.semanticColoring !== false, opaqueBackground]);
+    if (this.paletteKey === paletteKey) return;
+    this.paletteKey = paletteKey;
     this.enabled = settings.semanticColoring !== false;
     this.settings = { semanticColoring: settings.semanticColoring !== false, terminalColorScheme: settings.terminalColorScheme };
-    this.palette = semanticPalette(settings);
+    this.palette = semanticPalette(settings, opaqueBackground);
     this.paletteGeneration = (this.paletteGeneration || 0) + 1;
     this.clear();
     this.schedule();

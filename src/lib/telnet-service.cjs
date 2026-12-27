@@ -40,7 +40,7 @@ class TelnetCodec {
       if(![BINARY,SGA,TTYPE,NAWS].includes(option)){this.command(WONT,option);return;}
       if(this.local.has(option))return;
       this.local.add(option);if(!this.localPending.delete(option))this.command(WILL,option);
-      if(option===NAWS)this.resize(this.cols,this.rows);
+      if(option===NAWS&&!this.deferNaws)this.resize(this.cols,this.rows);
     }else if(verb===DONT){const enabled=this.local.delete(option),pending=this.localPending.delete(option);if(option===NAWS){this.sentCols=this.sentRows=undefined;}if(enabled&&!pending)this.command(WONT,option);}
     else if(verb===WILL){
       if(![BINARY,ECHO,SGA].includes(option)){this.command(DONT,option);return;}
@@ -100,6 +100,7 @@ class TelnetCodec {
   }
   encode(text){const binary=this.local.has(BINARY);return escapeIac(encodeTerminalInput(text.replace(/\r\n|\r|\n/g,match=>match==='\r'&&this.enter==='cr'?(binary?'\r':'\r\0'):'\r\n'),this.encoding));}
   resize(cols,rows){
+    this.deferNaws=false;
     this.cols=cols;this.rows=rows;
     if(!this.local.has(NAWS))return;
     // A repeated NAWS with unchanged dimensions still makes a network device
@@ -138,6 +139,7 @@ function loadTelnetService(){
   }
   async _start(connection){
     const session=await this._await(connection,()=>this.lookupSession(connection.sessionId));
+    this._checkTarget(connection,session);
     if(!session||typeof session.host!=='string'||!session.host||/[\s\0]/.test(session.host)||!Number.isInteger(session.port)||session.port<1||session.port>65535)throw new Error('Telnet 세션 설정이 올바르지 않습니다.');
     if(session.jumpSessionId||session.forwards?.length)throw new Error('Telnet 세션에서는 SSH 포워딩을 사용할 수 없습니다.');
     connection.terminalEncoding=connection.autoEncoding?new AutomaticTerminalEncoding():new TerminalEncoding(session.encoding);
@@ -155,10 +157,13 @@ function loadTelnetService(){
     // No socket.pause() for logging: the log pump buffers, never blocks the wire.
     const write=bytes=>{if(connection.closed)return;if(socket.writableLength+bytes.length>1024*1024)throw new Error('Telnet 입력 버퍼가 가득 찼습니다. 잠시 후 다시 입력해 주세요.');socket.write(bytes);};
     connection.codec=new TelnetCodec({write,data:bytes=>this._terminalData(connection,bytes),cols:connection.cols,rows:connection.rows,terminalType:connection.info.terminalType,enter:session.telnetEnter||'cr',encoding:session.encoding});
+    // A fast DO NAWS can precede the first xterm fit. Some relays apply only
+    // the first size. Defer just that subnegotiation, never login or other I/O.
+    connection.codec.deferNaws=this.waitForInitialSize&&!connection.sizeReported;
     connection.localEcho=!!session.localEcho;
     connection.stdoutData=bytes=>{try{connection.codec.feed(bytes);}catch{this._finish(connection,'error','Telnet 프로토콜 데이터가 올바르지 않거나 버퍼 한도를 초과했습니다.');}};
     socket.on('data',connection.stdoutData);
-    socket.once('close',()=>{if(!connection.closed)this._finish(connection,'disconnected','Telnet 연결이 종료되었습니다.');});
+    socket.once('close',()=>{clearTimeout(connection.nawsTimer);if(!connection.closed)this._finish(connection,'disconnected','Telnet 연결이 종료되었습니다.');});
     // A peer FIN only half-closes the socket: without ending our own side (or being
     // reset by a later write) `close` never fires, so the tab stayed "connected"
     // after the device went away. The readable side finishing *is* the session
@@ -166,6 +171,21 @@ function loadTelnetService(){
     socket.once('end',()=>{if(!connection.closed)this._finish(connection,'disconnected','Telnet 연결이 종료되었습니다.');});
     await this._pending(connection,done=>{const timer=setTimeout(()=>{done(new Error('Timeout'));this._finish(connection,'error','Telnet 연결 시간이 초과되었습니다. 주소와 포트를 확인해 주세요.','ETIMEDOUT');},connection.handshakeTimeoutMs);timer.unref();const stop=()=>clearTimeout(timer);socket.once('connect',()=>{socket.__everConnected=true;stop();connection.transportUp=true;done(null);});socket.once('error',error=>{stop();done(error);});socket.once('close',()=>{stop();done(new Error('Connection closed'));});socket.connect(session.port,session.host);});
     this._assertOpen(connection);if(autoLog)await this._startAutomaticLogging(connection,session);connection.initialLogRequested=false;this._assertOpen(connection);connection.status='connected';this._emit({type:'status',id:connection.id,status:'connected'});connection.codec.begin();
+    if(connection.codec.deferNaws&&!connection.closed){
+      // In desktop mode the requested grid is provisional. Keep negotiating
+      // other options, but never publish that guess to a first-size-only relay.
+      const required=this.waitForInitialSize==='required';
+      connection.nawsTimer=setTimeout(()=>{
+        if(connection.closed||!connection.codec.deferNaws)return;
+        if(required){
+          this._finish(connection,'error','터미널 크기를 확인하지 못했습니다. 창을 표시한 뒤 다시 연결해 주세요.','INITIAL_SIZE_TIMEOUT');
+          return;
+        }
+        try{connection.codec.resize(connection.cols,connection.rows);}
+        catch{this._finish(connection,'error','Telnet 터미널 크기를 전송하지 못했습니다.');}
+      },required?connection.handshakeTimeoutMs:1000);
+      connection.nawsTimer.unref?.();
+    }
   }
   // Keep the pre-existing raw log boundary: terminal payload after RFC 854
   // unescaping, before character conversion. Negotiation bytes are not logged.
@@ -183,7 +203,12 @@ function loadTelnetService(){
     if(tail?.length){this._writeTerminalLog(connection,Buffer.alloc(0),tail);this._emit({type:'data',id:connection.id,data:this.binaryOutput?tail:tail.toString('base64')});}
   }
   input(id,text){const c=this._connection(id);if(typeof text!=='string'||Buffer.byteLength(text)>1024*1024)throw new Error('Telnet 입력이 올바르지 않습니다.');const bytes=c.codec.encode(text);if(c.shell.writableLength+bytes.length>1024*1024)throw new Error('Telnet 입력 버퍼가 가득 찼습니다. 잠시 후 다시 입력해 주세요.');c.shell.write(bytes);if(c.localEcho){const echo=Buffer.from(text.replace(/\r(?!\n)/g,'\r\n'),'utf8');this._emit({type:'data',id,data:this.binaryOutput?echo:echo.toString('base64')});}}
-  resize(id,cols,rows){const c=this._connection(id,false);if(![cols,rows].every(n=>Number.isInteger(n)&&n>=1&&n<=4096))throw new Error('터미널 크기가 올바르지 않습니다.');c.cols=cols;c.rows=rows;c.codec?.resize(cols,rows);}
+  resize(id,cols,rows){
+    const c=this._connection(id,false);
+    if(![cols,rows].every(n=>Number.isInteger(n)&&n>=1&&n<=4096))throw new Error('터미널 크기가 올바르지 않습니다.');
+    clearTimeout(c.nawsTimer);
+    c.sizeReported=true;c.cols=cols;c.rows=rows;c.codec?.resize(cols,rows);
+  }
   };
 }
 

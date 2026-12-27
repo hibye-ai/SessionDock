@@ -20,6 +20,14 @@ function applySelection(tab, active) {
   tab.setAttribute('aria-selected', String(active));
 }
 
+// Focused terminal and explicit multi-send membership are independent states.
+// Keep aria-selected for the active terminal; expose membership in the name.
+export function syncCommandMembership(tab, included) {
+  tab.classList.toggle('command-selected', included);
+  const label = tab.dataset.baseAriaLabel;
+  tab.setAttribute('aria-label', included ? label + ' · 전송 그룹 포함' : label);
+}
+
 export function syncSplitTabSelection(tabsEl, { activeId, activeGroupId, emptyWorkspace }) {
   let activeTab;
   for (const tab of tabsEl.querySelectorAll('.terminal-tab')) {
@@ -182,7 +190,8 @@ function makeTab(doc, options, state, connection, id, groupId, split, view) {
   tab.dataset.connectionId = String(id);
   tab.dataset.groupId = String(groupId);
   tab.setAttribute('role', 'tab');
-  tab.setAttribute('aria-label', view.ariaLabel);
+  tab.dataset.baseAriaLabel = view.ariaLabel;
+  syncCommandMembership(tab, view.classes.includes('command-selected'));
   tab.title = view.title;
   tab.draggable = !connection.closing && !connection.closePending;
   applySelection(tab, selected(String(id), options.activeId, options.emptyWorkspace));

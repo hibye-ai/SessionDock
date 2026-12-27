@@ -151,3 +151,43 @@ test('parseCsv slice-based scanner handles quoted escapes, CRLF, BOM and rejects
   assert.equal(parsed.sessions[1].protocol, 'telnet');
   assert.throws(() => parseCsv('이름,호스트,프로토콜,포트\n"unclosed,192.0.2.10,ssh,22'), /따옴표/);
 });
+
+test('safety: split UTF-8 ST resumes text after OSC and other strings without changing raw logs',()=>{
+  for (const start of ['\x1b]','\u009d','\x1bP','\u0090']) {
+    const bytes=Buffer.from('시작'+start+'title\u009c완료\r\n다음\r\n');
+    for(const logFormat of ['text','raw']){
+      const fmt=new LogFormatter({logFormat});
+      const actual=Buffer.concat([...bytes].map(b=>fmt.write(Buffer.from([b]))).concat(fmt.flush()));
+      assert.deepEqual(actual,logFormat==='raw'?bytes:Buffer.from('시작완료\n다음\n'));
+    }
+  }
+});
+
+test('safety: continued rotation is a warning and loss stays cumulative only for enabled intervals',async t=>{
+  const {LogLossJournal}=require('../src/lib/log-loss-journal.cjs');
+  const {SshService}=require('../src/lib/ssh-service.cjs');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'dock-journal-'));
+  const journal=new LogLossJournal(dir);
+  const current=()=>new LogLossJournal(dir).get('local');
+  const service=new SshService({lookupSession:()=>null,ask:assert.fail,knownHosts:new Map(),
+    logDirectory:dir,getLogSettings:()=>({logFilenameTemplate:'local.log'}),emit:e=>journal.observe(e)});
+  const c={id:'a',sessionId:'local',logQueue:Promise.resolve(),pending:new Set(),status:'connected',info:{name:'fixture',host:'127.0.0.1',port:22}};
+  t.after(async()=>{service.connections.clear();await service.close();fs.rmSync(dir,{recursive:true,force:true});});
+  service.connections.set(c.id,c);journal.bind(c.id,c.sessionId);
+  journal.observe({type:'log-error',id:c.id,code:'LOG_ROTATION_CONTINUED'});
+  assert.ok(!current());
+  const write=text=>service._writeTerminalLog(c,Buffer.from(text),Buffer.from(text));
+  async function failWriter(){
+    await service.setLogging(c.id,true);
+    c.logStream.write=(bytes,done)=>{queueMicrotask(()=>done(Object.assign(Error('test'),{code:'ENOSPC'})));return false;};
+    write('fail');
+    for(let i=0;i<500&&(c.logWriter||c.logStoppingPromise);i++)await new Promise(r=>setTimeout(r,4));
+    assert.equal(c.logWriter,null);
+  }
+  await failWriter();
+  const {path:file}=await service.setLogging(c.id,true);write('ok');await service.setLogging(c.id,false);
+  assert.equal(fs.readFileSync(file,'utf8'),'ok');
+  write('not logged');
+  await failWriter();
+  assert.deepEqual([current().droppedLogBytes,current().unconfirmedLogBytes],[8,8]);
+});

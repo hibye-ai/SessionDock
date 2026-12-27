@@ -151,6 +151,28 @@ function readSessionFile(filename, { legacy = false } = {}) {
   } finally { fs.closeSync(fd); }
 }
 
+// Invoke serializes only the message. Classify at the operation boundary,
+// before a filename or an OS diagnostic can be mistaken for an error code.
+function readImportSource(filename, options) {
+  try { return readSessionFile(filename, options); }
+  catch (error) {
+    if (error?.code === 'ERR_SESSION_FILE') throw error; // Fixed size/type advice from readSessionFile.
+    if (['ENOENT','ENOTDIR'].includes(error?.code)) throw failure('ERR_SESSION_SOURCE_MISSING', error.code);
+    if (['EACCES','EPERM'].includes(error?.code)) throw failure('ERR_SESSION_SOURCE_ACCESS', error.code);
+    if (['ENOSPC','EDQUOT'].includes(error?.code)) throw failure(error.code, error.code);
+    throw failure('ERR_SESSION_SOURCE_READ');
+  }
+}
+function commitSessionImport(store, data) {
+  try { return store.importData(data); }
+  catch (error) {
+    if (['ENOENT','ENOTDIR'].includes(error?.code)) throw failure('ERR_SESSION_STORE_MISSING', error.code);
+    if (['EACCES','EPERM','EROFS'].includes(error?.code)) throw failure('ERR_SESSION_STORE_ACCESS', error.code);
+    if (['ENOSPC','EDQUOT'].includes(error?.code)) throw failure(error.code, error.code);
+    throw error;
+  }
+}
+
 function parseSessionFile(bytes, { windterm = false } = {}) {
   if (windterm) return parseWindTermFile(bytes);
   if (bytes.length > MAX_FILE_BYTES) throw sizeError(MAX_FILE_BYTES);
@@ -173,4 +195,4 @@ function serializeSessionExport(data) {
   return text;
 }
 
-module.exports = { assertOutputPath, assertOutputPathAsync, writeAtomicFile, writeAtomicFileAsync, readSessionFile, parseSessionFile, serializeSessionExport, LEGACY_FILE_BYTES };
+module.exports = { readImportSource, commitSessionImport, assertOutputPath, assertOutputPathAsync, writeAtomicFile, writeAtomicFileAsync, readSessionFile, parseSessionFile, serializeSessionExport, LEGACY_FILE_BYTES };

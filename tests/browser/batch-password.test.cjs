@@ -27,6 +27,13 @@ test('batch start asks once per run and cancellation starts nothing', async () =
     await modal.getByRole('button',{name:'취소'}).click();
     await page.waitForFunction(()=>!document.querySelector('#batch-run').disabled);
     assert.equal(await page.evaluate(()=>starts.length),0);
+    await page.locator('#batch-run').click();
+    await modal.getByRole('button',{name:'취소'}).focus();
+    await page.keyboard.down('Enter');
+    await page.waitForFunction(()=>!document.querySelector('#batch-run').disabled);
+    await page.keyboard.down('Enter');await page.keyboard.down('Enter');await page.keyboard.up('Enter');
+    assert.equal(await modal.isVisible(),false);
+    assert.equal(await page.evaluate(()=>starts.length),0);
     assert.equal(await page.locator('input[name=runPassword]').getAttribute('type'),'password');
     await page.locator('#batch-run').click();await modal.locator('input').fill('synthetic');await modal.getByRole('button',{name:'실행',exact:true}).click();
     await page.waitForFunction(()=>starts.length===1);assert.deepEqual(await page.evaluate(()=>starts[0]),['approved',{password:'synthetic'}]);

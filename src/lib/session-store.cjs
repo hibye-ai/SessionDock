@@ -11,6 +11,7 @@ const { layoutSettings } = require('./layout-settings.cjs');
 const { normalizeTerminalEncoding } = require('./terminal-encoding.cjs');
 const { INTERACTION_DEFAULTS, interactionSettings } = require('./interaction-settings.cjs');
 const { APPEARANCE_DEFAULTS, appearanceSettings } = require('./terminal-appearance.cjs');
+const { DEFAULT_UI_THEME, normalizeUiTheme } = require('./ui-themes.cjs');
 const { normalizeKeymap } = require('../renderer/terminal-keymap.cjs');
 const { normalizeOverrides, effectiveBindings, validateOverrides, collectSendTextKeys } = require('./shortcut-config.cjs');
 
@@ -33,7 +34,7 @@ const BATCH_TEMPLATE_SCHEMA = 1;
 // absent") is a single state; `#checkTemplateRevision` accepts it only while the
 // file is still absent.
 const EMPTY_TEMPLATE_REVISION = '__empty__';
-const DEFAULT_SETTINGS = Object.freeze({ fontSize: 14, scrollback: 10000, theme: 'dark', terminalColorScheme: 'wind', semanticColoring: true, terminalLineNumbers:false, terminalTimestamps:false, ...APPEARANCE_DEFAULTS, ...DEFAULT_LOG_SETTINGS, batchAutoSave:false, logFormatPreferenceRevision: LOG_FORMAT_PREFERENCE_REVISION, logRotateDaily: false, updateDirectory: '', updateFromLocalFolder: false, updateCheckOnStartup: true, updateSnoozeUntil: 0, keymap: [], shortcuts: {}, sharedCredentialBindings: {}, ...INTERACTION_DEFAULTS, quickUsername: '', layout: layoutSettings() });
+const DEFAULT_SETTINGS = Object.freeze({ fontSize: 14, scrollback: 10000, theme: 'dark', uiTheme: DEFAULT_UI_THEME, terminalColorScheme: 'wind', semanticColoring: true, terminalLineNumbers:false, terminalTimestamps:false, ...APPEARANCE_DEFAULTS, ...DEFAULT_LOG_SETTINGS, batchAutoSave:false, logFormatPreferenceRevision: LOG_FORMAT_PREFERENCE_REVISION, logRotateDaily: false, updateDirectory: '', updateFromLocalFolder: false, updateCheckOnStartup: true, updateSnoozeUntil: 0, keymap: [], shortcuts: {}, sharedCredentialBindings: {}, ...INTERACTION_DEFAULTS, quickUsername: '', layout: layoutSettings() });
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const value = (object, key, fallback) => own(object, key) && object[key] !== undefined ? object[key] : fallback;
 
@@ -84,16 +85,27 @@ function host(input, label = 'host') {
 }
 
 function folder(input) {
-  const result = string(input, 'folder', 1024).replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
+  const result = string(input, 'folder', 1024, { trim: false }).replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
   if (result.split('/').some(part => part === '.' || part === '..')) fail('folder cannot contain dot path components');
   return result;
 }
 
-function folderPaths(input) {
+// Folder names are logical identifiers. Never trim an existing component:
+// "A " and "A" can already be distinct parents in the same profile.
+// Preserve legacy padded dot components for recovery, but never create one.
+function newFolderPath(input) {
+  const path = folder(input);
+  if (path && path.split('/').some(part => ['', '.', '..'].includes(part.trim())))
+    fail('폴더 이름에 공백만 있거나 상대 경로가 있습니다. 폴더 이름을 확인해 주세요.');
+  if (path === '@shared' || path.startsWith('@shared/')) fail('공유 폴더는 읽기 전용입니다.', 'ERR_SHARED_READONLY');
+  return path;
+}
+
+function folderPaths(input, normalize = folder) {
   if (!Array.isArray(input) || input.length > MAX_FOLDERS * 3) fail('폴더가 너무 많습니다.');
   const paths = new Set();
   for (const item of input) {
-    const normalized = folder(item);
+    const normalized = normalize(item);
     let parent = '';
     for (const part of normalized.split('/').filter(Boolean)) {
       parent = parent ? `${parent}/${part}` : part;
@@ -283,6 +295,7 @@ function settings(input, previous = DEFAULT_SETTINGS, { fromDisk = false } = {})
     fontSize: integer(value(input, 'fontSize', previous.fontSize), 'fontSize', 10, 48),
     scrollback: integer(value(input, 'scrollback', previous.scrollback), 'scrollback', 1000, 100000),
     theme: string(value(input, 'theme', previous.theme), 'theme', 5, { empty: false }),
+    uiTheme: normalizeUiTheme(value(input, 'uiTheme', previous.uiTheme)),
     terminalColorScheme: string(value(input, 'terminalColorScheme', previous.terminalColorScheme), 'terminalColorScheme', 10, { empty: false }),
     semanticColoring: boolean(value(input, 'semanticColoring', previous.semanticColoring), 'semanticColoring'),
     terminalLineNumbers: boolean(value(input,'terminalLineNumbers',previous.terminalLineNumbers),'terminalLineNumbers'),
@@ -436,6 +449,7 @@ function prepareImport(input, current) {
     // Foreign references must never bind to this machine's credentials, even
     // if a supplied ID happens to match a local profile (or is malformed).
     const metadata = sanitizeSession({ ...item, credentialId: '' });
+    newFolderPath(metadata.folder);
     return { id, ...metadata, rememberPassphrase: false, createdAt: now, updatedAt: now };
   });
   for (const session of importedSessions) session.jumpSessionId = ids.get(session.jumpSessionId) || '';
@@ -444,7 +458,7 @@ function prepareImport(input, current) {
   const importedSnippets = rawSnippets.map(item => ({ id: randomUUID(), ...sanitizeSnippet(item) }));
   const snippets = [...current.snippets, ...importedSnippets];
   const currentFolders = folderPaths([...current.folders, ...current.sessions.map(item => item.folder)]);
-  const folders = folderPaths([...currentFolders, ...folderPaths(value(input, 'folders', [])), ...importedSessions.map(item => item.folder)]);
+  const folders = folderPaths([...currentFolders, ...folderPaths(value(input, 'folders', []), newFolderPath), ...importedSessions.map(item => item.folder)]);
   return { next: { ...current, folders, sessions, snippets }, importedSessions, importedSnippets };
 }
 
@@ -572,6 +586,16 @@ class SessionStore {
   #encrypt;
   #decrypt;
   #revision = null;
+  #catalogToken = randomUUID();
+  #lastEdit = null;
+
+  // A capability-free cache tag independent of disk hashes and secrets.
+  catalogSnapshot(token) {
+    if (this.#lastEdit && token === this.#lastEdit.before) {
+      return { catalogToken: this.#catalogToken, editedSession: publicSession(this.#lastEdit.session) };
+    }
+    return { catalogToken: this.#catalogToken, sessions: this.listSessions() };
+  }
   // Loaded lazily so a damaged template file cannot fail store startup; a null
   // value means "not read yet" and [] means "read, nothing stored".
   #batchTemplates = null;
@@ -659,6 +683,10 @@ class SessionStore {
       descriptor = undefined;
       atomicRenameSync(temporary, this.filePath, { beforeRename: () => this.#checkRevision() });
       this.#revision = createHash('sha256').update(json).digest('hex');
+      if (next.sessions !== this.#data.sessions) {
+        this.#catalogToken = randomUUID();
+        this.#lastEdit = null;
+      }
       this.#data = next;
       this.#serializedSessions = sessionsJson.length <= MAX_CACHED_SESSIONS_CHARS
         ? { sessions: next.sessions, json: sessionsJson } : null;
@@ -781,10 +809,13 @@ class SessionStore {
   saveFolder(input) {
     record(input, 'folder');
     const parent = folder(value(input, 'parent', ''));
-    const name = string(value(input, 'name', ''), '폴더 이름', 256, { empty: false });
-    if (/[\\/]/.test(name) || name === '.' || name === '..') fail('폴더 이름에 /, \\ 또는 상대 경로를 사용할 수 없습니다.');
     const source = folder(value(input, 'path', ''));
-    const destination = folder(parent ? `${parent}/${name}` : name);
+    const rawName = value(input, 'name', '');
+    // A move must use the existing component verbatim, including edge spaces.
+    const unchanged = !!source && rawName === source.split('/').at(-1);
+    const name = string(rawName, '폴더 이름', 256, { empty: false, trim: !unchanged });
+    if (/[\\/]/.test(name) || name === '.' || name === '..') fail('폴더 이름에 /, \\ 또는 상대 경로를 사용할 수 없습니다.');
+    const destination = newFolderPath(parent ? `${parent}/${name}` : name);
     const folders = this.listFolders();
     if (parent && !folders.includes(parent)) fail('상위 폴더가 없습니다.', 'ERR_NOT_FOUND');
     if (source && !folders.includes(source)) fail('폴더가 없습니다.', 'ERR_NOT_FOUND');
@@ -877,10 +908,19 @@ class SessionStore {
     return selected.map(item => publicSession(updates.get(item.id)));
   }
 
+  #checkSelectedVersions(selected, expectedUpdatedAt) {
+    const versions = record(expectedUpdatedAt, 'expectedUpdatedAt');
+    if (Object.keys(versions).length !== selected.length) fail('선택한 세션 목록을 다시 확인해 주세요.', 'ERR_STALE_PLAN');
+    for (const item of selected) {
+      this.#checkSessionEdit(item, own(versions, item.id) ? versions[item.id] : undefined);
+    }
+  }
+
   moveSessions(input) {
     record(input, 'session move');
     const selected = this.#selectedSessions(value(input, 'ids', []));
-    const target = folder(value(input, 'folder', ''));
+    this.#checkSelectedVersions(selected, input.expectedUpdatedAt);
+    const target = newFolderPath(value(input, 'folder', ''));
     const folders = this.listFolders();
     if (target && !folders.includes(target)) fail('대상 폴더가 없습니다.', 'ERR_NOT_FOUND');
     const ids = new Set(selected.map(item => item.id));
@@ -889,20 +929,25 @@ class SessionStore {
     return sessions.filter(item => ids.has(item.id)).map(publicSession);
   }
 
-  deleteSessions(input) {
-    const selected = this.#selectedSessions(input), ids = new Set(selected.map(item => item.id));
+  deleteSessions(input, expectedUpdatedAt) {
+    const selected = this.#selectedSessions(input);
+    this.#checkSelectedVersions(selected, expectedUpdatedAt);
+    const ids = new Set(input);
     const sessions = this.#data.sessions.filter(item => !ids.has(item.id)).map(item => ids.has(item.jumpSessionId) ? { ...item, jumpSessionId: '', updatedAt: changedAt(item.updatedAt) } : item);
     this.#commit({ ...this.#data, folders: this.listFolders(), sessions });
     return selected.length;
   }
 
-  saveSession(input) {
+  saveSession(input, { requireVersion = false } = {}) {
     record(input, 'session');
     const requested = identifier(value(input, 'id', ''), 'id', true);
-    const previous = requested ? this.#findSession(requested) : undefined;
+    const previous = requested ? this.#sessionsById().get(requested) : undefined;
+    if ((requested && requireVersion) || own(input, 'expectedUpdatedAt')) this.#checkSessionEdit(previous, input.expectedUpdatedAt);
+    if (requested && !previous) fail('세션을 찾을 수 없습니다.', 'ERR_NOT_FOUND');
     if (!previous && this.#data.sessions.length >= MAX_SESSIONS) fail(`추가 후 로컬 세션 총 ${this.#data.sessions.length + 1}개는 최대 ${MAX_SESSIONS}개를 초과합니다. 현재 ${this.#data.sessions.length}개이며 추가 가능 ${Math.max(0, MAX_SESSIONS - this.#data.sessions.length)}개입니다.`);
     const now = changedAt(previous?.updatedAt);
     const session = { id: previous ? previous.id : randomUUID(), ...sanitizeSession(input, previous), createdAt: previous ? previous.createdAt : now, updatedAt: now };
+    if (session.folder !== previous?.folder) newFolderPath(session.folder);
     const clear = boolean(value(input, 'clearPassphrase', false), 'clearPassphrase') || boolean(value(input, 'clearSecrets', false), 'clearSecrets');
     if (session.rememberPassphrase && session.protocol === 'ssh') {
       const secret = value(input, 'passphrase', '');
@@ -918,11 +963,20 @@ class SessionStore {
     validateJumps(sessions);
     validateCredentials(sessions, this.#data.credentials);
     const folders = folderPaths([...this.listFolders(), session.folder]);
+    const before = this.#catalogToken;
     this.#commit({ ...this.#data, folders, sessions });
+    if (previous) this.#lastEdit = { before, session };
     return publicSession(session);
   }
 
-  deleteSession(id) {
+  #checkSessionEdit(previous, expected) {
+    if (!previous || previous.updatedAt !== expected) {
+      fail('세션이 변경되었거나 삭제되었습니다. 목록을 확인한 뒤 다시 열어 주세요.', 'ERR_STALE_PLAN');
+    }
+  }
+
+  deleteSession(id, expectedUpdatedAt) {
+    if (arguments.length > 1) this.#checkSessionEdit(this.#sessionsById().get(id), expectedUpdatedAt);
     identifier(id);
     if (!this.#data.sessions.some(item => item.id === id)) return false;
     const sessions = this.#data.sessions.filter(item => item.id !== id).map(item => item.jumpSessionId === id ? { ...item, jumpSessionId: '', updatedAt: changedAt(item.updatedAt) } : item);
@@ -1160,12 +1214,14 @@ class SessionStore {
     return entry;
   }
 
-  exportData() {
+  exportData({ effectiveUsername = false } = {}) {
+    const users = effectiveUsername && new Map(this.#data.credentials.map(c => [c.id,c.username]));
     // Trust decisions, preferences, and encrypted credentials are machine-local.
     const sessions = this.listSessions().map(item => {
       const metadata = { ...item, rememberPassword: false };
       delete metadata.rememberPassphrase;
       delete metadata.hasPassphrase;
+      if (users && item.credentialId) metadata.username = users.get(item.credentialId) ?? '';
       delete metadata.credentialId;
       return metadata;
     });

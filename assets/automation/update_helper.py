@@ -1,15 +1,23 @@
 """Isolated, bounded SessionDock update discovery and archive inspection."""
+import os
+import sys
+
+# CPython strips the extended prefix from the embedded ._pth directory.
+# Keep the same isolated search locations and order, including the stdlib ZIP.
+if sys.platform == 'win32' and sys.flags.isolated and sys.executable.startswith('\\\\?\\'):
+    _runtime = os.path.dirname(sys.executable)
+    _plain = '\\\\' + _runtime[8:] if _runtime.startswith('\\\\?\\UNC\\') else _runtime[4:]
+    sys.path[:] = [_runtime if entry == _plain else entry for entry in sys.path]
+
 import contextlib
 import ctypes
 import hashlib
 import hmac
 import json
-import os
 import re
 import shutil
 import stat
 import struct
-import sys
 import zipfile
 import subprocess
 import time
@@ -21,6 +29,17 @@ NAME = re.compile(r'^SessionDock-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]
 DEVICE = re.compile(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$', re.I)
 # Product inventory from the 0.1.3 release; unknown existing files are protected.
 BASELINE_FILES = frozenset(['SessionDock.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'ffmpeg.dll', 'icudtl.dat', 'locales/en-US.pak', 'locales/ko.pak', 'resources.pak', 'resources/app.asar', 'resources/app.asar.unpacked/node_modules/ssh2/LICENSE', 'resources/app.asar.unpacked/node_modules/ssh2/lib/Channel.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/agent.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/client.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/http-agents.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/index.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/keygen.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/Protocol.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/SFTP.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/constants.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/crypto.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/crypto/poly1305.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/handlers.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/handlers.misc.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/kex.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/keyParser.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/node-fs-compat.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/utils.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/protocol/zlib.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/server.js', 'resources/app.asar.unpacked/node_modules/ssh2/lib/utils.js', 'resources/app.asar.unpacked/node_modules/ssh2/package.json', 'resources/app.asar.unpacked/node_modules/ssh2/util/pagent.exe', 'resources/automation/python_bridge.py', 'resources/licenses/LICENSE.electron.txt', 'resources/licenses/LICENSES.chromium.html', 'resources/python-runtime/LICENSE.txt', 'resources/python-runtime/_asyncio.pyd', 'resources/python-runtime/_bz2.pyd', 'resources/python-runtime/_ctypes.pyd', 'resources/python-runtime/_decimal.pyd', 'resources/python-runtime/_elementtree.pyd', 'resources/python-runtime/_hashlib.pyd', 'resources/python-runtime/_lzma.pyd', 'resources/python-runtime/_multiprocessing.pyd', 'resources/python-runtime/_overlapped.pyd', 'resources/python-runtime/_queue.pyd', 'resources/python-runtime/_remote_debugging.pyd', 'resources/python-runtime/_socket.pyd', 'resources/python-runtime/_sqlite3.pyd', 'resources/python-runtime/_ssl.pyd', 'resources/python-runtime/_uuid.pyd', 'resources/python-runtime/_wmi.pyd', 'resources/python-runtime/_zoneinfo.pyd', 'resources/python-runtime/_zstd.pyd', 'resources/python-runtime/libcrypto-3.dll', 'resources/python-runtime/libffi-8.dll', 'resources/python-runtime/libssl-3.dll', 'resources/python-runtime/libtommath.dll', 'resources/python-runtime/pyexpat.pyd', 'resources/python-runtime/python.cat', 'resources/python-runtime/python.exe', 'resources/python-runtime/python3.dll', 'resources/python-runtime/python314._pth', 'resources/python-runtime/python314.dll', 'resources/python-runtime/python314.zip', 'resources/python-runtime/pythonw.exe', 'resources/python-runtime/select.pyd', 'resources/python-runtime/sqlite3.dll', 'resources/python-runtime/unicodedata.pyd', 'resources/python-runtime/vcruntime140.dll', 'resources/python-runtime/vcruntime140_1.dll', 'resources/python-runtime/winsound.pyd', 'snapshot_blob.bin', 'v8_context_snapshot.bin', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll'])
+# Fresh ZIP installs have no update inventory. Only recognize the exact new
+# runtime files shipped with this helper. An existing inventory takes priority.
+BASELINE_NAMES = {name.casefold() for name in BASELINE_FILES} | {'resources/automation/update_helper.py'}
+FRESH_RUNTIME_DIGESTS = {
+    "electron_wer.dll": "e84eb98156b3c52972b21ff58591a7aaa853dfcdf492567ea05d8bcf2933196d",
+    "resources/python-runtime/build-details.json": "59012fe5076485de134ab17e26639e5dba5e1a975203d5dfa77a9a1d51b05602",
+    "resources/python-runtime/python315.dll": "5990517d05a764d579667a78f7d140450b924315a2776861f2853e8b618b414d",
+    "resources/python-runtime/python315.zip": "e9b5f0a2956b80047bf658b3048b1907f12ccbeb94321a3851c97d0ede80cc73",
+    "resources/python-runtime/python315._pth": "c7f3432f90e8f04c78ff2cef76cf51e50a13ed922f0bcc63fa34aa4decc5770c",
+    "resources/python-runtime/python3t.dll": "62161ff98268788523a2cd5cb94b647d0d0cd2ad867f9320a7972f4318164007"
+}
 MAX_ZIP = 2 * 1024 ** 3
 MAX_TOTAL = 4 * 1024 ** 3
 MAX_FILE = 1024 ** 3
@@ -30,6 +49,11 @@ MAX_CENTRAL = 8 * 1024 * 1024
 OWNERSHIP_FILE = '.sessiondock-update-inventory.json'
 OWNERSHIP_KEY = '.sessiondock-update-inventory.key'
 PENDING_FILE = '.sessiondock-update-pending.json'
+
+
+def bundled_file(name, sha256):
+    key = name.casefold()
+    return key in BASELINE_NAMES or FRESH_RUNTIME_DIGESTS.get(key) == sha256
 
 
 def check_pending(install):
@@ -669,7 +693,13 @@ def schedule_cleanup(plan, receipt):
     args = [os.path.join(plan['installDir'], 'resources', 'python-runtime', 'pythonw.exe'), '-I', '-S',
             os.path.join(plan['installDir'], 'resources', 'automation', 'update_helper.py'), 'cleanup']
     write_result(os.path.join(plan['userDataDir'], 'update-cleanup-pending.json'), request)
-    child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    # Supply the absolute image name separately so CreateProcessW need not
+    # parse a potentially MAX_PATH-sized executable from the command line.
+    image = args[0]
+    if os.name == 'nt' and not image.startswith(('\\\\?\\', '\\\\.\\')):
+        image = '\\\\?\\UNC\\' + image[2:] if image.startswith('\\\\') else '\\\\?\\' + image
+    args[0] = image  # CPython also uses argv[0] to derive sys.executable.
+    child = subprocess.Popen(args, executable=image, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     child.stdin.write(json.dumps(request, ensure_ascii=False).encode('utf-8'))
     child.stdin.close()
 
@@ -884,7 +914,6 @@ def _apply_files_verified(plan):
     states = {name: initial_target_state(install, name, budget) for name in (OWNERSHIP_FILE, OWNERSHIP_KEY)}
     inventory, inventory_key, _ = read_inventory(install)
     for name in (OWNERSHIP_FILE, OWNERSHIP_KEY): verify_target(install, name, states[name])
-    known = {p.casefold() for p in BASELINE_FILES} | {'resources/automation/update_helper.py'}
     owned = {name.casefold(): value for name, value in inventory.items()}
     reserved = {OWNERSHIP_FILE.casefold(), OWNERSHIP_KEY.casefold(), PENDING_FILE.casefold()}
     needed = 0
@@ -897,7 +926,7 @@ def _apply_files_verified(plan):
         state = initial_target_state(install, name, budget)
         states[name] = state
         if state is not None:
-            if name.casefold() not in known and name.casefold() not in owned:
+            if name.casefold() not in owned and not bundled_file(name, state[1]):
                 raise ValueError('기존 사용자 파일과 업데이트 파일이 충돌합니다.')
             if name.casefold() in owned and state[1] != owned[name.casefold()]:
                 raise ValueError('이전에 설치한 파일이 변경되어 업데이트할 수 없습니다.')
@@ -1099,12 +1128,11 @@ def recover_interrupted(plan, backup):
         ownership[name.casefold()] = value
     if (old[OWNERSHIP_KEY] is None) != (old[OWNERSHIP_FILE] is None): invalid()
     if ownership and old[OWNERSHIP_KEY] is None: invalid()
-    known = {name.casefold() for name in BASELINE_FILES} | {'resources/automation/update_helper.py'}
     for name, meta in files.items():
         if (not isinstance(meta, dict) or set(meta) != {'size', 'sha256'} or
                 state([meta['size'], meta['sha256']]) != new[name]): invalid()
         if old[name] is not None:
-            if name.casefold() not in known and name.casefold() not in ownership: invalid()
+            if name.casefold() not in ownership and not bundled_file(name, old[name][1]): invalid()
             if name.casefold() in ownership and old[name][1] != ownership[name.casefold()]: invalid()
     # Strict write-ahead state machine: at most one unmatched pending record.
     pending, completed, terminal = [], set(), False

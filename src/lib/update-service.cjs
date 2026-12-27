@@ -5,6 +5,7 @@ const fsSync = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { pythonLaunchPath } = require('./windows-system-tools.cjs');
 const crypto = require('node:crypto');
 const { createHttpsUpdateSource } = require('./update-https.cjs');
 
@@ -25,7 +26,7 @@ function compareVersions(left, right) {
 function runWorker(python, helper, command, input, timeoutMs = 30000, signal, onProgress) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('업데이트 작업이 취소되었습니다.'));
-    const child = spawn(python, ['-I', '-S', helper, command], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(pythonLaunchPath(python), ['-I', '-S', helper, command], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let output = '', errors = '', settled = false, stoppedError = null, finalValue, finalSeen = false;
     const finish = (error, value) => {
       if (settled) return; settled = true; clearTimeout(timer); signal?.removeEventListener('abort', abort);
@@ -138,7 +139,9 @@ class UpdateService {
     this.discardRoots.add(root);
     if (this.heldRoots.has(root)) return;
     this.discardRoots.delete(root); this.ownedRoots.delete(root);
-    const cleanup = fs.rm(root, {recursive:true,force:true,maxRetries:3}).catch(() => {});
+    // Electron treats a staged app.asar as a virtual directory. Remove it as a single file.
+    const disk = process.versions.electron ? require('original-fs').promises : fs;
+    const cleanup = disk.rm(root, {recursive:true,force:true,maxRetries:3}).catch(() => {});
     this.cleanups.add(cleanup); cleanup.finally(() => this.cleanups.delete(cleanup));
   }
   releaseRoot(root) { this.heldRoots.delete(root); if (this.discardRoots.has(root)) this.discardRoot(root); }
@@ -300,7 +303,7 @@ class UpdateService {
       const plan = { ...planData, installDir: this.installDir, userDataDir: this.userDataDir,
         parentPid: process.pid, approvalToken: token, approvalPath, resultPath, profileArg, theme: theme === 'light' ? 'light' : 'dark',
         restartReceipt: { root, token: this.ownershipToken } };
-      child = spawn(path.join(runtime, process.platform === 'win32' ? 'pythonw.exe' : path.basename(this.pythonExecutable)), ['-I', '-S', helper, 'install'],
+      child = spawn(pythonLaunchPath(path.join(runtime, process.platform === 'win32' ? 'pythonw.exe' : path.basename(this.pythonExecutable))), ['-I', '-S', helper, 'install'],
         { windowsHide: false, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
       this.startingChild = child;
       exited = new Promise(resolve => child.once('close', resolve));

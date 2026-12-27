@@ -80,19 +80,21 @@ class LogFormatter {
           const isOsc = this.phase === 'osc';
           while (i < len) {
             const c = text.charCodeAt(i++);
-            if (isOsc && c === 0x07) { this.phase = 'text'; break; }
+            if (c === 0x9c || c === 0x18 || c === 0x1a || (isOsc && c === 0x07)) { this.phase = 'text'; break; }
             if (c === 0x1b) { this.previousPhase = this.phase; this.phase = 'string-esc'; break; }
           }
           continue;
         }
         if (this.phase === 'string-esc') {
-          this.phase = code === 0x5c ? 'text' : this.previousPhase; // '\\'
+          this.phase = code === 0x5c || code === 0x9c || code === 0x18 || code === 0x1a ? 'text' : this.previousPhase; // '\\'
           i++; continue;
         }
       }
       if (code === 0x1b) { this.phase = 'esc'; i++; continue; }
       if (code === 0x9b) { this.phase = 'csi'; i++; continue; }
       if (code === 0x9d) { this.phase = 'osc'; i++; continue; }
+      if (code === 0x90 || code === 0x98 || code === 0x9e || code === 0x9f) { this.phase = 'string'; i++; continue; }
+      if (code === 0x9c) { i++; continue; }
       if (code === 0x0d) { // '\r'
         if (this.pendingCr) { out.push('\n'); this.lineStart = true; }
         this.pendingCr = true;
@@ -114,7 +116,7 @@ class LogFormatter {
       i++;
       while (i < len) {
         const c = text.charCodeAt(i);
-        if ((c < 0x20 && c !== 0x09) || c === 0x7f || c === 0x9b || c === 0x9d) break;
+        if ((c < 0x20 && c !== 0x09) || c === 0x7f || c === 0x90 || c === 0x98 || c === 0x9b || (c >= 0x9c && c <= 0x9f)) break;
         i++;
       }
       out.push(runStart === 0 && i === len ? text : text.slice(runStart, i));

@@ -9,6 +9,7 @@ const expectedFuses = {
   LoadBrowserProcessSpecificV8Snapshot: false, GrantFileProtocolExtraPrivileges: false
 };
 async function verifyFuses(executable) {
+  require('./windows-manifest.cjs').verifyStartupResources(executable);
   const wire = await getCurrentFuseWire(executable), result = {};
   for (const [name, expected] of Object.entries(expectedFuses)) {
     assert.equal(wire[FuseV1Options[name]], expected ? 49 : 48, `배포 보안 fuse 불일치: ${name}`);

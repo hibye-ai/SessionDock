@@ -124,7 +124,7 @@ function normalizePlan(input,resolveCredential,options={}){
     const transition=enableCommand.trim(),setup=[];
     let covered=-1;
     for(const [ordinal,command] of commands.entries()){
-      if(covered<0&&transition&&commands.length>1&&!setup.some(step=>step.kind==='enable')&&
+      if(covered<0&&transition&&!setup.some(step=>step.kind==='enable')&&
           (transition===command||/^en(?:able)?$/i.test(transition)&&/^en(?:able)?$/i.test(command))){
         covered=ordinal;
         continue;

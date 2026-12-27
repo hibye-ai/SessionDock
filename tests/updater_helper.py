@@ -569,6 +569,40 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b'second')
         self.assertNotEqual(record.read_bytes(), before_record)
 
+    def test_fresh_runtime_files_update_recover_and_protect_local_changes(self):
+        root = Path(__file__).resolve().parents[1]
+        runtime = root / 'assets/python-runtime'
+        electron = root / 'node_modules/electron/dist/electron_wer.dll'
+        if not runtime.is_dir() or not electron.is_file():
+            self.skipTest('Requires the prepared Windows build inputs')
+        sources = {'electron_wer.dll': electron}
+        sources.update({'resources/python-runtime/' + p.name: p for p in runtime.iterdir() if p.is_file()})
+        extras = [(n, b'new product') for n in sources if n.casefold() not in helper.BASELINE_NAMES]
+        self.assertEqual({n.casefold() for n, _ in extras}, set(helper.FRESH_RUNTIME_DIGESTS))
+        install = Path(self.root, 'installed')
+        for name, _ in extras:
+            target = install / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(sources[name], target)
+            self.assertTrue(helper.bundled_file(name.upper(), helper.digest(target)))
+        make_release_zip(Path(self.root, 'SessionDock.zip'), extras=extras)
+        plan = helper.stage({'folder': self.root, 'name': 'SessionDock.zip', 'expectedVersion': '0.1.4',
+                             'stageDir': os.path.join(self.root, 'stage')})
+        plan['installDir'] = str(install)
+        backup, _ = helper.apply_files(plan)
+        for name, data in extras:
+            self.assertEqual((install / name).read_bytes(), data)
+        helper.recover_interrupted(plan, backup)
+        for name, _ in extras:
+            with self.subTest(name=name):
+                target = install / name
+                self.assertEqual(helper.digest(target), helper.digest(sources[name]))
+                target.write_bytes(b'local file')
+                with self.assertRaisesRegex(ValueError, '사용자 파일'):
+                    helper.apply_files(plan)
+                self.assertEqual(target.read_bytes(), b'local file')
+                shutil.copyfile(sources[name], target)
+
     def test_inventory_tampering_and_unknown_file_fail_closed(self):
         install = os.path.join(self.root, 'installed'); os.mkdir(install)
         name = 'SessionDock.zip'

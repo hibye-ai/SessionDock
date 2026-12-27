@@ -1,0 +1,139 @@
+/* Sage Dusk | Original SessionDock UI colors.
+   Inspiration: WezTerm's Everforest Dark Soft listing and iTerm2's minimum
+   contrast documentation. No palette data, images, fonts or code imported.
+   Keep the Graphite geometry and the user's ANSI colors and transparency. */
+body[data-ui-theme="sage"] {
+  color-scheme: dark;
+  --rail: #242820;
+  --bg: #282b23;
+  --sidebar-surface: #2b3027;
+  --panel: #30322b;
+  --panel2: #393d33;
+  --dialog-header: #353830;
+  --line: #444a3e;
+  --control-line: #828875;
+  --control-bg: #20241d;
+  --text: #e9e9dd;
+  --muted: #c3c8b7;
+  --subtle: #adb5a0;
+  --accent: #bfd3a8;
+  --accent-bg: #3a4834;
+  --accent-strong: #526a45;
+  --accent-hover: #435b39;
+  --selection-line: #a6bc91;
+  --hover: #b7c2a514;
+  --dock-preview: #c6dfa439;
+  --tree-guide: #535a48;
+  --caption-hover: #c8d3b621;
+  --caption-active: #c8d3b635;
+
+  --terminal: #1b1c18;
+  --terminal-text: #e9e9dd;
+  --gutter-text: #a2aa96;
+  --gutter-faint: #939b88;
+  --folder: #d8c5a2;
+  --favorite: #dfc286;
+  --success: #a2d5b8;
+  --telnet: #e0b499;
+  --danger: #f4a39c;
+  --danger-strong: #953b43;
+  --danger-bg: #b97a7133;
+  --broadcast: #f5cf8a;
+  --broadcast-bg: #4e3b25;
+}
+
+/* Keep the familiar split indicator and active outline. The focused pane
+   header gets a softly tinted fill; broadcast scope stays amber, separate
+   from sage focus. The ordinary title and controls keep their original size. */
+body[data-ui-theme="sage"] .terminal-pane.in-split.active .pane-heading {
+  background-color: var(--accent-bg);
+}
+body[data-ui-theme="sage"] .terminal-tab.active .tab-label {
+  color: var(--text);
+}
+body[data-ui-theme="sage"] :is(.menu-popup, .context-menu, .address-suggestions) {
+  border-color: var(--control-line);
+}
+
+/* Sage in daylight: pale leaf, warm paper and olive ink. Only the
+   surrounding chrome is recolored. An explicit ANSI surface/opacity from
+   the renderer continues to take precedence over the panel fallback. */
+body.light[data-ui-theme="sage"] {
+  color-scheme: light;
+  --rail: #e7eddf;
+  --bg: #eaf0e3;
+  --sidebar-surface: #edf1e6;
+  --panel: #f5f7ef;
+  --panel2: #eaf0e1;
+  --dialog-header: #e8eddf;
+  --line: #c2cbb8;
+  --control-line: #75846f;
+  --control-bg: #fbfcf8;
+  --text: #253026;
+  --muted: #495549;
+  --subtle: #55634e;
+  --accent: #3f6338;
+  --accent-bg: #dce8d1;
+  --accent-strong: #466942;
+  --accent-hover: #395537;
+  --selection-line: #55734c;
+  --hover: #354c3115;
+  --dock-preview: #54794936;
+  --tree-guide: #bdcbb4;
+  --caption-hover: #40543b1d;
+  --caption-active: #40543b32;
+  --shadow: 0 10px 28px #26342424, 0 2px 6px #26342418;
+
+  --terminal: #fcfcf8;
+  --terminal-text: #253026;
+  --gutter-text: #4a5945;
+  --gutter-faint: #586350;
+  --folder: #765928;
+  --favorite: #805c22;
+  --success: #276147;
+  --telnet: #884c33;
+  --danger: #a13d43;
+  --danger-strong: #a13b43;
+  --danger-bg: #f1dadb;
+  --broadcast: #704600;
+  --broadcast-bg: #f5e4c3;
+  accent-color: var(--accent);
+
+  & :is(.sidebar, .sidebar-header, .session-properties, .filter-tabs) {
+    background-color: var(--sidebar-surface);
+  }
+  & .menu-trigger[aria-expanded="true"],
+  & :is(.menu-popup, .context-menu) button:not(.context-danger):is(:hover, :focus):not(:disabled),
+  & .session-categories button.selected {
+    color: var(--text);
+  }
+  & .menu-popup button:is(:hover, :focus):not(:disabled) span { color: var(--muted); }
+  & :is(.menu-popup, .context-menu, .address-suggestions, .command-suggestions) {
+    background-color: var(--panel);
+    border-color: var(--control-line);
+  }
+  & .context-menu button.context-danger:is(:hover, :focus):not(:disabled) {
+    color: var(--danger);
+    background-color: var(--danger-bg);
+  }
+  & :is(.menu-trigger, .icon-button, .terminal-tab:not(.active), .split-tab-group:not(.active), .session-categories button:not(.selected)):hover:not(:disabled) {
+    background-color: var(--hover);
+  }
+  & :is(.menu-trigger[aria-expanded="true"], .icon-button.active):hover:not(:disabled) {
+    background-color: var(--accent-bg);
+  }
+  & .secondary-button { border-color: var(--control-line); }
+  & .secondary-button:hover:not(:disabled) {
+    background-color: var(--accent-bg);
+    border-color: var(--selection-line);
+  }
+  & .secondary-button.danger-button:hover:not(:disabled) {
+    background-color: var(--danger-bg);
+    border-color: var(--danger);
+  }
+  & :is(.primary-button, .command-bar.broadcast #send-command):not(:disabled):focus-visible {
+    outline-color: #ffffff;
+  }
+}
+
+:root { --sd-theme-sage-ready: 1; }

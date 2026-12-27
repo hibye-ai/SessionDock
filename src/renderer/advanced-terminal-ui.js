@@ -9,7 +9,9 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
   function dialog(id,title){
     const d=node('dialog',undefined,'modal advanced-terminal-modal');d.id=id;
     const f=node('form'),head=node('div',undefined,'modal-header'),body=node('div',undefined,'modal-body advanced-terminal-body'),foot=node('div',undefined,'modal-footer'),error=node('p','', 'form-error');
-    error.setAttribute('role','alert');head.append(node('h2',title),button('×',()=>d.close(),'icon-button'));
+    const titleNode=node('h2',title);titleNode.id=id+'-title';d.setAttribute('aria-labelledby',titleNode.id);
+    const closeIcon=button('×',()=>d.close(),'icon-button');closeIcon.setAttribute('aria-label','닫기');
+    error.setAttribute('role','alert');head.append(titleNode,closeIcon);
     const cancel=button('닫기',()=>d.close()),submit=node('button','저장','primary-button');submit.type='submit';foot.append(cancel,submit);f.append(head,body,error,foot);d.append(f);document.body.append(d);
     return {d,f,body,foot,error,submit};
   }
@@ -103,9 +105,11 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
       : '';
     renderedScope={data,query,selected:scope.value};
   }
+  let keymapVersion;
   function loadKeyRows(){
     const data=scopeCatalog(), entry=data.byId.get(scope.value), candidate=entry&&data.rows[entry.index];
     const s=scope.value!=='global'&&candidate?.id===scope.value&&!candidate.sharedSourceId?candidate:null;
+    keymapVersion=s?.updatedAt;
     const mapping=s?s.keymap:state.settings.keymap;
     inherit.closest('label').classList.toggle('hidden',!s);inherit.checked=!!s&&mapping==null;
     keyRows.replaceChildren();for(const row of mapping||[])addKey(row);if(!keyRows.children.length)addKey();
@@ -121,9 +125,9 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
   });
   keymap.f.addEventListener('submit',async event=>{event.preventDefault();keymap.submit.disabled=true;try{
     const values=[...keyRows.children].map(r=>({key:r.querySelector('[name=key]').value.trim(),text:r.querySelector('[name=text]').value,enabled:r.querySelector('[name=enabled]').checked})).filter(r=>r.key||r.text);
-    if(scope.value==='global')await api.saveSettings({keymap:values});else await api.saveSession({id:scope.value,keymap:inherit.checked?null:values});
+    if(scope.value==='global')await api.saveSettings({keymap:values});else await api.saveSession({id:scope.value,...(keymapVersion && {expectedUpdatedAt:keymapVersion}),keymap:inherit.checked?null:values});
     await refreshData();keymap.d.close();toast('키 매핑이 적용되었습니다.');
-  }catch(error){keymap.error.textContent=error.message;}finally{keymap.submit.disabled=false;}});
+  }catch(error){keymap.error.textContent=error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');await refreshData().catch(showError);}finally{keymap.submit.disabled=false;}});
 
   const automation=dialog('automation-dialog','명령 자동화'),name=input('name','장비 점검'),steps=node('div',undefined,'automation-steps'),destination=input('outputFile');destination.readOnly=true;
   const hint=node('p','','field-hint'),status=node('output','','automation-status');status.setAttribute('aria-live','polite');
@@ -141,7 +145,7 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
     let index=0;
     return field.value.replace(/\n/g,()=>endings[index++]??'\n');
   }
-  function addStep(step={type:'sendLine'},imported=false){
+  function addStep(step={type:'sendLine'},imported=false,parent=steps){
     const r=node('div',undefined,'automation-step'),kind=select('type',types,step.type);
     const editable=()=>types.some(([type])=>type===kind.value);
     if(!editable()){kind.add(new Option('불러온 조건 분기',step.type));kind.value=step.type;}
@@ -180,10 +184,33 @@ export function installAdvancedTerminalUI({ api, state, refreshData, message, to
       }
       return result;
     };
-    kind.addEventListener('change',update);r.append(label('동작',kind),response,expect,seconds,button('삭제',()=>r.remove(),'text-button'));steps.append(r);update();
+    kind.addEventListener('change',update);r.append(label('동작',kind),response,expect,seconds,button('삭제',()=>r.remove(),'text-button'));parent.append(r);update();
   }
   const outputRow=node('div',undefined,'input-with-button');outputRow.append(destination,button('저장 위치…',async()=>{const path=await api.chooseAutomationOutput();if(path)destination.value=path;}),button('해제',()=>destination.value='','text-button'));
-  const tools=node('div',undefined,'automation-tools');tools.append(button('단계 추가',()=>addStep()),button('불러오기…',async()=>{const flow=await api.openAutomationFlow();if(!flow)return;name.value=flow.name||'장비 점검';steps.replaceChildren();for(const step of flow.steps||[])addStep(step,true);}),button('저장…',async()=>{await api.saveAutomationFlow(readFlow());toast('자동화 작업을 저장했습니다.');}));
+  const tools=node('div',undefined,'automation-tools');
+  async function withFlowDialog(operation) {
+    if (automation.f.inert) return;
+    automation.f.inert = true;
+    try { await operation(); }
+    finally { automation.f.inert = false; }
+  }
+  automation.d.addEventListener('cancel', event => { if (automation.f.inert) event.preventDefault(); });
+  tools.append(button('단계 추가',()=>addStep()),button('불러오기…',()=>withFlowDialog(async()=>{
+    const flow = await api.openAutomationFlow();
+    if (!flow) return;
+    // Build the entire replacement away from the live editor. A late malformed
+    // row must leave all existing fields and their original JSON intact.
+    const next = document.createDocumentFragment();
+    if (!Array.isArray(flow.steps)) throw new Error('자동화 작업 파일 형식이 올바르지 않습니다.');
+    for (const step of flow.steps) {
+      if (!step || typeof step.type !== 'string' || !step.type) throw new Error('자동화 단계가 올바르지 않습니다. 파일을 확인해 주세요.');
+      addStep(step,true,next);
+    }
+    name.value = flow.name || '장비 점검';
+    steps.replaceChildren(next);
+  })),button('저장…',()=>withFlowDialog(async()=>{
+    if (await api.saveAutomationFlow(readFlow())) toast('자동화 작업을 저장했습니다.');
+  })));
   automation.body.append(tools,label('결과 저장 파일 (선택)',outputRow),status);automation.submit.textContent='현재 탭에서 실행';
   function active(){const c=state.connections.get(state.active);if(!c||c.status!=='connected')throw new Error('자동화할 연결된 탭을 선택해 주세요.');return c;}
   function current(c,id){return c.id===id&&state.connections.get(id)===c&&c.status==='connected'&&!c.closing&&!c.manualDisconnect&&!c.reconnecting&&!c.reconnectOperation;}

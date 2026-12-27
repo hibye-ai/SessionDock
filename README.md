@@ -65,6 +65,10 @@
   </tbody>
 </table>
 
+## 화면과 색상 테마
+
+모든 색상에서 Classic 배치를 사용합니다. 설정에서 Neon을 포함한 7가지 테마 색상과 라이트·다크 모드를 각각 선택할 수 있습니다.
+
 ## Windows에서 설치와 실행
 
 <table>
@@ -83,7 +87,7 @@
     </tr>
     <tr>
       <td valign="top"><strong>설치와 실행</strong></td>
-      <td valign="top">기존 폴더에 덮어쓰지 말고 ZIP 전체를 새 폴더에 풀어 그 안의 <code>SessionDock.exe</code>를 실행하세요.</td>
+      <td valign="top">기존 폴더에 덮어쓰지 말고 ZIP 전체를 새 폴더에 풀어 그 안의 <code>SessionDock.exe</code>를 실행하세요. Windows가 긴 경로에서 압축 해제나 실행을 거부하면 사용이 허용된 짧은 로컬 경로에 ZIP 전체를 다시 풀어 주세요.</td>
     </tr>
   </tbody>
 </table>
@@ -104,16 +108,19 @@ Windows x64와 Node.js 24 이상을 사용합니다. 프로젝트 루트에서 �
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-windows.ps1
 npm.cmd ci
+node node_modules/electron/install.js
 npm.cmd run dev
 ```
 
-준비 스크립트는 Python 공식 임베디드 런타임을 내려받아 고정 SHA-256을 검증합니다. 앱에 포함되는 Python, Electron/Chromium 및 npm 의존성의 라이선스는 각 배포물의 고지를 따릅니다.
+준비 스크립트는 Python 공식 임베디드 런타임을 내려받아 고정 SHA-256을 검증합니다. 이전 빌드에서 받은 Python 버전이 다르면 `assets/python-runtime` 폴더와 `analysis/python-runtime-manifest.json` 파일을 프로젝트 밖으로 옮긴 뒤 준비 스크립트를 다시 실행하세요.
+
+앱에 포함되는 Python, Electron/Chromium 및 npm 의존성의 라이선스는 각 배포물의 고지를 따릅니다.
 
 ```powershell
+node scripts/public-source.cjs --check
 npm.cmd test
 npm.cmd run test:integration
 npm.cmd run dist -- --build-only
-node node_modules/electron/install.js
 node scripts/verify-package.cjs
 ```
 

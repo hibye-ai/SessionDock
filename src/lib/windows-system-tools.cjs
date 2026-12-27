@@ -11,4 +11,11 @@ function systemPowerShell(systemRoot) {
   }
   return path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 }
-module.exports = { systemPowerShell };
+// Windows loads the interpreter and its native modules before the worker
+// can respond. Use the extended spelling only when the pinned runtime needs it.
+function pythonLaunchPath(file) {
+  if (process.platform !== 'win32' || !path.isAbsolute(file)) return file;
+  const longest = path.join(path.dirname(file), '_remote_debugging.pyd');
+  return longest.length >= 260 ? path.toNamespacedPath(file) : file;
+}
+module.exports = { systemPowerShell, pythonLaunchPath };

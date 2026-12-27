@@ -1,0 +1,577 @@
+/* Shared status, accessibility and short-window adjustments. */
+
+/* The secondary address is still distinct from the label by weight, not
+   by applying transparency to small text. Neutral tokens match the skin. */
+body.light #app #terminal-panes .terminal-pane.in-split .pane-heading .pane-meta {
+  color: color-mix(in srgb, var(--text) 66%, var(--muted));
+  opacity: 1;
+}
+
+/* Do not trade the plain-text/Telnet notice for the connection count or
+   shorten the warning with CSS. Normal status detail may still ellipsize. */
+#app .statusbar #status-protocol.telnet {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+/* Keep both the Session label and all 5 working controls at the real
+   minimum sidebar width. Do not alter the virtual list row metrics. */
+@container sidebar (max-width: 225px) {
+  #app .sidebar-header {
+    padding-inline: 6px 4px;
+    gap: 4px;
+  }
+  #app .sidebar-header .session-heading {
+    flex: 1 0 46px;
+    min-inline-size: 46px;
+    padding: 0;
+    gap: 4px;
+    font-size: 12px;
+  }
+  #app .sidebar-header #sidebar-title {
+    flex-shrink: 0;
+  }
+  #app .sidebar-header #session-count {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-inline: 0;
+    font: 600 11px/16px var(--font-ui);
+  }
+  #app .sidebar-header-tools {
+    gap: 2px;
+  }
+  #app .sidebar-header-tools .icon-button {
+    inline-size: 24px;
+    block-size: 24px;
+    min-inline-size: 24px;
+    padding: 3px;
+  }
+  #app .sidebar-header-tools .tool-separator {
+    display: none;
+  }
+}
+
+/* Routine commands retain a single working row. Any live safety text gets
+   a real row rather than a shrinking pill. Grid order mirrors the retained
+   tab traversal. */
+@container (max-width: 525px) {
+  #app #command-bar .command-sender {
+    display: grid;
+    grid-template-columns: minmax(58px,1fr) minmax(60px,auto) minmax(84px,112px) auto 24px;
+    grid-template-areas: "entry private target send close";
+    align-items: center;
+    height: auto;
+    min-height: 36px;
+    padding: 4px 6px;
+    gap: 4px;
+    overflow: visible;
+  }
+  #app #command-bar .command-sender:has(#command-target-label:not(.hidden)) {
+    grid-template-areas:
+      "scope scope scope scope scope"
+      "entry private target send close";
+  }
+  #app #command-bar .command-field {
+    grid-area: entry;
+    min-inline-size: 0;
+    width: 100%;
+  }
+  #app #command-bar #command-input { min-inline-size: 0; }
+  #app #command-bar .command-private-toggle {
+    grid-area: private;
+    gap: 4px;
+    padding-inline: 0;
+    font-size: 11px;
+  }
+  #app #command-bar #command-sensitive { flex: 0 0 13px; min-inline-size: 13px; }
+  #app #command-bar #command-target {
+    grid-area: target;
+    width: 100%;
+    min-inline-size: 0;
+  }
+  #app #command-bar #send-command {
+    grid-area: send;
+    min-inline-size: 42px;
+    padding-inline: 6px;
+  }
+  #app #command-bar #close-command { grid-area: close; }
+  #app #command-bar .command-target-caption { display: none; }
+  #app #command-bar #command-shortcuts { display: none; }
+  #app #command-bar #command-target-label {
+    grid-area: scope;
+    min-inline-size: 0;
+    overflow: visible;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    padding: 1px 8px;
+    line-height: 16px;
+    border-radius: var(--control-radius);
+  }
+  #app #command-bar .command-suggestions {
+    inset-inline: 6px;
+    bottom: calc(100% - 2px);
+    min-inline-size: 0;
+  }
+}
+
+/* In unusually narrow embedded/tiling layouts a single 5-control row
+   would compress the privacy checkbox to zero. Keep a scroll fallback
+   only below the supported window floor and separate the draft. */
+@container (max-width: 300px) {
+  #app #command-bar .command-sender {
+    grid-template-columns: minmax(60px,1fr) minmax(84px,100px) minmax(42px,auto) 24px;
+    grid-template-areas:
+      "entry entry entry entry"
+      "private target send close";
+    overflow-x: auto;
+  }
+  #app #command-bar .command-sender:has(#command-target-label:not(.hidden)) {
+    grid-template-areas:
+      "scope scope scope scope"
+      "entry entry entry entry"
+      "private target send close";
+  }
+}
+
+/* Preserve pane heights on regular monitors and keep the active controls
+   discoverable on a short/snap window. No xterm font or ANSI changes. */
+@media (max-height: 460px) {
+  #app > .titlebar { min-block-size: 28px; }
+  #app > .menubar, #app > .menubar .menu-trigger {
+    block-size: 24px;
+    min-block-size: 24px;
+  }
+  #app .menubar .menu-popup { top: 100%; }
+  #app > #connection-bar { block-size: 32px; min-block-size: 0; }
+  #app #connection-bar .connection-field, #app #connection-bar #address-connect { block-size: 26px; }
+  #app #connection-bar #connection-address { block-size: 24px; }
+  #app #tabbar { block-size: 28px; min-block-size: 28px; }
+  #app #tabbar :is(.terminal-tab, .split-tab-group, .split-tab-badge) { block-size: 27px; }
+  #app #terminal-panes.split-rows .terminal-pane.in-split .pane-heading {
+    height: 24px;
+    min-height: 24px;
+    margin-block-end: 2px;
+  }
+  #app #command-bar .command-sender { padding-block: 3px; min-block-size: 32px; }
+  #app #command-bar :is(.command-field,#command-target,#send-command) { block-size: 26px; }
+  #app #command-bar #command-input { block-size: 24px; }
+  #app #command-bar #command-shortcuts { display: none; }
+}
+
+/* Small appearances keep the option name/radio before the mini-preview
+   and preserve the fixed Apply footer. No redundant explanatory row. */
+@media (max-height: 560px) {
+  #settings-dialog .ui-theme-card {
+    grid-template-rows: auto auto;
+    gap: 4px 6px;
+    padding: 6px;
+  }
+  #settings-dialog .ui-theme-card-name { grid-area: 1 / 1; overflow-wrap: anywhere; }
+  #settings-dialog .ui-theme-current { grid-area: 1 / 2; }
+  #settings-dialog .ui-theme-card > input { grid-area: 1 / 3; }
+  #settings-dialog .ui-theme-preview {
+    grid-area: 2 / 1 / auto / -1;
+    grid-template-rows: 13px minmax(0,1fr) 8px;
+    block-size: 48px;
+    margin: 0;
+  }
+  #settings-dialog .ui-preview-tools::after { top: 4px; }
+  @container (min-width: 256px) and (max-width: 554px) {
+    #settings-dialog .ui-theme-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  }
+}
+
+#empty-workspace-title {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+}
+.empty-workspace-actions, #session-data-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.empty-workspace-actions { margin-block-start: 12px; }
+#empty-workspace-hint { margin-block: 8px 0; line-height: 1.55; }
+#session-data-nav {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  align-self: stretch;
+  background: var(--panel);
+  border-block-end: 1px solid var(--line);
+  padding-block: 4px;
+}
+#session-data-nav .text-button { min-block-size: 26px; }
+@media (max-height: 460px) {
+  /* Scrolling is real, not a decorative fade that can hide a command. */
+  #context-menu {
+    scrollbar-color: var(--subtle) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+#message-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-block-size: calc(100dvh - 32px);
+  overflow: hidden;
+}
+#message-dialog :is(.modal-header,.modal-footer) { flex-shrink: 0; }
+#message-dialog .modal-body { min-block-size: 0; overflow-y: auto; }
+
+/* Classic windows and their preview cards use the same palette. */
+body:not([data-ui-theme]):not(.light),
+.ui-theme-preview[data-preview-theme="graphite-teal"][data-preview-brightness="dark"] {
+  --rail: #191f21;
+  --bg: #1c2224;
+  --sidebar-surface: #252c2e;
+  --panel: #212729;
+  --panel2: #283536;
+  --dialog-header: #252c2e;
+  --line: #2f4e4b;
+  --control-line: #3a746b;
+  --control-bg: #141a1b;
+  --text: #d7e2e2;
+  --muted: #bcc7c7;
+  --subtle: #aab4b5;
+  --accent: #59dfc7;
+  --accent-bg: #294a4a;
+  --selection-line: #59dfc7;
+  --folder: #85e0d0;
+  --tree-guide: #335c57;
+  --terminal: #141a1b;
+  --terminal-text: #d7e2e2;
+  --detail: #99c6d5;
+}
+body:not([data-ui-theme]).light,
+.ui-theme-preview[data-preview-theme="graphite-teal"][data-preview-brightness="light"] {
+  --rail: #dce6e4;
+  --bg: #eef3f2;
+  --sidebar-surface: #e8efee;
+  --panel: #ebf1f0;
+  --panel2: #dce9e7;
+  --dialog-header: #e8efee;
+  --line: #bcd7d4;
+  --control-line: #8bbdb7;
+  --control-bg: #f3f7f6;
+  --text: #273435;
+  --muted: #445051;
+  --subtle: #576363;
+  --accent: #007364;
+  --accent-bg: #c1dfda;
+  --selection-line: #007364;
+  --folder: #0e5d54;
+  --tree-guide: #a9cec9;
+  --terminal: #f3f7f6;
+  --terminal-text: #273435;
+  --detail: #46606b;
+}
+body[data-ui-theme="cobalt"]:not(.light),
+.ui-theme-preview[data-preview-theme="cobalt"][data-preview-brightness="dark"] {
+  --rail: #1a212e;
+  --bg: #1c2535;
+  --sidebar-surface: #293445;
+  --panel: #232d3d;
+  --panel2: #2c3b4e;
+  --dialog-header: #293445;
+  --line: #364d68;
+  --control-line: #44688f;
+  --control-bg: #111827;
+  --text: #dce4f0;
+  --muted: #c1cad6;
+  --subtle: #afb8c5;
+  --accent: #6db7ff;
+  --accent-bg: #1e4378;
+  --selection-line: #6db7ff;
+  --folder: #94c7fa;
+  --tree-guide: #3b5777;
+  --terminal: #111827;
+  --terminal-text: #dce4f0;
+  --detail: #88c7dc;
+}
+body[data-ui-theme="cobalt"].light,
+.ui-theme-preview[data-preview-theme="cobalt"][data-preview-brightness="light"] {
+  --rail: #e2e8f0;
+  --bg: #eff3f9;
+  --sidebar-surface: #ebf0f6;
+  --panel: #edf2f7;
+  --panel2: #e0e8f3;
+  --dialog-header: #ebf0f6;
+  --line: #c2d2ec;
+  --control-line: #94b2e0;
+  --control-bg: #f3f6fb;
+  --text: #263449;
+  --muted: #445063;
+  --subtle: #576374;
+  --accent: #1154bf;
+  --accent-bg: #c1d6f5;
+  --selection-line: #1154bf;
+  --folder: #184996;
+  --tree-guide: #b0c6e7;
+  --terminal: #f3f6fb;
+  --terminal-text: #263449;
+  --detail: #355c75;
+}
+body[data-ui-theme="amber"]:not(.light),
+.ui-theme-preview[data-preview-theme="amber"][data-preview-brightness="dark"] {
+  --rail: #221a13;
+  --bg: #261d15;
+  --sidebar-surface: #30261d;
+  --panel: #2b2219;
+  --panel2: #3a2e20;
+  --dialog-header: #30261d;
+  --line: #574327;
+  --control-line: #836433;
+  --control-bg: #1d150d;
+  --text: #eae0d1;
+  --muted: #cec4b6;
+  --subtle: #bcb2a4;
+  --accent: #ffc153;
+  --accent-bg: #5e3e18;
+  --selection-line: #ffc153;
+  --folder: #f8cc7f;
+  --tree-guide: #68502c;
+  --terminal: #1d150d;
+  --terminal-text: #eae0d1;
+  --detail: #e2a780;
+}
+body[data-ui-theme="amber"].light,
+.ui-theme-preview[data-preview-theme="amber"][data-preview-brightness="light"] {
+  --rail: #e5ded0;
+  --bg: #f3ede2;
+  --sidebar-surface: #ede7da;
+  --panel: #f0eade;
+  --panel2: #e8dfcf;
+  --dialog-header: #ede7da;
+  --line: #dcc8b1;
+  --control-line: #c9a683;
+  --control-bg: #f8f3e9;
+  --text: #382d22;
+  --muted: #53493e;
+  --subtle: #655c50;
+  --accent: #924500;
+  --accent-bg: #efd4a8;
+  --selection-line: #924500;
+  --folder: #723d0c;
+  --tree-guide: #d4bb9f;
+  --terminal: #f8f3e9;
+  --terminal-text: #382d22;
+  --detail: #794e37;
+}
+body[data-ui-theme="ice"]:not(.light),
+.ui-theme-preview[data-preview-theme="ice"][data-preview-brightness="dark"] {
+  --rail: #262e35;
+  --bg: #28323a;
+  --sidebar-surface: #374148;
+  --panel: #303a41;
+  --panel2: #3d4a51;
+  --dialog-header: #374148;
+  --line: #50616b;
+  --control-line: #6b8591;
+  --control-bg: #1b252d;
+  --text: #dce8ef;
+  --muted: #c3cfd6;
+  --subtle: #b3bec5;
+  --accent: #b8ecff;
+  --accent-bg: #3e5d71;
+  --selection-line: #b8ecff;
+  --folder: #c5ebf9;
+  --tree-guide: #5a6f79;
+  --terminal: #1b252d;
+  --terminal-text: #dce8ef;
+  --detail: #95bde9;
+}
+body[data-ui-theme="ice"].light,
+.ui-theme-preview[data-preview-theme="ice"][data-preview-brightness="light"] {
+  --rail: #e3eaed;
+  --bg: #f1f6f9;
+  --sidebar-surface: #edf3f6;
+  --panel: #eff4f7;
+  --panel2: #e2ecf1;
+  --dialog-header: #edf3f6;
+  --line: #c3d8e1;
+  --control-line: #95b9cb;
+  --control-bg: #f4f8fb;
+  --text: #273744;
+  --muted: #45535f;
+  --subtle: #586670;
+  --accent: #11638a;
+  --accent-bg: #c4deed;
+  --selection-line: #11638a;
+  --folder: #195472;
+  --tree-guide: #b2ccd9;
+  --terminal: #f4f8fb;
+  --terminal-text: #273744;
+  --detail: #435e7b;
+}
+body[data-ui-theme="sage"]:not(.light),
+.ui-theme-preview[data-preview-theme="sage"][data-preview-brightness="dark"] {
+  --rail: #21251e;
+  --bg: #242920;
+  --sidebar-surface: #30362b;
+  --panel: #2a3026;
+  --panel2: #373e30;
+  --dialog-header: #30362b;
+  --line: #4b553e;
+  --control-line: #697854;
+  --control-bg: #1a1d17;
+  --text: #dfe5d9;
+  --muted: #c5cbbf;
+  --subtle: #b3b9ae;
+  --accent: #bedb91;
+  --accent-bg: #465635;
+  --selection-line: #bedb91;
+  --folder: #cadeaa;
+  --tree-guide: #566347;
+  --terminal: #1a1d17;
+  --terminal-text: #dfe5d9;
+  --detail: #d9c391;
+}
+body[data-ui-theme="sage"].light,
+.ui-theme-preview[data-preview-theme="sage"][data-preview-brightness="light"] {
+  --rail: #e1e4db;
+  --bg: #f1f2eb;
+  --sidebar-surface: #eceee5;
+  --panel: #eef0e8;
+  --panel2: #e4e7db;
+  --dialog-header: #eceee5;
+  --line: #ccd4c1;
+  --control-line: #a9b898;
+  --control-bg: #f5f6f1;
+  --text: #30382a;
+  --muted: #4c5346;
+  --subtle: #5f6659;
+  --accent: #456625;
+  --accent-bg: #d4ddc3;
+  --selection-line: #456625;
+  --folder: #3e5627;
+  --tree-guide: #bfc9b1;
+  --terminal: #f5f6f1;
+  --terminal-text: #30382a;
+  --detail: #635934;
+}
+body[data-ui-theme="plum"]:not(.light),
+.ui-theme-preview[data-preview-theme="plum"][data-preview-brightness="dark"] {
+  --rail: #29232e;
+  --bg: #2d2533;
+  --sidebar-surface: #3b3240;
+  --panel: #342c3a;
+  --panel2: #43384a;
+  --dialog-header: #3b3240;
+  --line: #5b4964;
+  --control-line: #7e638c;
+  --control-bg: #211928;
+  --text: #e6deed;
+  --muted: #ccc4d3;
+  --subtle: #bbb3c2;
+  --accent: #e3acff;
+  --accent-bg: #593969;
+  --selection-line: #e3acff;
+  --folder: #e4bef9;
+  --tree-guide: #685374;
+  --terminal: #211928;
+  --terminal-text: #e6deed;
+  --detail: #e4aba6;
+}
+body[data-ui-theme="plum"].light,
+.ui-theme-preview[data-preview-theme="plum"][data-preview-brightness="light"] {
+  --rail: #ede8ef;
+  --bg: #f7f2f9;
+  --sidebar-surface: #f4eff6;
+  --panel: #f5f1f7;
+  --panel2: #eee6f1;
+  --dialog-header: #f4eff6;
+  --line: #dccde3;
+  --control-line: #c1a8cf;
+  --control-bg: #f9f5fb;
+  --text: #372b40;
+  --muted: #53485b;
+  --subtle: #665c6e;
+  --accent: #743d94;
+  --accent-bg: #e2ceec;
+  --selection-line: #743d94;
+  --folder: #5f3777;
+  --tree-guide: #d1bfdc;
+  --terminal: #f9f5fb;
+  --terminal-text: #372b40;
+  --detail: #774c58;
+}
+body[data-ui-theme="neon"]:not(.light),
+.ui-theme-preview[data-preview-theme="neon"][data-preview-brightness="dark"] {
+  --rail: #141623;
+  --bg: #171a2a;
+  --sidebar-surface: #212434;
+  --panel: #1c1f2f;
+  --panel2: #212f3c;
+  --dialog-header: #212434;
+  --line: #224e52;
+  --control-line: #237c73;
+  --control-bg: #0e1221;
+  --text: #d9e3f0;
+  --muted: #bdc6d4;
+  --subtle: #abb3c1;
+  --accent: #27ffd2;
+  --accent-bg: #133c5c;
+  --selection-line: #27ffd2;
+  --folder: #8befe3;
+  --tree-guide: #235f5f;
+  --terminal: #0e1221;
+  --terminal-text: #d9e3f0;
+  --detail: #d5a1cf;
+}
+body[data-ui-theme="neon"].light,
+.ui-theme-preview[data-preview-theme="neon"][data-preview-brightness="light"] {
+  --rail: #dde8e9;
+  --bg: #eef6f8;
+  --sidebar-surface: #e9f3f5;
+  --panel: #ebf5f7;
+  --panel2: #ddecee;
+  --dialog-header: #e9f3f5;
+  --line: #bdd9d8;
+  --control-line: #8cbbb9;
+  --control-bg: #f2f9fb;
+  --text: #292f44;
+  --muted: #464c5f;
+  --subtle: #596070;
+  --accent: #00685f;
+  --accent-bg: #bce3e7;
+  --selection-line: #00685f;
+  --folder: #174850;
+  --tree-guide: #aacdcc;
+  --terminal: #f2f9fb;
+  --terminal-text: #292f44;
+  --detail: #704371;
+}
+
+body :is(.menubar, .titlebar, .statusbar) { background: var(--rail); color: var(--text); }
+body :is(#connection-bar, .command-bar, .sidebar-header, .dialog-header) {
+  background: linear-gradient(105deg, var(--panel2), var(--panel) 65%);
+}
+body .sidebar { background: var(--sidebar-surface); }
+body .session-row:not(.online):not(.telnet) .session-symbol { color: var(--detail); }
+body .folder-heading .folder-icon svg { fill: color-mix(in srgb, var(--folder) 24%, transparent); }
+body :is(.terminal-tab.active, .split-tab-group.active, .split-tab-group .terminal-tab.active) {
+  background: var(--accent-bg); color: var(--text); border-color: var(--accent);
+  box-shadow: inset 0 3px var(--accent);
+}
+body #command-input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+body :is(.context-menu, .menu-popup, dialog) { background-color: var(--panel); color: var(--text); border-color: var(--control-line); }
+body[data-ui-theme="neon"]:not(.light) :is(.terminal-tab.active, #command-input:focus) {
+  filter: drop-shadow(0 0 2px #27ffd229);
+}
+body.light :is(.menu-popup, .context-menu, dialog.modal) {
+  background-color: var(--panel);
+  border-color: var(--control-line);
+}
+body[data-ui-theme="neon"]:not(.light) .connection-field:focus-within {
+  border-color: #419cff;
+}

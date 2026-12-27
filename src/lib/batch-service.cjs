@@ -235,6 +235,11 @@ function setupRejected(response){
 function rejected(response,group,preparing){
   return preparing?setupRejected(response):denied(response)||group.stopOnError&&commandError(response);
 }
+function setupResponse(group,index) {
+  if (index < group.setup.length) return true;
+  const kind = planTools().setupKind(group.commands[index]);
+  return kind === 'cisco' || kind === 'huawei';
+}
 function isCiscoEnable(command){
   const text=command.trim();
   // Only en/enable can be classified as enable. Avoid running unrelated
@@ -904,7 +909,7 @@ class BatchService{
     const tracked=quietCommand?null:trackResponse(offset,[
       text=>hasResponse(text,command,lastPrompt),
       text=>rejected(text,group,group.preparing),
-      ...(enabling?[setupRejected]:[])
+      enabling?setupRejected:commandError
     ],!!finalize);
     const deadlines=()=>[row.lastData+group.quietMs,
       initial&&!entered?started+Math.max(1500,group.quietMs):0,
@@ -965,7 +970,7 @@ class BatchService{
       // never into a username/password prompt, which a blank CR would submit.
       if(initial&&!entered&&!candidate(tail)&&!credentialPrompt(tail)&&performance.now()-row.lastData>=group.quietMs&&performance.now()-started>=Math.max(1500,group.quietMs)){this.sendLine(row,group);entered=true;nudgeAt=performance.now();}
       if(!initial&&fresh&&firstResponse===null&&(quietCommand?evidence.found||returned&&promptFresh:returned||tracked.test(0)))firstResponse=this.clock(row)-startedClock;
-      if(!initial&&firstResponse===null&&this.clock(row)-startedClock>=group.responseTimeoutMs){row.failureCode='FIRST_RESPONSE_TIMEOUT';throw new BatchFailure('입력한 명령만 표시되고 장비의 응답이 없습니다. 첫 응답 대기 시간이 초과되어 후속 명령을 중단했습니다.');}
+      if(!initial&&firstResponse===null&&this.clock(row)-startedClock>=group.responseTimeoutMs){row.failureCode='FIRST_RESPONSE_TIMEOUT';throw new BatchFailure('장비의 명령 처리 여부를 확인할 수 없습니다. 첫 응답 대기 시간이 초과되어 후속 명령을 중단했습니다.');}
       if(!fresh)return false;
       if(initial)return this.initialReady(row,group,tail,nudgeAt);
       // A device rejection must be reported even when a prompt came with it and
@@ -1041,6 +1046,8 @@ class BatchService{
       // Only reuse a command already checked for rejection on exactly this
       // sequence. Later bytes or changed secret material require rechecking.
       if(!initial&&responseSequence===row.sequence){
+        if (!enabling && !group.preparing && !group.stopOnError &&
+            (quietCommand ? commandError(response) : tracked.test(2))) row.continuedErrorAt ??= row.commandIndex;
         row.checkedResponse={offset,sequence:row.sequence,secrets:secretFingerprint(row.secrets)};
       }
       break;
@@ -1351,7 +1358,8 @@ class BatchService{
       &&checked.secrets===secretFingerprint(row.secrets))return;
     const response=clean(row.received.slice(previous.rawOffset));
     previous.output=this.redact(row,response);
-    if(rejected(response,group,index<=group.setup.length)){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
+    if (!group.stopOnError && commandError(response)) row.continuedErrorAt ??= previous.index;
+    if(rejected(response,group,setupResponse(group,index-1))){row.failureCode='DEVICE_COMMAND_ERROR';throw new BatchFailure('장비가 명령 오류 또는 권한 거부를 반환했습니다. 후속 명령을 중단했습니다.');}
   }
   async runRow(job,row,group){
     const profileId=randomUUID();row.startedAt=new Date().toISOString();this.setStatus(job,row,'connecting');row.phase='접속';row.received='';row.receivedBytes=0;row.decoder=new StringDecoder('utf8');row.tail=new TerminalTail();row.matcher=new PromptMatcher();row.sequence=0;row.lastData=performance.now();row.authPausedMs=0;row.authWaiting=false;row.settledLogin=false;row.promptContract=null;row.timings={};row.secrets=[];this.notify();
@@ -1413,7 +1421,7 @@ class BatchService{
             if(row.sequence===sequence)break;
           }
         }
-        const preparing=index<group.setup.length;
+        const preparing=setupResponse(group,index);
         row.phase=preparing?'연결 준비':'명령 응답';
         this.stopped(job,row);row.commandIndex=index+1+Number(!!group.enableCommand);const command=group.commands[index],offset=row.received.length,outputOffset=group.completion==='quiet'&&index>0?row.nextOutputOffset:this.outputOffset(row),mark=row.sequence;const startedAt=new Date().toISOString();
         if(group.completion!=='quiet'||index===0)this.notify();
@@ -1441,6 +1449,10 @@ class BatchService{
       // Report what actually happened: SmartNetwork-style settling can complete
       // a command, so the message must not claim every completion prompt was
       // verified when some finished on output stabilization.
+      if (row.continuedErrorAt) {
+        row.failureCode='DEVICE_COMMAND_CONTINUED';
+        throw new BatchFailure(row.continuedErrorAt+'번째 명령에서 장비 오류가 발생했습니다. 계속 실행 설정에 따라 목록 끝까지 전송했습니다. 결과를 확인해 주세요.');
+      }
       const settled=row.outputs.some(output=>output.timing?.completion==='quiet');
       this.setStatus(job,row,'success');row.message=(row.compatibilityFallback?'구형 호환으로 연결했습니다. ':'')+(group.completion==='quiet'||settled?'지정한 시간 동안 새 출력이 없어 완료로 처리했습니다.':'모든 명령의 완료 문구를 확인했습니다.');
     }catch(error){this.setStatus(job,row,job.cancelled?'cancelled':'error');row.message=job.cancelled?'작업을 취소했습니다.':row.outputError||row.connectionError||(error instanceof BatchFailure?error.message:'접속·로그인 또는 명령 실행을 완료하지 못했습니다. 뒤의 명령은 전송하지 않았습니다.');}

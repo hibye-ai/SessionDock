@@ -14,7 +14,7 @@ test('WindTerm export is a separate, non-submit action in the original settings 
     assert.equal(html.split('id="' + id + '"').length, 2, id);
     assert.ok(panel.includes('id="' + id + '"'), id);
   }
-  assert.match(panel, /id="export-sessions"[^]*?<button type="button" id="export-windterm" class="import-option"[^>]*>[^]*?WindTerm 파일 내보내기[^]*?user\.sessions[^]*?비밀번호·개인키/);
+  assert.match(panel, /id="export-sessions"[^]*?<button type="button" id="export-windterm" class="import-option"(?=[^>]*aria-label="WindTerm 파일 내보내기")(?=[^>]*aria-describedby="export-windterm-hint")[^>]*>[^]*?<strong>WindTerm user\.sessions<\/strong><p id="export-windterm-hint">WindTerm 종료 후 기존 파일 백업 · 비밀번호·개인키 제외<\/p>/);
   assert.match(panel, /id="session-data-result" role="status"/);
 });
 
@@ -107,7 +107,8 @@ test('Chromium: use the real settings dialog, CSS and handler with only syntheti
     if (e.code !== 'MODULE_NOT_FOUND' || !e.message.includes("'playwright'")) throw e;
     return t.skip('Playwright is not installed in this runner.');
   }
-  const browser = await chromium.launch({ headless: true });
+  const executablePath = process.env.SD_CHROMIUM;
+  const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, offline: true });
   page.setDefaultTimeout(4000);

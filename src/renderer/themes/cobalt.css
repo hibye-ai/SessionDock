@@ -1,0 +1,74 @@
+:root { --sd-theme-cobalt-ready: 1; }
+
+body[data-ui-theme="cobalt"]:not(.light) {
+  --rail: #0c1526;
+  --bg: #0e1a2e;
+  --sidebar-surface: #13213a;
+  --panel: #16263f;
+  --panel2: #213759;
+  --dialog-header: #101f36;
+  --line: #293d5b;
+  --control-line: #395171;
+  --control-bg: #0b182d;
+  --text: #eef4ff;
+  --muted: #b7c8e2;
+  --subtle: #94aacc;
+  --accent: #82b2ff;
+  --accent-strong: #215ce1;
+  --accent-bg: #183b78;
+  --accent-hover: #154bc6;
+  --selection-line: #5194ff;
+  --dock-preview: #4284ff46;
+  --success: #62e0b0;
+  --folder: #76a9ff;
+  --favorite: #ffca73;
+  --danger: #ff9097;
+  --danger-strong: #ba3244;
+  --broadcast: #ffca73;
+  --telnet: #ffb687;
+  --hover: #85adff1a;
+  --tree-guide: #344766;
+  --gutter-text: #8aa1c6;
+  --gutter-faint: #728bae;
+  --terminal: #081224;
+  --shadow: 0 8px 28px #02071680, 0 1px 4px #02071659;
+}
+
+body[data-ui-theme="cobalt"].light {
+  --rail: #e7eefb;
+  --bg: #edf3ff;
+  --sidebar-surface: #f0f5ff;
+  --panel: #f7faff;
+  --panel2: #e6effe;
+  --dialog-header: #edf3fd;
+  --line: #becdea;
+  --control-line: #778eb3;
+  --control-bg: #fff;
+  --text: #1e3150;
+  --muted: #40567a;
+  --subtle: #4d6489;
+  --accent: #235cb4;
+  --accent-strong: #2155bd;
+  --accent-bg: #dce9ff;
+  --accent-hover: #16469f;
+  --selection-line: #4274c9;
+  --dock-preview: #3978d830;
+  --success: #217456;
+  --folder: #2c62b0;
+  --favorite: #875411;
+  --danger: #9e2e43;
+  --danger-strong: #9e2e43;
+  --danger-bg: #ac2f401b;
+  --broadcast: #865312;
+  --broadcast-bg: #fff1d6;
+  --telnet: #965125;
+  --hover: #32599712;
+  --tree-guide: #bbcdeb;
+  --gutter-text: #4a628a;
+  --gutter-faint: #576c8f;
+  --terminal: #f6f9ff;
+  --terminal-text: #23344f;
+  --shadow: 0 8px 28px #203b6728, 0 1px 4px #203b671c;
+  --caption-hover: #32599719;
+  --caption-active: #32599729;
+}

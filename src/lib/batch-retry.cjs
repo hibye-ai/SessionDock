@@ -21,7 +21,8 @@ function failedSnapshot(job){
     const position=commandIndex-Number(!!row.enableAttempted);
     rows.push({id,groupIndex,host,port,commandIndex:position,message,
       completedSetup:row.completedSetup||0,enablePending:!!row.enablePending,
-      blocked:group.conflict>=0&&position>group.conflict+1,
+      continued:row.failureCode==='DEVICE_COMMAND_CONTINUED',
+      blocked:row.failureCode==='DEVICE_COMMAND_CONTINUED'||group.conflict>=0&&position>group.conflict+1,
       restartRequired:group.inline>=0&&position>group.inline,
       beforeSetup:position>0&&position===group.inline,
       changePending:position>0&&position===group.conflict+1,

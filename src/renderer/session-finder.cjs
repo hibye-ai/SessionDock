@@ -9,7 +9,12 @@ function matchesParts(value, prefix, target) {
 
 class SessionFinder {
   constructor(sessions) {
-    this.records = sessions.map(session => {
+    this.records = sessions.map(SessionFinder.record);
+  }
+  replace(index, session) {
+    this.records[index] = SessionFinder.record(session);
+  }
+  static record(session) {
       const protocol=session.protocol==='telnet'?'telnet':'ssh',host=session.host.toLowerCase(),name=session.name.toLowerCase();
       const authority=`${host.includes(':')?`[${host}]`:host}:${session.port||(protocol==='ssh'?22:23)}`;
       const user=session.username?`${session.username.toLowerCase()}@`:'';
@@ -22,7 +27,6 @@ class SessionFinder {
         text: `${name} ${host} ${suffix}`.toLowerCase(),
         normalized: labelKey(`${name} ${suffix}`)
       };
-    });
   }
   search(value,limit=12,protocol=null) {
     const query=value.trim().toLowerCase();if(!query)return {items:[],total:0,exactIds:[]};

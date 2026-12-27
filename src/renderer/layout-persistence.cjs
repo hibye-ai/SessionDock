@@ -32,7 +32,7 @@ function createLayoutPersistence({ api, onSaved = () => {} }) {
     return saved;
   }
   return {
-    readData: () => enqueue(() => api.bootstrap()), // older callers/tests
+    readData: token => enqueue(() => token ? api.bootstrap(token) : api.bootstrap()), // older callers/tests
     readLayout: () => enqueue(readLayout),
     save(patch) {
       const captured = structuredClone(patch);

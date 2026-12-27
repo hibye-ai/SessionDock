@@ -37,7 +37,6 @@
 .batch-options .check-label{align-self:end;min-height:28px}
 .batch-options .batch-fields>.check-label{grid-column:auto}
 .batch-fields>.batch-enable-toggle{align-self:end;min-height:28px}
-.batch-enable-password:has(input:disabled){opacity:.55}
 .batch-enable-toggle input:checked{accent-color:var(--accent)}
 
 .batch-input-action{position:relative;display:flex;align-items:center;min-width:0}

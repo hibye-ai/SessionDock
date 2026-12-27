@@ -1,0 +1,48 @@
+:root { --sd-theme-neon-ready: 1; }
+
+body[data-ui-theme="neon"]:not(.light) {
+  --rail: #000000;
+  --bg: #0c0c0c;
+  --sidebar-surface: #000000;
+  --panel: #0c0c0c;
+  --panel2: #1e1e22;
+  --dialog-header: #0e0e10;
+  --line: #1f1f24;
+  --control-line: #2a2a30;
+  --control-bg: #161618;
+  --text: #ededf0;
+  --muted: #a4a4ac;
+  --subtle: #8c8c94;
+  --accent: #419cff;
+  --accent-strong: #0064e1;
+  --accent-bg: rgba(65, 156, 255, 0.16);
+  --accent-hover: #1473ec;
+  --selection-line: rgba(65, 156, 255, 0.38);
+  --dock-preview: rgba(10, 132, 255, 0.22);
+  --success: #32d74b;
+  --folder: #6aa3e8;
+  --favorite: #f5b942;
+  --danger: #ff453a;
+  --danger-strong: #d9382e;
+  --danger-bg: rgba(255, 69, 58, 0.16);
+  --broadcast: #ffb340;
+  --broadcast-bg: rgba(255, 159, 10, 0.16);
+  --telnet: #ffb340;
+  --hover: rgba(255, 255, 255, 0.065);
+  --tree-guide: transparent;
+  --gutter-text: #7a7a82;
+  --gutter-faint: #5c5c64;
+  --terminal: #0c0c0c;
+  --terminal-text: #dadada;
+  --shadow: 0 20px 56px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+body[data-ui-theme="neon"].light {
+  --rail: #e4eeeb;
+  --sidebar-surface: #edf6f3;
+  --panel: #f4f9f8;
+  --accent: #006454;
+  --accent-strong: #006454;
+  --accent-bg: #d6f6eb;
+  --accent-hover: #005144;
+}

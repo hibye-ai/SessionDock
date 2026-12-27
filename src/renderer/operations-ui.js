@@ -136,7 +136,7 @@ export function installOperationsUI(ctx) {
     document.body.append(element);
     let opener = null, cleaned = true, operation = 0;
     const view = { element, form, body, footer, error, status, busy: false, cancellable: false, generation: 0,
-      focus: () => closeButton.focus(), onClose: () => {}, sync: () => {},
+      focus: () => closeButton.focus(),
       nextFocus: null,
       setError(value) {
         error.textContent = value ? errorText(value) : '';
@@ -151,10 +151,10 @@ export function installOperationsUI(ctx) {
       },
       cleanup() {
         if (cleaned) return;
-        cleaned = true; view.generation++; view.onClose();
+        cleaned = true; view.generation++; view.onClose?.();
         if (view.busy && view.cancellable) {
           operation++; view.busy = false; controls.disabled = false; closeButton.disabled = false;
-          element.setAttribute('aria-busy', 'false'); view.sync();
+          element.setAttribute('aria-busy', 'false'); view.sync?.();
         }
       },
       close() {
@@ -171,7 +171,7 @@ export function installOperationsUI(ctx) {
         finally {
           if (ticket === operation) {
             view.busy = false; controls.disabled = false; closeButton.disabled = false;
-            element.setAttribute('aria-busy', 'false'); view.sync();
+            element.setAttribute('aria-busy', 'false'); view.sync?.();
             if (element.open && view.nextFocus && !view.nextFocus.matches(':disabled')) view.nextFocus.focus();
             else if (element.open && (!element.contains(document.activeElement) || document.activeElement === element || document.activeElement.matches(':disabled'))) view.focus();
             view.nextFocus = null;
@@ -232,7 +232,7 @@ export function installOperationsUI(ctx) {
   credentialSidebar.append(label('공통 계정', credentialList), credentialTools);
   const credentialEditor = node('div', 'operations-editor');
   const credentialFields = {
-    name: input('name', 'text', { maxLength: 256, required: true, autocomplete: 'off', placeholder: '예시 공통 계정 1' }),
+    name: input('name', 'text', { maxLength: 256, required: true, autocomplete: 'off' }),
     username: input('username', 'text', { maxLength: 256, autocomplete: 'off' }),
     authType: select('authType', AUTH_TYPES),
     privateKeyPath: input('privateKeyPath', 'text', { maxLength: 4096, autocomplete: 'off' }),
@@ -644,7 +644,7 @@ export function installOperationsUI(ctx) {
   const workspaceList = select('workspaceList', []); workspaceList.size = 11; workspaceList.id = 'operations-workspace-list';
   const reloadWorkspaces = button('새로고침', 'workspace-refresh');
   const workspaceSidebar = node('div', 'operations-list-panel'); workspaceSidebar.append(label('저장한 작업공간', workspaceList), reloadWorkspaces);
-  const workspaceName = input('workspaceName', 'text', { maxLength: 256, required: true, autocomplete: 'off', placeholder: '예시 작업공간 1' });
+  const workspaceName = input('workspaceName', 'text', { maxLength: 256, required: true, autocomplete: 'off' });
   const workspaceDetails = node('div', 'operations-workspace-details');
   const workspaceEditor = node('div', 'operations-editor');
   const workspaceTools = node('div', 'operations-toolbar');

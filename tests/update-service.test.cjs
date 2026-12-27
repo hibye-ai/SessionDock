@@ -36,6 +36,62 @@ function prepareRuntime(runtime) {
   else { fs.mkdirSync(runtime, {recursive:true}); fs.copyFileSync(testPython, path.join(runtime, path.basename(testPython))); }
 }
 
+test('long Windows installation preserves isolated updater and automation runtime', {
+  skip: process.platform !== 'win32'
+}, async t => {
+  const { pythonLaunchPath } = require('../src/lib/windows-system-tools.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-python-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const installDir = path.join(dir, '한글 공백', 'a'.repeat(100), 'b'.repeat(100));
+  const runtime = path.join(installDir, 'resources', 'python-runtime');
+  const helpers = path.join(installDir, 'resources', 'automation');
+  prepareRuntime(runtime);
+  fs.cpSync(path.resolve('assets/automation'), helpers, { recursive: true });
+  const python = path.join(runtime, 'python.exe');
+  assert.ok(python.length >= 260);
+  const status = await runWorker(python, path.join(helpers, 'update_helper.py'), 'pending', { installDir });
+  assert.deepEqual(status, { pending: false });
+
+  const script = path.join(dir, 'check.py');
+  fs.writeFileSync(script, [
+    'import ctypes, hashlib, os, ssl, sys',
+    'assert sys.flags.isolated and sys.flags.no_site',
+    'assert len(sys.path) == 2 and all(os.path.samefile(os.path.dirname(sys.executable),',
+    '    os.path.dirname(p) if p.endswith(".zip") else p) for p in sys.path)'
+  ].join('\n'));
+  const result = require('node:child_process').spawnSync(pythonLaunchPath(python),
+    ['-I', '-S', '-u', path.join(helpers, 'python_bridge.py'), script],
+    { cwd: dir, input: '{"id":1}\n', encoding: 'utf8', windowsHide: true, timeout: 15000 });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  assert.equal(JSON.parse(result.stdout).method, 'done');
+
+  // The temporary install worker schedules the *installed* pythonw.exe.
+  // Both the CreateProcess image and CPython's argv[0] need the long name.
+  const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-update-'));
+  t.after(() => fs.rmSync(owned, { recursive: true, force: true, maxRetries: 3 }));
+  const user = path.join(dir, 'profile');
+  fs.mkdirSync(user);
+  fs.writeFileSync(path.join(owned, '.sessiondock-update-owner.json'), JSON.stringify({ token: 'a'.repeat(64) }));
+  const schedule = [
+    'import importlib.util, sys',
+    'spec = importlib.util.spec_from_file_location("helper", sys.argv[1])',
+    'helper = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(helper)',
+    'helper.schedule_cleanup({"installDir":sys.argv[2], "userDataDir":sys.argv[3]}, {"root":sys.argv[4], "token":"a"*64})'
+  ].join('\n');
+  const installer = require('node:child_process').spawnSync(testPython,
+    ['-I', '-S', '-B', '-c', schedule, path.resolve('assets/automation/update_helper.py'), installDir, user, owned],
+    { encoding: 'utf8', windowsHide: true, timeout: 15000 });
+  assert.equal(installer.status, 0, installer.stderr || installer.error?.message);
+  const pending = path.join(user, 'update-cleanup-pending.json');
+  const deadline = Date.now() + 15000;
+  while ((fs.existsSync(owned) || fs.existsSync(pending)) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(!fs.existsSync(owned) && !fs.existsSync(pending));
+  assert.ok(fs.existsSync(user) && fs.existsSync(python));
+});
+
 test('numeric version comparison uses arbitrary precision', () => {
   assert.equal(compareVersions('0.1.40', '0.1.4'), 1);
   assert.equal(compareVersions('900719925474099300000.0.0', '900719925474099299999.0.0'), 1);
@@ -250,6 +306,39 @@ test('close aborts stage, waits for worker completion, and removes only owned ro
   finish(); await assert.rejects(stage, /변경/); await close;
   assert.equal(fs.existsSync(root),false); assert.equal(fs.existsSync(other),true);
   assert.equal(service.status().prepared,false); assert.equal(service.ownedRoots.size,0);
+});
+
+test('Electron removes the physical staged app.asar on close or invalidation, not other update folders', async t => {
+  const filename = require.resolve('../src/lib/update-service.cjs');
+  const localRequire = require('node:module').createRequire(filename);
+  const load = require('node:vm').compileFunction(fs.readFileSync(filename, 'utf8'), ['module', 'require', 'process'], {filename});
+  const serviceModule = {};
+  const virtualRemovals = [];
+  load(serviceModule, name => {
+    if (name === 'original-fs') return fs;
+    if (name === 'node:fs/promises') return {...fs.promises, rm: async root => { virtualRemovals.push(root); }};
+    return localRequire(name);
+  }, {...process, versions:{...process.versions, electron:require('../package.json').devDependencies.electron}});
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-cleanup-'));
+  t.after(() => fs.rmSync(temp, {recursive:true, force:true}));
+  const unrelated = path.join(temp, 'sessiondock-update-other');
+  fs.mkdirSync(unrelated);
+  fs.writeFileSync(path.join(unrelated, 'app.asar'), 'keep');
+  for (const action of ['close', 'invalidate']) {
+    const service = new serviceModule.exports.UpdateService({currentVersion:'0.2.2'});
+    const root = path.join(temp, action);
+    const resources = path.join(root, 'stage', 'payload', 'resources');
+    fs.mkdirSync(resources, {recursive:true});
+    fs.writeFileSync(path.join(resources, 'app.asar'), 'staged');
+    service.ownedRoots.add(root);
+    service.preparedRoot = root;
+    service.discardRoot(unrelated);
+    if (action === 'invalidate') service.invalidate();
+    await service.close();
+    assert.equal(fs.existsSync(root), false, action);
+    assert.equal(fs.readFileSync(path.join(unrelated, 'app.asar'), 'utf8'), 'keep');
+  }
+  assert.deepEqual(virtualRemovals, []);
 });
 
 test('close removes a prepared root and blocks subsequent work', async () => {

@@ -29,15 +29,16 @@
     "@xterm/xterm": "^6.0.0",
     "iconv-lite": "0.7.3",
     "saxes": "^6.0.0",
-    "ssh2": "^1.17.0"
+    "ssh2": "^2.0.0"
   },
   "devDependencies": {
-    "@electron/fuses": "1.8.0",
-    "electron": "44.9.3",
+    "@electron/fuses": "2.1.3",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0",
-    "esbuild": "^0.25.0",
-    "playwright": "^1.56.0",
-    "glob": "14.0.6"
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "glob": "15.0.16",
+    "resedit": "3.1.1"
   },
   "build": {
     "appId": "local.sessiondock.app",
@@ -65,6 +66,39 @@
       "package.json",
       "node_modules/**/*",
       "!src/renderer/app.js",
+      "!src/renderer/advanced-terminal-ui.js",
+      "!src/renderer/batch-export-feedback.cjs",
+      "!src/renderer/batch-ui.js",
+      "!src/renderer/command-privacy.cjs",
+      "!src/renderer/connection-choice.cjs",
+      "!src/renderer/context-utils.cjs",
+      "!src/renderer/font-picker.js",
+      "!src/renderer/ime-composition.js",
+      "!src/renderer/layout-persistence.cjs",
+      "!src/renderer/operations-ui.js",
+      "!src/renderer/password-visibility.js",
+      "!src/renderer/reconnect-policy.cjs",
+      "!src/renderer/semantic-color-addon.js",
+      "!src/renderer/session-data-feedback.cjs",
+      "!src/renderer/session-finder.cjs",
+      "!src/renderer/session-tree-model.cjs",
+      "!src/renderer/shortcut-capture.cjs",
+      "!src/renderer/shortcut-settings.cjs",
+      "!src/renderer/split-tab-bar.js",
+      "!src/renderer/split-tabs.cjs",
+      "!src/renderer/terminal-color-presets.cjs",
+      "!src/renderer/terminal-colors.cjs",
+      "!src/renderer/terminal-compatibility.cjs",
+      "!src/renderer/terminal-dock-ui.js",
+      "!src/renderer/terminal-gutter-addon.js",
+      "!src/renderer/terminal-gutter-metadata.js",
+      "!src/renderer/terminal-resource-manager.js",
+      "!src/renderer/terminal-screen-repaint.cjs",
+      "!src/renderer/terminal-stream-controller.js",
+      "!src/renderer/themes/theme-runtime.js",
+      "!src/renderer/unslop-navigation.js",
+      "!src/renderer/update-error-feedback.cjs",
+      "!src/renderer/windterm-export-ui.js",
       "!assets/python-runtime/**/*",
       "!assets/automation/**/*",
       "!node_modules/@xterm/*/lib/**/*",
@@ -77,8 +111,9 @@
       "!node_modules/ssh2/.eslintrc.js",
       "!node_modules/ssh2/SFTP.md",
       "!node_modules/ssh2/install.js",
-      "!node_modules/ssh2/util/build_pagent.bat",
-      "!node_modules/ssh2/util/pagent.c",
+      "!node_modules/ssh2/lib/protocol/crypto/build{,/**/*}",
+      "!node_modules/ssh2/lib/protocol/crypto/src{,/**/*}",
+      "!node_modules/ssh2/lib/protocol/crypto/binding.gyp",
       "!node_modules/bcrypt-pbkdf/CONTRIBUTING.md",
       "!node_modules/safer-buffer/Porting-Buffer.md",
       "!node_modules/tweetnacl/PULL_REQUEST_TEMPLATE.md",
@@ -132,12 +167,12 @@
   },
   "overrides": {
     "semver@7.x": "7.8.6",
-    "global-agent": "4.1.3",
-    "tar": "8.1.5",
+    "global-agent": "4.1.11",
+    "tar": "8.2.2",
     "app-builder-lib@26.18.0": {
-      "minimatch@^10.2.5": "11.0.11",
+      "minimatch@^10.2.5": "11.0.28",
       "@electron/universal@2.0.3": {
-        "minimatch@^9.0.3": "11.0.11"
+        "minimatch@^9.0.3": "11.0.28"
       }
     },
     "@electron/asar@3.4.1": {
@@ -148,8 +183,8 @@
     }
   },
   "allowScripts": {
-    "electron@44.9.3": true,
-    "esbuild@0.25.12": true,
-    "ssh2@1.17.0": true
+    "esbuild@0.28.2": true,
+    "ssh2@2.0.0": true,
+    "electron-winstaller@5.4.0": false
   }
 }

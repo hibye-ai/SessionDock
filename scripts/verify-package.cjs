@@ -12,16 +12,21 @@ const archive=path.join(packagedDirectory(),'resources/app.asar');
 const unpackedRoot=`${archive}.unpacked`;
 const reviewedAssets=verifyReviewedAssets(archive);
 const archiveEntries=new Set(asar.listPackage(archive).map(file=>file.replaceAll('\\','/').replace(/^\/+/,'')));
-const excludedDevelopmentFiles=['node_modules/ssh2/.eslintignore','node_modules/ssh2/.eslintrc.js','node_modules/ssh2/SFTP.md','node_modules/ssh2/install.js','node_modules/ssh2/util/build_pagent.bat','node_modules/ssh2/util/pagent.c','node_modules/bcrypt-pbkdf/CONTRIBUTING.md','node_modules/safer-buffer/Porting-Buffer.md','node_modules/tweetnacl/PULL_REQUEST_TEMPLATE.md','node_modules/saxes/saxes.js.map','node_modules/xmlchars/xml/1.0/ed4.js.map','node_modules/xmlchars/xml/1.0/ed5.js.map','node_modules/xmlchars/xml/1.1/ed2.js.map','node_modules/xmlchars/xmlchars.js.map','node_modules/xmlchars/xmlns/1.0/ed3.js.map'];
+const excludedDevelopmentFiles=['node_modules/ssh2/.eslintignore','node_modules/ssh2/.eslintrc.js','node_modules/ssh2/SFTP.md','node_modules/ssh2/install.js','node_modules/ssh2/util/pagent.exe','node_modules/ssh2/lib/protocol/crypto/binding.gyp','node_modules/ssh2/lib/protocol/crypto/src/binding.cc','node_modules/bcrypt-pbkdf/CONTRIBUTING.md','node_modules/safer-buffer/Porting-Buffer.md','node_modules/tweetnacl/PULL_REQUEST_TEMPLATE.md','node_modules/saxes/saxes.js.map','node_modules/xmlchars/xml/1.0/ed4.js.map','node_modules/xmlchars/xml/1.0/ed5.js.map','node_modules/xmlchars/xml/1.1/ed2.js.map','node_modules/xmlchars/xmlchars.js.map','node_modules/xmlchars/xmlns/1.0/ed3.js.map'];
 for(const file of excludedDevelopmentFiles){
   assert(!archiveEntries.has(file),`Excluded development file remains in ASAR: ${file}`);
   assert.throws(()=>asar.extractFile(archive,path.normalize(file)),undefined,`Excluded development file can be extracted: ${file}`);
   assert(!fs.existsSync(path.join(unpackedRoot,file)),`Excluded development file remains unpacked: ${file}`);
 }
-for(const file of ['node_modules/ssh2/util/pagent.exe','node_modules/tweetnacl/AUTHORS.md','node_modules/ssh2/lib/agent.js','node_modules/ssh2/lib/protocol/constants.js','node_modules/ssh2/lib/protocol/crypto.js'])assert(asar.extractFile(archive,path.normalize(file)).length,`Required packaged runtime file is missing: ${file}`);
+assert(![...archiveEntries].some(file=>file.startsWith('node_modules/ssh2/lib/protocol/crypto/build/')), 'Unexpected native SSH build in ASAR');
+assert(!fs.existsSync(path.join(unpackedRoot,'node_modules/ssh2/lib/protocol/crypto/build')), 'Unexpected unpacked native SSH build');
+for(const file of ['node_modules/ssh2/lib/index.js','node_modules/ssh2/lib/protocol/crypto/poly1305.js','node_modules/tweetnacl/AUTHORS.md','node_modules/ssh2/lib/agent.js','node_modules/ssh2/lib/protocol/constants.js','node_modules/ssh2/lib/protocol/crypto.js'])assert(asar.extractFile(archive,path.normalize(file)).length,`Required packaged runtime file is missing: ${file}`);
 const additionalFiles=['src/lib/windterm-folders.cjs','src/lib/terminal-appearance.cjs','src/lib/system-fonts.cjs','src/lib/interaction-settings.cjs','src/lib/windterm-import.cjs','src/renderer/context-utils.cjs','src/lib/shared-sessions.cjs','src/renderer/session-tree-model.cjs','src/renderer/session-finder.cjs','src/renderer/terminal-gutter-addon.js'];
 const files=['src/main.cjs','src/preload.cjs','src/lib/session-store.cjs','src/lib/securecrt-import.cjs','src/lib/ssh-service.cjs','src/lib/telnet-service.cjs','src/lib/connection-service.cjs','src/lib/terminal-output.cjs','src/lib/terminal-encoding.cjs','src/lib/logging-settings.cjs','src/lib/connection-address.cjs','src/lib/layout-settings.cjs','src/renderer/reconnect-policy.cjs','src/renderer/index.html','src/renderer/desktop.css','src/renderer/terminal-colors.cjs','src/renderer/semantic-color-addon.js','src/renderer/bundle.js'];
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+files.push('src/lib/ui-themes.cjs','src/renderer/unslop-polish.css',
+  'src/renderer/themes/cobalt.css','src/renderer/themes/amber.css','src/renderer/themes/ice.css',
+  'src/renderer/themes/sage.css','src/renderer/themes/plum.css','src/renderer/themes/neon.css');
 files.push('src/lib/atomic-rename.cjs','assets/xterm-webgl-cursor-patch.json');
 files.push('src/lib/service-shutdown.cjs','assets/ssh2-window-patch.json');
 files.push('src/renderer/terminal-docking.cjs', 'src/renderer/terminal-dock-ui.js');
@@ -32,7 +37,20 @@ files.push(...additionalFiles,'src/lib/automation-service.cjs','src/lib/automati
 for(const file of fs.readdirSync(path.resolve('src'),{recursive:true}).map(file=>'src/'+file.replaceAll('\\','/'))){
   if(file!=='src/renderer/app.js'&&fs.statSync(path.resolve(file)).isFile()&&!files.includes(file))files.push(file);
 }
-for(const file of files)assert.equal(hash(asar.extractFile(archive,path.normalize(file))),hash(fs.readFileSync(path.resolve(file))),`Packaged source differs: ${file}`);
+// Only explicitly excluded inputs of the verified bundle may be absent.
+const rendererBuild = require('esbuild').buildSync({
+  entryPoints: ['src/renderer/app.js'], bundle: true, platform: 'browser',
+  outfile: 'src/renderer/bundle.js', minify: true, charset: 'utf8',
+  legalComments: 'eof', write: false, metafile: true
+});
+assert.equal(hash(rendererBuild.outputFiles[0].contents), hash(fs.readFileSync('src/renderer/bundle.js')), 'Stale renderer bundle');
+const bundledOnly = new Set(require('../package.json').build.files
+  .filter(pattern => pattern.startsWith('!src/renderer/')).map(pattern => pattern.slice(1)));
+for (const file of bundledOnly) {
+  assert(Object.hasOwn(rendererBuild.metafile.inputs, file), 'Excluded file missing from bundle inputs: ' + file);
+  assert(!archiveEntries.has(file), 'Duplicate renderer source: ' + file);
+}
+for(const file of files.filter(file => !bundledOnly.has(file)))assert.equal(hash(asar.extractFile(archive,path.normalize(file))),hash(fs.readFileSync(path.resolve(file))),`Packaged source differs: ${file}`);
 const packaged=JSON.parse(asar.extractFile(archive,'package.json').toString());assert.equal(packaged.version,require('../package.json').version);
 const xtermCss='node_modules/@xterm/xterm/css/xterm.css';
 assert.equal(hash(asar.extractFile(archive,path.normalize(xtermCss))),hash(fs.readFileSync(path.resolve(xtermCss))),'Packaged xterm stylesheet differs');

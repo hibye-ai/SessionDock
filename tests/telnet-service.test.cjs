@@ -80,3 +80,80 @@ test('connection refusal emits sanitized failure and cancellation clears connect
   const service=new TelnetService({lookupSession:()=>({host:'127.0.0.1',port,protocol:'telnet'}),emit:e=>events.push(e),logDirectory:os.tmpdir()});
   service.connect('missing');await eventually(()=>events.some(e=>e.status==='error'));assert.equal(service.listConnections().length,0);await service.close();
 });
+
+async function interactiveTelnet(t, {waitForInitialSize=true,initial}={}) {
+  const received=[], events=[], sockets=new Set();
+  const server=net.createServer(socket=>{
+    sockets.add(socket);
+    socket.once('close',()=>sockets.delete(socket));
+    socket.on('error',()=>{});
+    socket.on('data',b=>received.push(b));
+    // Request size and terminal type together. The latter must not wait for layout.
+    socket.write(Buffer.from([255,253,31,255,253,24,255,250,24,1,255,240]));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const session={protocol:'telnet',host:'127.0.0.1',port:server.address().port,terminalType:'vt100'};
+  const service=new ConnectionService({waitForInitialSize,lookupSession:()=>session,emit:e=>events.push(e),ask:assert.fail,knownHosts:new Map()});
+  t.after(async()=>{
+    await service.close();
+    for(const s of sockets)s.destroy();
+    await new Promise(resolve=>server.close(resolve));
+  });
+  const {id}=service.connect('loopback',{cols:110,rows:30});
+  const resize=(cols,rows)=>service.resize(id,cols,rows);
+  if(initial)resize(...initial);
+  const sizes=()=>[...Buffer.concat(received).toString('latin1').matchAll(/\xff\xfa\x1f\x00(.)\x00(.)\xff\xf0/gs)]
+    .map(m=>[m[1].charCodeAt(0),m[2].charCodeAt(0)]);
+  await eventually(()=>events.some(e=>e.status==='connected')&&Buffer.concat(received).includes(Buffer.from('vt100')));
+  return {resize,sizes,disconnect:()=>service.disconnectAndWaitClosed(id)};
+}
+
+test('interactive Telnet negotiates immediately but sends the first measured grid only once',async t=>{
+  const {resize,sizes}=await interactiveTelnet(t);
+  assert.deepEqual(sizes(),[]);
+  assert.throws(()=>resize(0,44));
+  resize(144,44);
+  resize(144,44);
+  resize(96,32);
+  await eventually(()=>sizes().length>=2);
+  assert.deepEqual(sizes(),[[144,44],[96,32]]);
+});
+test('Telnet keeps a measurement that preceded negotiation',async t=>{
+  const {sizes}=await interactiveTelnet(t,{initial:[132,43]});
+  await eventually(()=>sizes().length>0);
+  assert.deepEqual(sizes(),[[132,43]]);
+});
+test('Telnet with no measured pane uses the caller size after a bounded wait and still resizes',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {resize,sizes}=await interactiveTelnet(t);
+  t.mock.timers.tick(999);
+  assert.deepEqual(sizes(),[]);
+  t.mock.timers.tick(1);
+  await eventually(()=>sizes().length>0);
+  resize(110,30);
+  resize(144,44);
+  await eventually(()=>sizes().length>=2);
+  assert.deepEqual(sizes(),[[110,30],[144,44]]);
+});
+test('closing Telnet before layout cancels the pending size announcement',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {disconnect,sizes}=await interactiveTelnet(t);
+  assert.equal(await disconnect(),true);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(sizes(),[]);
+});
+test('headless Telnet announces the provided dimensions immediately',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {sizes}=await interactiveTelnet(t,{waitForInitialSize:false});
+  await eventually(()=>sizes().length>0);
+  assert.deepEqual(sizes(),[[110,30]]);
+});
+
+test('desktop Telnet slow layout never leaks a provisional NAWS to a first-only relay',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {resize,sizes}=await interactiveTelnet(t,{waitForInitialSize:'required'});
+  t.mock.timers.tick(1400);
+  resize(144,44);
+  await eventually(()=>sizes().length>0);
+  assert.deepEqual(sizes(),[[144,44]]);
+});

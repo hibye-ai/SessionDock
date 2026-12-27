@@ -267,3 +267,51 @@ test('repeated retry restores original order only on fresh approval for the chos
   await start(full);
   assert.deepEqual(sent.slice(5),[[3000,...commands]]);
 });
+
+test('safety: a single explicit enable and matching option send only one transition',()=>{
+  const group = normalized(['enable'],{useEnable:true}).groups[0];
+  assert.equal(group.enableCommand,'enable');
+  assert.deepEqual(group.commands,[]);
+});
+
+for(const [mode,command] of [['cisco',paging],['huawei',huawei]]) {
+  test('safety: an inline '+mode+' paging rejection stops later writes',async t=>{
+    const {batchFixture} = require('../scripts/batch-fixture.cjs');
+    const peer = await batchFixture({protocol:'telnet',replyToCommand(line){
+      if(line===command)return '\r\n% Invalid input detected at marker.\r\ndevice# ';
+    }});
+    const service = new BatchService({autoTrustHostKey:true});
+    t.after(async()=>{await service.close();await peer.close();});
+    const plan = service.preview({groups:[{protocol:'telnet',name:'local',username:peer.username,
+      targets:peer.host+':'+peer.port,commands:['show clock',command,ordinary].join('\n'),
+      pagingMode:mode,quietMs:150,timeoutMs:2500,responseTimeoutMs:1200}]});
+    const {id} = service.start(plan.token,{password:peer.password});
+    await service.job.finished;
+    assert.deepEqual(peer.metrics.commands,['show clock',command]);
+    assert.equal(service.exportRows({jobId:id})[0].failureCode,'DEVICE_COMMAND_ERROR');
+  });
+}
+
+for(const completion of ['quiet','prompt']){
+  test('safety: continuing after an ordinary command error never reports success or retries the last command ('+completion+')',async t=>{
+    const {batchFixture}=require('../scripts/batch-fixture.cjs');
+    const peer=await batchFixture({protocol:'telnet',replyToCommand(line){
+      if(line==='show bad')return '\r\n% Invalid input detected at marker.\r\ndevice# ';
+    }});
+    const service=new BatchService({autoTrustHostKey:true});
+    t.after(async()=>{await service.close();await peer.close();});
+    const plan=service.preview({groups:[{protocol:'telnet',name:'local',username:peer.username,
+      targets:peer.host+':'+peer.port,commands:'show bad\nshow clock',stopOnError:false,
+      completion,quietMs:150,timeoutMs:2500,responseTimeoutMs:1200}]});
+    const {id}=service.start(plan.token,{password:peer.password});
+    await service.job.finished;
+    const [row]=service.exportRows({jobId:id});
+    assert.deepEqual(peer.metrics.commands,['show bad','show clock']);
+    assert.equal(row.status,'error');
+    assert.equal(row.failureCode,'DEVICE_COMMAND_CONTINUED');
+    assert.match(row.message,/1번째/);
+    const [failed]=service.job.failed.rows;
+    assert.ok(failed.blocked);
+    assert.throws(()=>retryPlan(service.job,{choices:[{id:failed.id,action:'resend'}]}),/다시 확인/);
+  });
+}

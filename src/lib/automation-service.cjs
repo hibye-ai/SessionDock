@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { pythonLaunchPath } = require('./windows-system-tools.cjs');
 const { performance } = require('node:perf_hooks');
 const { AutomationRegex, REGEX_LIMITS } = require('./automation-regex.cjs');
 const { createTerminalDecoder, normalizeTerminalEncoding } = require('./terminal-encoding.cjs');
@@ -134,7 +135,12 @@ function compileSteps(steps, budget = { count: 0 }, depth = 0) {
         if (step.waitFor !== undefined) out.waitFor = pattern(step.waitFor);
         out.timeoutMs = duration(step.timeoutMs); break;
       case 'waitFor': case 'capture': case 'expectSend':
-        out.pattern = pattern(step.pattern); out.timeoutMs = duration(step.timeoutMs);
+        // Older editors saved empty wait fields. They can be reopened for
+        // editing, but must never be published as a runnable replacement.
+        const blank = step.pattern === '' || step.pattern?.literal === '' ||
+          (step.pattern?.literal === undefined && step.pattern?.regex === '');
+        out.pattern = budget.editing && blank ? null : pattern(step.pattern);
+        out.timeoutMs = duration(step.timeoutMs);
         out.token = tokenName(step.token); out.includeMatch = step.includeMatch === true;
         if (step.type === 'expectSend') {
           out.text = boundedText(step.text, LIMITS.input); out.sendLine = step.sendLine === true;
@@ -562,7 +568,7 @@ class AutomationService {
   }
   _python(job, scriptPath) {
     this._assert(job);
-    const child = spawn(this.pythonExecutable, ['-I', '-S', '-u', this.bridgePath, scriptPath], {
+    const child = spawn(pythonLaunchPath(this.pythonExecutable), ['-I', '-S', '-u', this.bridgePath, scriptPath], {
       shell: false, windowsHide: true, detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe'], cwd: path.dirname(scriptPath)
     });
@@ -690,4 +696,10 @@ class AutomationService {
   }
 }
 
-module.exports = { AutomationService, LIMITS };
+// Validate recursively with the same bounded parser used for execution.
+// Return the original steps to the editor, never compiled matchers.
+function validateFlowSteps(steps, {editing = false, name} = {}) {
+  if (name !== undefined && !editing) boundedText(name, 256);
+  compileSteps(steps, {count:0, editing});
+}
+module.exports = { AutomationService, LIMITS, validateFlowSteps };

@@ -306,3 +306,26 @@ function copyReleaseGlobSupport(fixtureBuildRelease) {
     fs.copyFileSync(path.join(sourceScripts, ...parts), destination);
   }
 }
+
+test('build-only metadata reads the archive with the native interpreter and rejects a different product', async t => {
+  const root = temporary(t);
+  const source = path.join(root,'src');
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'main.cjs'), 'void 0;');
+  const archive = path.join(root, 'app.asar'), zip = path.join(root, 'SessionDock.zip');
+  const read = () => spawnSync(process.execPath, ['-e',
+    "process.stdout.write(require('./scripts/publish-portable.cjs').zipVersion(process.argv[1]))", zip, '--build-only'],
+    { cwd:path.resolve(__dirname,'..'), encoding:'utf8' });
+  for (const name of ['sessiondock','another-product']) {
+    fs.writeFileSync(path.join(source,'package.json'), JSON.stringify({name, version:'0.2.2', main:'main.cjs'}));
+    await require('@electron/asar').createPackage(source, archive);
+    const pack = spawnSync(testPython,['-I','-S','-c',
+      'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w") as z: z.write(sys.argv[2],"resources/app.asar")',zip,archive]);
+    assert.equal(pack.status,0);
+    const result=read();
+    if(name==='sessiondock') {
+      assert.equal(result.status,0,result.stderr);
+      assert.equal(result.stdout,'0.2.2');
+    } else assert.notEqual(result.status,0);
+  }
+});

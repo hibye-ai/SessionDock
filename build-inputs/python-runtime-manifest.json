@@ -1,12 +1,16 @@
 {
-  "version": "3.14.8",
-  "url": "https://www.python.org/ftp/python/3.14.8/python-3.14.8-embed-amd64.zip",
-  "archiveSha256": "a93abe456ab01bd96d7a085b3cdb6566b3063f4241360d114142fbdb07f0a310",
+  "version": "3.15.3",
+  "url": "https://www.python.org/ftp/python/3.15.3/python-3.15.3-embed-amd64.zip",
+  "archiveSha256": "7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50",
   "license": "assets/python-runtime/LICENSE.txt",
   "files": [
     {
+      "name": "build-details.json",
+      "sha256": "59012fe5076485de134ab17e26639e5dba5e1a975203d5dfa77a9a1d51b05602"
+    },
+    {
       "name": "libcrypto-3.dll",
-      "sha256": "75495fe0e079ab00d49be740d3c710a0b94e3f74f9648cb7cc9f768fc7f52319"
+      "sha256": "2e9c9fc7863e9eeb8bc5a75b6e149425fe89e55bd6215928daeedba495baa01a"
     },
     {
       "name": "libffi-8.dll",
@@ -14,11 +18,11 @@
     },
     {
       "name": "libssl-3.dll",
-      "sha256": "8957182a9c385bfd9f3f790921de2ddc614cf91f99edbed4e9e5446a46504e32"
+      "sha256": "bb341d208efc9bd568ee39200c7fe590057a4ffc08f1553978e11cd740e0caa9"
     },
     {
       "name": "libtommath.dll",
-      "sha256": "aaea8a20db7a7a96d4bef74ad724c4a02595a9c47659f6cbd6f145af0c97aa78"
+      "sha256": "c8174f43ffdc0c91e78b6a8673628868ad0ba0898f4e76e8ac41db0d2509950e"
     },
     {
       "name": "LICENSE.txt",
@@ -26,47 +30,51 @@
     },
     {
       "name": "pyexpat.pyd",
-      "sha256": "36d775e2c2fa5bbda86ddc7c6ea632414df04f7a403b9e17587c99088d29cd7b"
+      "sha256": "1ff75f11b2b81c0c4c8df05a14de21d4edc3ce5da25a96fc646f73fd02e43949"
     },
     {
       "name": "python.cat",
-      "sha256": "8d723cf908852e0ae02d6ad4451a0214ce7c7a09aa6d9a4a7fc48024583f8494"
+      "sha256": "72ca3e97418912763cb7a78c233818ab6ae26dbeaf0765d82154f1c40bb394d8"
     },
     {
       "name": "python.exe",
-      "sha256": "434b361fe0c5960d404974feed493db47f2603a1ace2574312104fbed0182c6f"
+      "sha256": "095bd96a1ed7aa196be8dfd6cee4d72b947e833c3688ae48a263dafd95aac88b"
     },
     {
       "name": "python3.dll",
-      "sha256": "f9acdbcf3383a52353f8d7db3cbda3d3701b1cf7ac3053985fdac766c29e7808"
+      "sha256": "ef21406ae119dc3515d67d59999e068c52bdf3bfc22105466ffd0b80d0cd8cbe"
     },
     {
-      "name": "python314.dll",
-      "sha256": "854fe7549eb4b2ac478935a38ae2ca1b774c6fdc3d87f0263fbd697ff86d7149"
+      "name": "python315.dll",
+      "sha256": "5990517d05a764d579667a78f7d140450b924315a2776861f2853e8b618b414d"
     },
     {
-      "name": "python314.zip",
-      "sha256": "dfa08b46ce09089b7e6bc139784d5609a07770bab66df8d37938ca9bd508e436"
+      "name": "python315.zip",
+      "sha256": "e9b5f0a2956b80047bf658b3048b1907f12ccbeb94321a3851c97d0ede80cc73"
     },
     {
-      "name": "python314._pth",
-      "sha256": "2ed7ccda80e9e28ab5877902a9a325586c8a7b7b3e6731d944565bee082e216c"
+      "name": "python315._pth",
+      "sha256": "c7f3432f90e8f04c78ff2cef76cf51e50a13ed922f0bcc63fa34aa4decc5770c"
+    },
+    {
+      "name": "python3t.dll",
+      "sha256": "62161ff98268788523a2cd5cb94b647d0d0cd2ad867f9320a7972f4318164007"
     },
     {
       "name": "pythonw.exe",
-      "sha256": "4e24680bce514188c85ae91323691dcb0364990da0d6319558519e50cbb5a43c"
+      "sha256": "dff6170e7140e502d2858d4adb06c07b42458093feae1372514ab2cf397c3697"
     },
     {
       "name": "select.pyd",
-      "sha256": "a341519a00befc3b86dfddf5938915fed52ded1ad5aab518c57d0b3c8969e835"
+      "sha256": "6aa944f87aef99f4d18f8cb08d500cfd3fea47024154170dcf738aea002e0a74"
     },
     {
       "name": "sqlite3.dll",
-      "sha256": "5c47df970d2e8cc41239754ff167056fcecb1089f876736e51dab5d89f980300"
+      "sha256": "2315ad5697237a82f2ff20be34325b09cbbb9b5d6d48c87105c859b8b6a80300"
     },
     {
       "name": "unicodedata.pyd",
-      "sha256": "0527fee5192ab4567451d1296533600661571f6ebf9e8f4e0f60b63a4a4fd2e8"
+      "sha256": "e1345238a5b416e81a316d823b3c6d464acbdcfc02fcda169278b3996fa6fcbc"
     },
     {
       "name": "vcruntime140.dll",
@@ -78,79 +86,79 @@
     },
     {
       "name": "winsound.pyd",
-      "sha256": "7681b4d88ac96763bb89f018d1c658feeca782d8bfc6d223b06d2ef125780579"
+      "sha256": "03ba267202cd39eddcb2c5ac63f8c5b6c0aa0ad392394f43b3d49dc49405d54d"
     },
     {
       "name": "_asyncio.pyd",
-      "sha256": "58b3e50104db6bf9d76e3d8106f9f477d34109a887d547ee086b0289e6a4e224"
+      "sha256": "c2ca9d043c5c278e77fd3554c0e4523704b36727a296efa9e9ec1a753c32e5b1"
     },
     {
       "name": "_bz2.pyd",
-      "sha256": "b02f580daa0b390b2228d2a8186ef119be658c89cc64d0bd909550786ed993f2"
+      "sha256": "738184ad0872066e38ef549600b1f49459f38e6b9b4af564312ca3cc150cd3bd"
     },
     {
       "name": "_ctypes.pyd",
-      "sha256": "b96680c6bcad9e9403711ec0977866325e8e5aab93b56e83c3df6280ae72a82a"
+      "sha256": "6262ce6ec412f061dbd832d60f8e50108a62a781270b8dc32d99ce1ea9943ead"
     },
     {
       "name": "_decimal.pyd",
-      "sha256": "196c42414c16e804874988783b8a356bf1d012d32e99efbc6e360e94920c46ec"
+      "sha256": "925c12b304e2ace8bbcb4c2b6a11dc4b9278923d06318333d9be4e61f3177815"
     },
     {
       "name": "_elementtree.pyd",
-      "sha256": "31aff8dca815a05904b5d3020fbdd5bdb596b6a07a36f31728996f28e06dab24"
+      "sha256": "09a26609ec66a1115dbc09f534b8bda893fe82e1cb4308c4270fd75ad0f1b77c"
     },
     {
       "name": "_hashlib.pyd",
-      "sha256": "5dee7b9fff3e6d0abe20601b9e62f3a14cd048167ee0b80781131dc81dec9469"
+      "sha256": "a0efb349afd22dae1f68131d4df4a725e776da6d3e066a4b79f1723df9b9e719"
     },
     {
       "name": "_lzma.pyd",
-      "sha256": "9099ef451fe61d8feef9e02894902b88fdc8ee404e3f8b7412b150878c973803"
+      "sha256": "efad2ef0f3497e6a19936d5fd035c0977f18af0631a93a1c62c0675c0f8d93d7"
     },
     {
       "name": "_multiprocessing.pyd",
-      "sha256": "18041441b3f558925f903bc7af644a4d84b1cd746a4998748b4fffd82e767a6b"
+      "sha256": "3f99b330a1baecb921e174c07aaffc448fd3c9b30d6e47dbd28f74524528866a"
     },
     {
       "name": "_overlapped.pyd",
-      "sha256": "eca5d3df23b762c846801194b6c971aae4eb288e1fc2914752b3a6c2df5aebfb"
+      "sha256": "c2fa6278d8b6014e247639ab17498a38d8e2032dc46eb4ddb700d0f798e36b98"
     },
     {
       "name": "_queue.pyd",
-      "sha256": "1e2e1ede7eeaf30a80ece546420dec67a02716e25d3a7c638e4deb0c21e973a1"
+      "sha256": "dfa0e01949d00e68d254fd7ac7c56c120ffd6a6bd5f6cdf90c492536d7530212"
     },
     {
       "name": "_remote_debugging.pyd",
-      "sha256": "0497ee6846cd92419ada56c091ab675ab6896ad3bfdcf88eec4dcda2cdfd5a4d"
+      "sha256": "299606fd39406dfc5741e774adca9b99ddda8dd7602c5d331e48005a4ab62fd1"
     },
     {
       "name": "_socket.pyd",
-      "sha256": "18a77c4e1f4a71ca60b9dbbba809e98cd324f3e1470d091689b87754a8c65588"
+      "sha256": "09d85f9530fa065769ed2b3727a24ce2e1730ffc36edc9c34b5dce992ea5c12e"
     },
     {
       "name": "_sqlite3.pyd",
-      "sha256": "e69caeadb409777bce26f78622653558bbb86f08479b412399eaa0e6fd1e44f1"
+      "sha256": "7abd8f7a36dee3d29cb7d1c8ae3cf5afd0523eed7fa7be775bc0ec493c55b73e"
     },
     {
       "name": "_ssl.pyd",
-      "sha256": "49df86fe76ed8fd97bb11a485286b49f5f5ebe953383648976a39c9de6f0524d"
+      "sha256": "3c4a35934438a29b92727e8a5d76fcde0b6c77715bdb7203e6f30727a0dd0e6e"
     },
     {
       "name": "_uuid.pyd",
-      "sha256": "7e2cdd954b44b1be1fac1c354f774dab5f5becfce59688e62338427b125c62bf"
+      "sha256": "5465c1a14d2e9bbbf678a3684f339cfc68c3748dfa6935e64e1e9c7983d8e1de"
     },
     {
       "name": "_wmi.pyd",
-      "sha256": "5366924c1c96d9c9f82f95967fbf73244d4b4930f39103d7e7ba2b01046e0a46"
+      "sha256": "8faef6a352e451dc680c4ca7b38897543e6681a058a7af8b1530edb8926165c5"
     },
     {
       "name": "_zoneinfo.pyd",
-      "sha256": "cdf82faa904e557b847a0ac6e97b4274945615fdbd319a28bcaa1f70f740636f"
+      "sha256": "0e75ec768254520242a12c75ef0c19a15f3d2237cf0d8ac1aef28297a0e78f4b"
     },
     {
       "name": "_zstd.pyd",
-      "sha256": "526d977236cc63895902977f216bf3ca93a4233489240656b295eafb6f518d07"
+      "sha256": "6dd0be3d0b17fe0433207884f5380a8431ce1ca0918b67943d48a65dac7261a1"
     }
   ]
 }

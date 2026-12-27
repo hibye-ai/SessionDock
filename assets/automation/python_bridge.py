@@ -11,12 +11,20 @@ No credential injection, connection selection, connect, imports from the script'
 directory or autorun. User scripts have ordinary local Python filesystem access.
 """
 
+import os
+import sys
+
+# CPython strips the extended prefix from the embedded ._pth directory.
+# Keep the same isolated search locations and order, including the stdlib ZIP.
+if sys.platform == 'win32' and sys.flags.isolated and sys.executable.startswith('\\\\?\\'):
+    _runtime = os.path.dirname(sys.executable)
+    _plain = '\\\\' + _runtime[8:] if _runtime.startswith('\\\\?\\UNC\\') else _runtime[4:]
+    sys.path[:] = [_runtime if entry == _plain else entry for entry in sys.path]
+
 import builtins
 import io
 import json
 import math
-import os
-import sys
 import types
 
 

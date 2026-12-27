@@ -667,7 +667,7 @@ test('Graphite Teal is confined to dark chrome and retains the light and termina
   assert.equal(dark['--broadcast'] ?? root['--broadcast'], '#e2bd62');
   assert.equal(dark['--broadcast-bg'] ?? root['--broadcast-bg'], '#e2bd621c');
   assert.equal(declarations(blocks, '.terminal-workspace').background, 'var(--terminal-surface, var(--terminal))');
-  const stockBackdrop = blocks.find(block => block.selectors.startsWith('body:not(.light):not(:has(dialog[open]))') &&
+  const stockBackdrop = blocks.find(block => block.selectors.startsWith('body:not(.light):not(:has(> dialog[open]))') &&
     block.selectors.includes('.terminal-workspace') && block.body.includes('style(--terminal-surface:'));
   assert.ok(stockBackdrop, 'only the dark opaque stock backdrop should be substituted');
   assert.match(stockBackdrop.selectors, /\.empty-workspace:not\(\.session-drop-target\)/);

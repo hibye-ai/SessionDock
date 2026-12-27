@@ -85,7 +85,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--subtle); opacity: 1; }
 textarea { resize: vertical; line-height: 1.6; }
 kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
-.hidden { display: none !important; }
+.hidden, button[hidden] { display: none !important; }
 .flex-spacer { flex: 1; }
 .tiny-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--subtle); flex-shrink: 0; }
 ::-webkit-scrollbar { width: 9px; height: 6px; }
@@ -97,8 +97,7 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .icon-button { width: 26px; height: 26px; padding: 4px; flex-shrink: 0; color: var(--muted); }
 .icon-button:hover { color: var(--text); border-color: transparent; }
 .icon-button.active { background: var(--accent-bg); color: var(--accent); border-color: var(--selection-line); }
-.connect-tool, #tree-connect { color: var(--success); }
-.disconnect-tool { color: var(--danger); }
+#tree-connect { color: var(--success); }
 .tool-separator { height: 18px; width: 1px; background: var(--line); margin: 0 4px; flex-shrink: 0; }
 .text-button { padding: 3px 5px; color: var(--muted); font-size: 11px; }
 .text-button:hover { color: var(--accent); }
@@ -201,10 +200,9 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .dock-heading .icon-button { width: 24px; height: 22px; padding: 3px; }
 /* One header row: title + count on the left, tree actions and hide on the right. */
 .sidebar-header { height: 34px; min-height: 34px; gap: 2px; padding: 0 4px 0 8px; border-bottom: 0; }
-#nav-sessions { flex: 1 1 auto; min-width: 0; justify-content: flex-start; gap: 6px; height: 26px; padding: 0 6px 0 0; font-size: 12px; font-weight: 600; color: var(--text); }
-#nav-sessions:hover { background: none; }
-#nav-sessions > [data-icon] { color: var(--accent); }
-#nav-sessions svg { width: 15px; height: 15px; }
+.session-heading { display: flex; align-items: center; border: 1px solid transparent; flex: 1 1 auto; min-width: 0; justify-content: flex-start; gap: 6px; height: 26px; padding: 0 6px 0 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.session-heading > [data-icon] { color: var(--accent); }
+.session-heading svg { width: 15px; height: 15px; }
 #sidebar-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #session-count { flex-shrink: 0; padding: 0 6px; border-radius: 8px; background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
 .sidebar-header-tools { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
@@ -212,7 +210,7 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .sidebar-header .icon-button svg { width: 15px; height: 15px; }
 .sidebar-header .tool-separator { height: 14px; margin: 0 3px; }
 @container sidebar (max-width: 222px) {
-  #nav-sessions > [data-icon], .sidebar-header .tool-separator { display: none; }
+  .session-heading > [data-icon], .sidebar-header .tool-separator { display: none; }
   .sidebar-header { padding-left: 7px; }
   .sidebar-header .icon-button { width: 22px; padding: 3px; }
 }
@@ -234,7 +232,6 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .tree-content { position: relative; }
 .virtual-tree { overflow-anchor: none; }
 .virtual-tree .tree-content > .folder-heading, .virtual-tree .tree-content > .session-row { position: absolute; left: 0; right: 0; width: 100%; }
-.tree-folder { margin: 0; }
 /* Folder: [chevron 17][gap 5][icon]. A session at depth D starts where a
    sibling folder icon at depth D starts: 29px + D * indent (1px border). */
 .session-list :is(.folder-heading, .session-row) {
@@ -287,7 +284,6 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .row-actions svg { width: 12px; height: 12px; }
 .sidebar-empty { padding: 25px 14px; font-size: 11px; color: var(--subtle); text-align: center; line-height: 1.8; white-space: pre-line; }
 .sidebar-empty svg { margin-bottom: 7px; }
-.sidebar-footer { display: flex; justify-content: space-between; align-items: center; height: 32px; padding: 3px 8px; border-top: 1px solid var(--line); }
 /* Selected-session details: a quiet key/value strip, not a card. */
 .session-properties { flex-shrink: 0; border-top: 1px solid var(--line); background: var(--panel); }
 .session-properties .dock-heading { height: 24px; min-height: 24px; padding: 0 10px; border-bottom: 0; background: transparent; color: var(--subtle); font-size: 11px; font-weight: 600; }
@@ -425,7 +421,6 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .pane-heading .pane-title { flex: 0 1 auto; font-weight: 500; }
 .terminal-pane.active .pane-heading .pane-title { font-weight: 600; }
 .pane-heading .pane-meta { flex: 0 2 auto; max-width: 45%; font-size: 10.5px; color: var(--subtle); opacity: .82; font-variant-numeric: tabular-nums; }
-.pane-heading .pane-spacer { flex: 1 1 auto; min-width: 0; }
 .pane-heading .pane-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; flex-shrink: 0; opacity: .45; }
 .terminal-pane:is(.active, :hover, :focus-within) .pane-heading .pane-actions { opacity: .88; }
 .pane-heading .pane-actions:hover { opacity: 1; }
@@ -463,6 +458,7 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 
 /* ---------- SFTP panel ---------- */
 .file-panel { width: 290px; flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.file-browser { display: contents; }
 .file-panel-header { height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .file-panel-header strong { display: flex; gap: 6px; font-weight: 600; align-items: center; font-size: 11px; }
 .file-panel-header strong svg { width: 14px; height: 14px; color: var(--folder); }
@@ -482,6 +478,9 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .file-management-tools .text-button { margin-left: auto; }
 .file-management-tools [aria-pressed=true] { color: var(--accent); background: var(--accent-bg); }
 .remote-filter { margin: 4px 6px; min-width: 0; width: calc(100% - 12px); font-size: 11px; }
+.transfer-warnings { max-height: min(120px, 22vh); overflow: auto; }
+.transfer-warning { display: flex; align-items: start; padding: 6px 4px 6px 8px; border-top: 1px solid var(--line); font-size: 11px; overflow-wrap: anywhere; }
+.transfer-warning span { flex: 1; }
 .transfer-jobs { max-height: 100px; overflow: auto; }
 .transfer-job { display: flex; align-items: center; justify-content: space-between; font-size: 11px; padding: 2px 6px; border-top: 1px solid var(--line); }
 .transfer-job span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -497,8 +496,6 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .snippet-card:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
 .snippet-card[aria-disabled="true"] { opacity: .5; }
 .button-bar-empty { padding: 5px 0; font-size: 11px; color: var(--subtle); }
-.snippet-actions .icon-button { width: 23px; height: 24px; }
-.snippet-actions .text-button { width: 26px; }
 
 /* ---------- Command bar ---------- */
 .command-bar { position: relative; flex-shrink: 0; border-top: 1px solid var(--line); background: var(--panel); container-type: inline-size; }
@@ -568,12 +565,14 @@ body.light .command-bar.broadcast #send-command:not(:disabled) { color: #fff; }
    the native window and the terminal surface are translucent, so the desktop
    behind SessionDock would bleed through around the dialog (light windows read
    as a white break). While any dialog is open, fill the shell with the theme's
-   opaque base surfaces; closing it restores the transparency. */
-body:has(dialog[open]) { background: var(--bg); }
-body:has(dialog[open]) #app { background: var(--bg); }
-body:has(dialog[open]) .terminal-workspace,
-body:has(dialog[open]) .empty-workspace,
-body:has(dialog[open]) .terminal-tab.active { background: var(--terminal); }
+   opaque base surfaces; closing it restores the transparency. All dialogs,
+   including lazy ones, mount directly on body. Keep the child combinator so
+   xterm measuring text and replacing rows cannot invalidate this rule. */
+body:has(> dialog[open]) { background: var(--bg); }
+body:has(> dialog[open]) #app { background: var(--bg); }
+body:has(> dialog[open]) .terminal-workspace,
+body:has(> dialog[open]) .empty-workspace,
+body:has(> dialog[open]) .terminal-tab.active { background: var(--terminal); }
 dialog::backdrop, .modal::backdrop { background: rgba(0, 0, 0, .65); }
 body.light dialog::backdrop, body.light .modal::backdrop { background: rgba(29, 32, 36, .45); }
 .modal-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 42px; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); background: var(--dialog-header); }
@@ -621,6 +620,8 @@ body.light dialog::backdrop, body.light .modal::backdrop { background: rgba(29, 
 [data-session-panel] > h3:not(:first-child), [data-settings-panel] > h3:not(:first-child) { margin-top: 14px; }
 /* A hint belongs to the control right above it: pull it closer than the gap between fields. */
 :is([data-session-panel], [data-settings-panel]) > :is(label, .form-row, .transparency-control, .check-label, .input-with-button) + .field-hint { margin-top: -3px; }
+.form-row:has(#log-template-preset) { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+@media (max-width: 680px) { input[name="logFilenameTemplate"] { font-size: 11px; } }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .form-row > * { min-width: 0; }
 #telnet-fields .form-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
@@ -662,7 +663,6 @@ label input, label textarea, label select { width: 100%; font-size: 12px; color:
 .form-error { color: var(--danger); font-size: 11px; line-height: 1.5; scroll-margin-block: 6px; }
 .form-error:empty { display: none; }
 .form-warning { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--broadcast) 45%, transparent); border-radius: var(--control-radius); background: var(--broadcast-bg); color: var(--broadcast); font-size: 11px; line-height: 1.6; }
-.danger-text { color: var(--danger); font-size: 11px; }
 .fingerprint { padding: 10px; font: 12px Consolas, monospace; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--control-bg); color: var(--accent); }
 .terminal-preview { background: var(--terminal); color: var(--terminal-text); border: 1px solid var(--line); border-radius: var(--control-radius); padding: 10px; font-family: Consolas, 'Malgun Gothic', monospace; overflow-x: auto; white-space: nowrap; }
 .terminal-preview-surface { margin: 4px 0 6px; border: 1px solid var(--line); border-radius: var(--control-radius); overflow: hidden; background: repeating-conic-gradient(#d0d3d8 0% 25%, #626b77 0% 50%) 0 / 16px 16px; }
@@ -780,7 +780,7 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
 .shared-source-details code, .shared-source-details small { font-size: 11px; color: var(--muted); margin-top: 4px; }
 .shared-source-row.has-error small { color: var(--danger); }
 .message-details { font-size: 12px; white-space: pre-wrap; line-height: 1.8; color: var(--muted); overflow-wrap: anywhere; }
-.message-command { font: 12px Consolas, monospace; padding: 10px; border: 1px solid var(--line); border-radius: var(--control-radius); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 250px; overflow: auto; background: var(--control-bg); }
+.message-command { font: 12px Consolas, monospace; padding: 10px; border: 1px solid var(--line); border-radius: var(--control-radius); white-space: pre-wrap; overflow-wrap: anywhere; flex: none; margin: 0; background: var(--control-bg); }
 
 /* Import / export actions: one aligned list of compact rows —
    [icon tile] [title + help] [chevron]. Consecutive rows share borders. */
@@ -840,10 +840,23 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
   .command-sender > * { flex-shrink: 0; }
   .command-sender .command-field { flex: 1 0 50px; }
 }
-@media (max-height: 600px) {
+/* Keep transfer actions in view while browsing files on a short screen. */
+@media (max-height: 640px) {
   .file-panel { overflow-y: auto; }
-  .file-panel > * { flex-shrink: 0; }
-  .file-panel .remote-files { flex: 1 0 70px; min-height: 70px; }
+  .file-browser { display: flex; flex-direction: column; flex: 1; min-height: 70px; overflow-y: auto; }
+  .file-browser > *, .file-panel > :not(.file-browser) { flex-shrink: 0; }
+  .file-browser .remote-files { flex: 1 0 70px; min-height: 70px; }
+  .transfer-warnings { max-height: clamp(44px, 100vh - 475px, 120px); }
+  .transfer-jobs { max-height: min(100px, 24%); }
+  .transfer-status { max-height: 32%; overflow-y: auto; }
+  .remote-path-form { padding-block: 3px; }
+  .file-tools, .file-management-tools { padding: 1px 4px; gap: 2px; }
+  .remote-filter { margin-block: 2px; }
+}
+@media (max-width: 800px) {
+  .file-tools .text-button { gap: 2px; padding-inline: 2px; }
+  .file-management-tools .icon-button { width: 22px; padding-inline: 2px; }
+  .file-management-tools .text-button { padding-inline: 2px; }
 }
 @media (max-width: 1100px) {
   .file-panel { width: 245px; }
@@ -868,7 +881,7 @@ dialog.scut-recorder > .scut-cancel:hover:not(:disabled) { background: color-mix
 }
 
 /* WindTerm-style focus mode keeps the caption and terminal tabs accessible. */
-.terminal-focus-mode :is(.sidebar, #sidebar-resizer, .menubar, .connection-bar, .command-panel, .command-bar, .statusbar, .file-panel) { display: none !important; }
+.terminal-focus-mode :is(.sidebar, #sidebar-resizer, .menubar, .connection-bar, .command-bar, .statusbar, .file-panel) { display: none !important; }
 
 /* ---------- Light theme emphasis ----------
    On light surfaces the shared tint tokens (hover/accent-bg) are too close to
@@ -1007,7 +1020,132 @@ body:not(.light) .command-bar.broadcast #send-command:not(:disabled):focus-visib
    Wind dark backdrop. Substitute it here, not on xterm or in the saved
    preset. Other schemes, user opacity and the modal's opaque fallback win. */
 @supports (background-color: if(style(--terminal-surface: #1c1c1cff): #111419; else: #1c1c1c)) {
-  body:not(.light):not(:has(dialog[open])) :is(.terminal-workspace, .empty-workspace:not(.session-drop-target), .terminal-tab.active:not(.in-split-group), .split-tab-group.active) {
+  body:not(.light):not(:has(> dialog[open])) :is(.terminal-workspace, .empty-workspace:not(.session-drop-target), .terminal-tab.active:not(.in-split-group), .split-tab-group.active) {
     background-color: if(style(--terminal-surface: #1c1c1cff): var(--terminal); else: var(--terminal-surface, var(--terminal)));
   }
 }
+
+/* Snapshot-sized local theme examples: no additional terminals, IPC,
+   pre-apply refits or accessibility focus traps. */
+[data-settings-panel="appearance"] { container-type: inline-size; }
+.ui-theme-brightness { display: flex; align-items: center; gap: 5px 12px; flex-wrap: wrap; }
+#ui-brightness-label { font-weight: 600; color: var(--text); }
+.ui-brightness-options { display: flex; align-items: center; gap: 4px; }
+.ui-brightness-options label {
+  display: flex; flex-direction: row; align-items: center; gap: 6px; width: auto; min-height: 29px; padding: 4px 9px;
+  border: 1px solid var(--control-line); border-radius: var(--control-radius); cursor: pointer;
+  white-space: nowrap; background: var(--control-bg); color: var(--text);
+}
+.ui-brightness-options label:is(:hover,:has(:checked)) { border-color: var(--accent); }
+.ui-brightness-options label:has(:checked) { background: var(--accent-bg); }
+.ui-brightness-options label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-brightness-options label > input { width: auto; margin: 0; accent-color: var(--accent); }
+.ui-brightness-swatch { width: 11px; height: 11px; border: 1px solid #8190a1; border-radius: 2px; background: #14191f; }
+.ui-brightness-options input[value="light"] + .ui-brightness-swatch { background: #f5f7fa; }
+.ui-theme-fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.ui-theme-fieldset legend { margin-bottom: 8px; padding: 0; }
+.ui-theme-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.ui-theme-card {
+  position: relative; display: grid; grid-template: auto auto / minmax(0,1fr) auto auto; gap: 5px 6px;
+  min-width: 0; padding: 8px; align-content: start;
+  border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--panel2);
+  cursor: pointer;
+}
+.ui-theme-card:hover { border-color: var(--accent); }
+.ui-theme-card:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ui-theme-card:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-theme-card > input { grid-area: 2 / 3; align-self: center; margin: 0 2px 0 0; accent-color: var(--accent); }
+.ui-theme-card-name { grid-area: 2 / 1; color: var(--text); font-size: 12px; font-weight: 650; padding-left: 1px; }
+.ui-theme-current {
+  grid-area: 2 / 2; display: none; align-self: center; text-align: right; color: var(--accent);
+  font-size: 10px; white-space: nowrap;
+}
+.ui-theme-card[data-current="true"] .ui-theme-current { display: block; }
+@container (max-width: 554px) {
+  .ui-theme-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container (max-width: 390px) {
+  .ui-theme-cards { grid-template-columns: minmax(0,1fr); }
+}
+
+/* The same small diagram uses the Classic grid with each palette.
+   No images, simulated labels, or live renderer state are needed. */
+.ui-theme-preview {
+  --mini-top: var(--rail); --mini-tools: var(--control-bg); --mini-nav: var(--sidebar-surface);
+  --mini-console: var(--terminal); --mini-tab: var(--accent-bg); --mini-line: var(--line);
+  --mini-mark: var(--subtle); --mini-accent: var(--accent); --mini-selection: var(--accent-bg);
+  grid-area: 1 / 1 / auto / -1;
+  display: grid; grid-template: 24px minmax(0,1fr) 16px / minmax(43px,31%) minmax(0,1fr);
+  min-width: 0; height: 107px; margin-bottom: 2px; overflow: hidden;
+  border: 1px solid var(--mini-line); border-radius: 3px; background: var(--mini-top);
+}
+.ui-theme-preview > i { position: relative; min-width: 0; overflow: hidden; }
+.ui-preview-tools {
+  grid-area: 1 / 1 / 2 / -1;
+  border-bottom: 1px solid var(--mini-line);
+}
+.ui-preview-tools::before {
+  content: ''; position: absolute; top: 7px; left: 8px; width: 4px; height: 4px;
+  border-radius: 1px; background: var(--mini-accent);
+  box-shadow: 7px 0 var(--mini-mark), 14px 0 var(--mini-mark);
+}
+.ui-preview-tools::after {
+  content: ''; position: absolute; top: 12px; left: 34%; right: 9px; height: 7px;
+  border: 1px solid var(--mini-line); border-right: 13px solid var(--mini-accent);
+  border-radius: 1px; background: var(--mini-tools);
+}
+.ui-preview-sidebar {
+  grid-area: 2 / 1 / -1 / 2;
+  border-right: 1px solid var(--mini-line); background: var(--mini-nav);
+}
+.ui-preview-sidebar::before {
+  content: ''; position: absolute; top: 21px; left: 4px; right: 4px; height: 11px;
+  border-left: 2px solid var(--mini-accent); border-radius: 1px; background: var(--mini-selection);
+}
+.ui-preview-sidebar::after {
+  content: ''; position: absolute; top: 10px; left: 10px; width: 49%; height: 3px;
+  border-radius: 1px; background: var(--mini-mark);
+  box-shadow: 3px 15px var(--mini-mark), 3px 28px var(--mini-mark), 3px 40px var(--mini-mark);
+}
+.ui-preview-terminal { grid-area: 2 / 2 / 3 / -1; background: var(--mini-console); }
+.ui-preview-terminal::before {
+  content: ''; position: absolute; top: 0; left: 5px; width: 38%; height: 11px;
+  background: var(--mini-tab); border-top: 2px solid var(--mini-accent);
+}
+.ui-preview-terminal::after {
+  content: ''; position: absolute; top: 23px; left: 10px; right: 12px; height: 24px;
+  background: var(--mini-mark); opacity: .83;
+  clip-path: polygon(0 0,77% 0,77% 11%,0 11%,0 40%,53% 40%,53% 51%,0 51%,0 81%,67% 81%,67% 92%,0 92%);
+}
+.ui-preview-input { grid-area: 3 / 2 / -1 / -1; background: var(--mini-top); border-top: 1px solid var(--mini-line); }
+.ui-preview-input::before {
+  content: ''; position: absolute; top: 4px; left: 6px; right: 6px; height: 6px;
+  border: 1px solid var(--mini-line); border-right: 10px solid var(--mini-accent);
+  border-radius: 1px; background: var(--mini-tools);
+}
+[data-preview-theme="ice"]:not([data-preview-brightness="light"]) .ui-preview-input { background: #202a40; }
+
+@media (max-height: 720px) {
+  .ui-theme-preview { height: 87px; }
+  .ui-preview-terminal::after { top: 20px; height: 20px; }
+}
+
+#edit-folder-field { min-width: 0; }
+#edit-folder {
+  width: 100%; text-align: left; padding: 6px 28px 6px 9px; position: relative;
+  background: var(--control-bg); border: 1px solid var(--control-line); border-radius: var(--control-radius);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#edit-folder::after { content: '▾'; position: absolute; right: 10px; }
+#folder-choice { width: min(460px, 94vw); }
+#folder-path { padding: 10px 16px; color: var(--accent); overflow-wrap: anywhere; max-height: 15vh; overflow: auto; }
+#folder-choices { height: min(360px, 55vh); overflow: auto; overscroll-behavior: contain; margin: 0 12px 12px; background: var(--control-bg); border: 1px solid var(--line); }
+#folder-choices [role=treeitem] {
+  display: flex; align-items: center; cursor: pointer; min-height: 30px;
+  overflow-wrap: anywhere; padding-right: 8px;
+}
+#folder-choices span { flex: none; width: 28px; text-align: center; line-height: 30px; }
+#folder-choices svg { flex: none; color: var(--folder); margin-right: 8px; width: 16px; height: 16px; }
+#folder-choices [role=treeitem]:hover { background: var(--hover); }
+#folder-choices [aria-selected=true] { background: var(--accent-bg); color: var(--accent); }
+#folder-choices [role=treeitem]:focus { outline: 1px solid var(--accent); outline-offset: -1px; }

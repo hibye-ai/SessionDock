@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { DEFAULT_UI_THEME, UI_THEMES } = require('./ui-themes.cjs');
 const APP_SCHEME = 'sessiondock';
 const APP_URL = 'sessiondock://app/src/renderer/index.html';
 const resources = new Map([
@@ -11,6 +12,9 @@ const resources = new Map([
   ['/src/renderer/operations.css', 'text/css; charset=utf-8'],
   ['/src/renderer/advanced-terminal.css', 'text/css; charset=utf-8'],
   ['/src/renderer/batch.css', 'text/css; charset=utf-8'],
+  ['/src/renderer/unslop-polish.css', 'text/css; charset=utf-8'],
+  ...UI_THEMES.filter(theme => theme !== DEFAULT_UI_THEME)
+    .map(theme => ['/src/renderer/themes/' + theme + '.css', 'text/css; charset=utf-8']),
   ['/node_modules/@xterm/xterm/css/xterm.css', 'text/css; charset=utf-8']
 ]);
 

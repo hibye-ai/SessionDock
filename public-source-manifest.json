@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "publicationApproved": false,
-  "scope": "SessionDock 0.2.1 public source snapshot and Windows build inputs.",
+  "scope": "SessionDock 0.2.2 development sources, synthetic tests and Windows build inputs.",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,7 +9,7 @@
     },
     {
       "path": ".github/workflows/windows.yml",
-      "sha256": "387d7f769c7ddcc249650eb3e2241c0723f890b43aac0feb8b394999466ecb23"
+      "sha256": "f505216cb847272cb35460966175218f16846defd9f657083ffcb730b1226272"
     },
     {
       "path": ".gitignore",
@@ -21,15 +21,15 @@
     },
     {
       "path": "README.md",
-      "sha256": "9cce47ae38339e072fc6ec68db8ca5a73631083d39ba9cb0f75a69ebe86399a9"
+      "sha256": "54ca3b94e2f407b267ee4c61fb7d1e45e7298ce6259e11e8bf7eadff6f1f4b4f"
     },
     {
       "path": "assets/automation/python_bridge.py",
-      "sha256": "807b5e5604fbb657beed6dbd0023826d2b1d8c5abb407d599d34cbcbfdb286d4"
+      "sha256": "7b926b5d040312a666134111ad532ff971754d7221e2a3e0be90fc58433200bc"
     },
     {
       "path": "assets/automation/update_helper.py",
-      "sha256": "6fd0fa2378c4c624ac24ca1c1da1fc4874bfe2666229e85d93c9463d2063bcae"
+      "sha256": "1534b466055fc30d01be5a600d37e0be5ae5bafdc70515bc08665a01582a78e4"
     },
     {
       "path": "assets/icon.ico",
@@ -49,23 +49,23 @@
     },
     {
       "path": "assets/ssh2-auth-patch.json",
-      "sha256": "bdf9bf40a04687de3d0f8bb5253dac35a5541563105db50d2817d2694ea087b4"
+      "sha256": "63168ade9d5453a5edbcaf27827b592994b4bb6915b49fbebfc8f9fbb58ff7d1"
     },
     {
       "path": "assets/ssh2-dsa-patch.json",
-      "sha256": "c6a3176a85dc47109063a7a813a6b1919c7b03687f0623ae53869721858bb0ac"
+      "sha256": "6be2d3505e2f1c363741e4290821f67a1754b020ce9a3bb53ffcd9c5e5368235"
     },
     {
       "path": "assets/ssh2-ecdsa-patch.json",
-      "sha256": "502f5d5aec04689ba0da0a1dd647c035d69cbd29c493b8b17b5d26f094518988"
+      "sha256": "5d63f7b0439cb3c21c7b3a6ce8be6f57c9914c00598e553660a5a042fb82ec59"
     },
     {
       "path": "assets/ssh2-legacy-patch.json",
-      "sha256": "af238cc4014620718b1cffc0d083824ef637a00a124bf9db25dbd1ec27fc827b"
+      "sha256": "4cd36789607e770fa046b7a05488d7434210fc16938f147aab9deb43418ea71f"
     },
     {
       "path": "assets/ssh2-window-patch.json",
-      "sha256": "58c4a4f7d36de87372684084017f31c9d0186d56b16a630caa3916a25f6dc90b"
+      "sha256": "6bcf2f4170018bf6e6834c2605fa32f4ae64ef067b5a103849d708b7482732c5"
     },
     {
       "path": "assets/third-party/saxes-v6-LICENSE.txt",
@@ -85,7 +85,7 @@
     },
     {
       "path": "build-inputs/python-runtime-manifest.json",
-      "sha256": "981e5be7a7673b4d92d6458444765f8d97b4d1d08685ef723f496758ebcb8261"
+      "sha256": "4a19f73cf8dae529332600cc604fbc8aaddc18e2c921d16d8e5c9d9f32ea22b4"
     },
     {
       "path": "docs/cta-download-dark.svg",
@@ -101,15 +101,15 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "62b823a4e96e091f47cc62c64df2bbc65b4f9f12bfed3d5e0755554c0318d52b"
+      "sha256": "fca2b421de51f6f9e094e4a4069e4aba0b9fca0e12a64a7de64b2a7040775ec6"
     },
     {
       "path": "package.json",
-      "sha256": "9e1c3e603fd25f4e2b6b8738db57e1add08190fce3aa1ffce3758fd847ededb0"
+      "sha256": "27bdbc3a81dc400c6fc256484d1ed6ffa769c69792a6a23f8f7c2f251c772d45"
     },
     {
       "path": "scripts/after-pack.cjs",
-      "sha256": "c14d0819d69e280b12fa6c0fc6396bff5a36c267f824a6f61678d46dca54c0ad"
+      "sha256": "ff7ae747512442450c85dca91616353c4bb6788c250cc520bc00c83fcdea3b21"
     },
     {
       "path": "scripts/batch-fixture.cjs",
@@ -138,6 +138,10 @@
       ]
     },
     {
+      "path": "scripts/glob-compat/index.cjs",
+      "sha256": "71a577adcb45a7eb07e54eaec84dc37cafbb9819feee75b7f038df77b0a87bf3"
+    },
+    {
       "path": "scripts/integration-test.cjs",
       "sha256": "d3a62ac6b81435448284520128563a2b79525de2643c0dec2f85cf087deeb7f6",
       "reviewedFindings": [
@@ -150,7 +154,7 @@
     },
     {
       "path": "scripts/package-security.cjs",
-      "sha256": "afe290265a328ff77e20e5939aef4bcbad7005b65b5668535315359b2872c927"
+      "sha256": "d1426bec5a380cceed727e899eaf40dbc304e55401c1c1cafdeb3cf51112c4a7"
     },
     {
       "path": "scripts/packaged-location.cjs",
@@ -158,23 +162,23 @@
     },
     {
       "path": "scripts/patch-ssh2-auth.cjs",
-      "sha256": "d605bd2bdf6e6896ed297c660b1064da0845a5281852357525f268e6ff2e77e7"
+      "sha256": "0123c74341f26c72f9006c043d6ea13b460416625c22c6d4560ffcd0e8dcc856"
     },
     {
       "path": "scripts/patch-ssh2-dsa.cjs",
-      "sha256": "64d4b0a9f81c1137c29ab98c269994e1d31a066011feafff9d3418fc82319a74"
+      "sha256": "cecaa5de87f4df9bb749806873f87edb4de7cfb8eaf45a0fd762cd10cbc0b4b1"
     },
     {
       "path": "scripts/patch-ssh2-ecdsa.cjs",
-      "sha256": "18a28b3ffaf366dfb27d83576397ed980039359343a0fdd752b54f348528a662"
+      "sha256": "aa261ce483dd97c1ae9ebb718c327ff3335c699ac86dc997aeb81ca875cb7811"
     },
     {
       "path": "scripts/patch-ssh2-legacy.cjs",
-      "sha256": "de83b38e005ab3e1a051711617840790333e6cd4ffb06b32b58140835092f63a"
+      "sha256": "7eb5dbfbd6319999f4415daec98b5522b28166afc4952731c30826d2db521c8d"
     },
     {
       "path": "scripts/patch-ssh2-window.cjs",
-      "sha256": "d4c06abb02ce179ba6e2e4fce448c241b9d1fd4dcbfacb00836cb59c630c0831"
+      "sha256": "5dc4b88cb675489a722fae890ed6d5fe488496916e976a947dca1c6b4e6838fc"
     },
     {
       "path": "scripts/patch-xterm-webgl.cjs",
@@ -194,7 +198,11 @@
     },
     {
       "path": "scripts/publish-portable.cjs",
-      "sha256": "0120a6f72132196d45f6b5ef409ae77f10560988a866b30c9a81abfe7b3791f2"
+      "sha256": "071e0f26460d0d85d48dcd46c96265fb7f2e5dc474a4f8b9eea5f0ff281be2ef"
+    },
+    {
+      "path": "scripts/register-glob-compat.cjs",
+      "sha256": "27368e25a5d62e47e05e7b43e9e15c55ba8ae9c40ea5d2cc1019177c0718d323"
     },
     {
       "path": "scripts/release-integrity.cjs",
@@ -210,7 +218,7 @@
     },
     {
       "path": "scripts/verify-package.cjs",
-      "sha256": "bb56040a13ccd6d74e816a540dd67935f1ba693ac047ab7dcd47a9e7f7fd40e2"
+      "sha256": "66c1b6fc16882ee0cd1af26637964ca735b1c38a025b662e1e2943a3dcdd4a0a"
     },
     {
       "path": "scripts/verify-python-runtime.cjs",
@@ -225,12 +233,16 @@
       "sha256": "5ca2acfbe4028c50c3c67173c687b5fff94092d49899243afaa627e7bbb7c948"
     },
     {
+      "path": "scripts/windows-manifest.cjs",
+      "sha256": "649136a18e66476f093498a45e1eced57619586b605c2217a894321de7006821"
+    },
+    {
       "path": "scripts/xterm-work-budget.md",
       "sha256": "9f9897a06782265a89f9a380a63527758a2dce172efd88a8ede4644a847c8821"
     },
     {
       "path": "src/lib/app-protocol.cjs",
-      "sha256": "f153156125a29eed458e7d9b05be28d0d5671273df78706c91b5199930628d3e"
+      "sha256": "fc6adac01400528590e9bf8e70648ac2e331b5b27ccd320faeb3797034cb669a"
     },
     {
       "path": "src/lib/atomic-rename.cjs",
@@ -250,7 +262,7 @@
     },
     {
       "path": "src/lib/automation-service.cjs",
-      "sha256": "d3bf5f519ad89e02c6cb555f9d080e1931db3594ed769712e238b5ae68e6f10f"
+      "sha256": "67765716ddcfc87a46d6933c71377f021bfa7bf710ce2a18e853347c797a9f9e"
     },
     {
       "path": "src/lib/batch-autosave.cjs",
@@ -274,11 +286,11 @@
     },
     {
       "path": "src/lib/batch-plan.cjs",
-      "sha256": "9bb7fbec493e237b3c086e2454eaee503ca167bf5352489a9a1407cfe94d58bc"
+      "sha256": "7a45c53d85c449a41ebe1f4e31aeafd0487d3917566c208649fd9b41e6e27388"
     },
     {
       "path": "src/lib/batch-retry.cjs",
-      "sha256": "a6b691c790791b1d9fcac84d8687935bb0a59463c04d5d6366b9dda6fed7171a"
+      "sha256": "a99676bc58c23be1c501ee09596bf20951e357bddbee990f3113ba25230b6229"
     },
     {
       "path": "src/lib/batch-search.cjs",
@@ -286,7 +298,7 @@
     },
     {
       "path": "src/lib/batch-service.cjs",
-      "sha256": "da2542e6f3d4b8ee4d57447801f0da70cbd07de4195f6fa849a0561d8a2ba830"
+      "sha256": "12131acd94b844edca3e1261e750cb27935e81f437201ea8fdcc39c5d08d703e"
     },
     {
       "path": "src/lib/batch-terminal.cjs",
@@ -322,7 +334,7 @@
     },
     {
       "path": "src/lib/folder-shared-export.cjs",
-      "sha256": "9c7d02a3ac917eb32c43152b0a4000ebb8050349e224dc03e7b5cf1c5e1dd34c"
+      "sha256": "abaae71d16bea21e1ffd7e1162439ce970a13dbfa763cdf252e2513782bbb941"
     },
     {
       "path": "src/lib/hybrid-connect.cjs",
@@ -338,11 +350,11 @@
     },
     {
       "path": "src/lib/log-loss-journal.cjs",
-      "sha256": "8614dda71e418a50647f7f88b4ce231c805f97a69dfa25581ad851e738d1134e"
+      "sha256": "3b44f1a1dcf5f8da6200c74e782b626960c73633e25afcc95c8801d755df22b9"
     },
     {
       "path": "src/lib/logging-settings.cjs",
-      "sha256": "0c6dbdfa6bbe3b02d3f14db4b7f9f0dce8cf73d9334d83467a3cd3d332cf6f6f"
+      "sha256": "95b56770580f8e746197e35b085c7f6e1f4934c0490f8a64ac58b5c618895a7f"
     },
     {
       "path": "src/lib/native-error-feedback.cjs",
@@ -364,12 +376,20 @@
       ]
     },
     {
+      "path": "src/lib/putty-registry-worker.cjs",
+      "sha256": "eea67ff350d1d0f4c57d78f069174d6813a183daed36212925d7f1b563b5d31a"
+    },
+    {
       "path": "src/lib/putty-registry.cjs",
       "sha256": "7d728e035e10fe35ca23eb8da0d97ec5e6ba61c725067829165753a5efd47ca5"
     },
     {
       "path": "src/lib/rotating-log.cjs",
       "sha256": "01528307630257fa9772a81d45f160eac048ff781624ac5f276f583ff05cb611"
+    },
+    {
+      "path": "src/lib/securecrt-import-worker.cjs",
+      "sha256": "192caf8f1b413dfb60009568faa8faeec21e963dc76556089bd5438a56395716"
     },
     {
       "path": "src/lib/securecrt-import.cjs",
@@ -381,23 +401,23 @@
     },
     {
       "path": "src/lib/session-file.cjs",
-      "sha256": "c710f1222b2a5f1578ce52596cb32bf350bc81c8052f6c206dcc687265cfe003"
+      "sha256": "f3feb2cd284ea4af8ea63a42429fc9c3893c05519a63f9ce1d6c51f9e6e8fc0c"
     },
     {
       "path": "src/lib/session-store.cjs",
-      "sha256": "243fc0e101de276bdb5cbd5ed73f18fa9f95924f184c9cf4e3849cb9b9e66b0b"
+      "sha256": "cee7cf5705ac5e95fbd5e6ad55dba0d0f674bcc8128018b72bee87e09efdb615"
     },
     {
       "path": "src/lib/session-table-ipc.cjs",
-      "sha256": "be667dba7050fe46a612bdcf9f1e9cea8a3a27f0dd48420460343cfbf4b07b9e"
+      "sha256": "d68a754b7eef9bcc3c6f4beab0b9f16ac2ca8df791dfa09fe024178c5843d732"
     },
     {
       "path": "src/lib/session-table.cjs",
-      "sha256": "6463aa767b0ec30dd9008b04b5447f8bcc79cef13247819cd258ca09fd90c6b8"
+      "sha256": "adf640d2caa6a9f85c5065d320f1dbdce839d478b86582368b8fc3b8a46cf9a8"
     },
     {
       "path": "src/lib/shared-sessions.cjs",
-      "sha256": "52e74fdd7142deeade317d85c29083ed45027cfddf344f90f776cc03c88fef87"
+      "sha256": "5eb287c0a7f88f8c62c2b3f94c720a3d7e6c3dfbf3051c6c98e667e7e17c756d"
     },
     {
       "path": "src/lib/shared-startup.cjs",
@@ -433,7 +453,7 @@
     },
     {
       "path": "src/lib/ssh-service.cjs",
-      "sha256": "adea97048bf08a8b36d0061e95408122de1032cca6219ce4364cfc6ab8c91778"
+      "sha256": "08cd46bc9aac506d58c48bd1096c2fcf78f8e351a3fd9bdc0313de834af0c16a"
     },
     {
       "path": "src/lib/system-fonts.cjs",
@@ -441,7 +461,7 @@
     },
     {
       "path": "src/lib/telnet-service.cjs",
-      "sha256": "a2c25c89aaca6bc41f783cd4f0347b0cdb5243a4d0335975f5031273e54b5d27"
+      "sha256": "bbd8f9815b4c929b664ce33c7456913283fc42707be48f2e52971ee0338b835a"
     },
     {
       "path": "src/lib/terminal-appearance.cjs",
@@ -460,12 +480,16 @@
       "sha256": "1d811c10a197826deb080b9f8623713cce31109ef8cc2fe4549d8eaf2c76bb89"
     },
     {
+      "path": "src/lib/ui-themes.cjs",
+      "sha256": "c45264ccd6f8d991adf4fcc0776a95e2f565cca6203a86b676509335ea72db2d"
+    },
+    {
       "path": "src/lib/update-https.cjs",
       "sha256": "178ab03874dffa1d8304dc144b5350d2a2688afe589abc9e169d4a3b559a00c8"
     },
     {
       "path": "src/lib/update-restart.cjs",
-      "sha256": "e1c50085e78c41d97e0714f986c99f2660f867a8d04b0c49d7e7ce5dae5b6c73"
+      "sha256": "e94da47375c4e8ea5cfb53f28c96c6b6d00b10a910ca8e3193538a390afcce50"
     },
     {
       "path": "src/lib/update-result.cjs",
@@ -473,7 +497,7 @@
     },
     {
       "path": "src/lib/update-service.cjs",
-      "sha256": "4093f014a175ba4b6733c4ff4600561006954e2c629367db9319e7bd22a39572"
+      "sha256": "2a118b7b9841a28154c6954cb241514a9a3bfa54d53b007a01a139412cfab320"
     },
     {
       "path": "src/lib/window-caption.cjs",
@@ -489,7 +513,15 @@
     },
     {
       "path": "src/lib/windows-system-tools.cjs",
-      "sha256": "01e6150bc15a38e5b8977f22b8d3d2aad7eff1f6300b1c3956ef2b7d527d9fef"
+      "sha256": "d0a23bfcd8dd76a1a6057b44d67e2a89a9d6927dd5eb49dc8b9b21f382866910"
+    },
+    {
+      "path": "src/lib/windterm-export-file.cjs",
+      "sha256": "add90b61ce14ae37b507a0a6215425682fc4791f4c21252532ede52f43af7e6b"
+    },
+    {
+      "path": "src/lib/windterm-export.cjs",
+      "sha256": "4af37b51be27ff1c43a6b907e62aa79bc6dd6643ad361fe6882f859e4156e805"
     },
     {
       "path": "src/lib/windterm-folders.cjs",
@@ -501,23 +533,23 @@
     },
     {
       "path": "src/main.cjs",
-      "sha256": "cc780dd55120c3d713a21d84d9456145df49626829f83e752d0f8eae19d32e9f"
+      "sha256": "a5b875b8a04b5c2719eda650248c857672c6732a08c218bcddd42645d39df446"
     },
     {
       "path": "src/preload.cjs",
-      "sha256": "ed367da529c4687e01d270b2d14de29456e7fa5030389e67a663c1f79afd26db"
+      "sha256": "b71db835b277980ba8ed8b635002ed75ad99918bec426f45b2e2c446e8702cdf"
     },
     {
       "path": "src/renderer/advanced-terminal-ui.js",
-      "sha256": "0765aabf054f1326104a339bd20f70ea004719691176f2e3caa27d24ff7b121e"
+      "sha256": "21a907e5597c163a5ac41ee338643ebee105874d644eac163a6540fe1bdc0a5b"
     },
     {
       "path": "src/renderer/advanced-terminal.css",
-      "sha256": "83c91f81dad1249a21174feea814fbfed4eb31c412e0d466d66376b6f653989c"
+      "sha256": "2a282263b5e0f76167e9184f99d4d9f4067e1b553819736f83fe3a7aab5ffe77"
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "489116cb4b321b1d5b6f69d6a551c2c64267eba6be110d7ec7423d50771a8542"
+      "sha256": "d4a98022a2a8c7224f111778d636f55de62958f1e9e9e4b6998f64e4c6b97322"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -525,11 +557,11 @@
     },
     {
       "path": "src/renderer/batch-ui.js",
-      "sha256": "7a5cefa648d3526ff0e2518e3ee18e5ca867a260397ea8d427e93d6182e0574b"
+      "sha256": "2ed353286f8eade456f02d1575633318868fe7c398d509dfaa397940794b1af0"
     },
     {
       "path": "src/renderer/batch.css",
-      "sha256": "3f2c74d923f69cedfd6e79e39082322d5cd20f65dab0b897fce8c94b5337537e"
+      "sha256": "5df9c754a58e9b0a253d3314689ef78f79ee6c49e41be1193f8af59f8064c400"
     },
     {
       "path": "src/renderer/command-privacy.cjs",
@@ -545,7 +577,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "ac22a968ea8b6edf86dcab1165c5880a3fc43552e32f4b57c94c1561c5333ccd"
+      "sha256": "ff088e38163e48bf5915e90881088411a6048e8f8e379dbf1c7642cd8c4d2f2b"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -561,15 +593,15 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "7c0917df1d64a9956415c115ab1f1056a0d2d502dbfbf1ff2155308a087f89d7"
+      "sha256": "402913ecce1e68bb1d8c6e404557afd494413ab23b4e4e814e8b8d32e534afbb"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",
-      "sha256": "f882a69bd6c78f49ad73228409c07fc0629a9a71ffa4e0d93f001418e68cf417"
+      "sha256": "275a493ed46304b6cb19313367048b9040b411c8f634ae5cfd1a69beff8d9173"
     },
     {
       "path": "src/renderer/operations-ui.js",
-      "sha256": "fed7c18c4f7443c5e12a57917d83a320926b962c67d8b4cb654e9390879f1f32"
+      "sha256": "37368321cc0593c3369a31a25bdf355be754e90fa927a2c5c525f66be176566d"
     },
     {
       "path": "src/renderer/operations.css",
@@ -585,15 +617,15 @@
     },
     {
       "path": "src/renderer/semantic-color-addon.js",
-      "sha256": "e5ac6433c5ac9f5eb61c30ef6728d1af85a63c6de2ff76d50ff07d5e39419f0f"
+      "sha256": "39c0f4abc61b1eb79f26963be58eff94b587a10b5da05a76c50abf9abaaaba59"
     },
     {
       "path": "src/renderer/session-data-feedback.cjs",
-      "sha256": "597b4847658c810b9f3e7058850cf973c6f6bb46f0859dc283086d81e28ccfd2"
+      "sha256": "e343553bb8b343269af0f0bf165004d2f992b803628e76148556610c42bb1243"
     },
     {
       "path": "src/renderer/session-finder.cjs",
-      "sha256": "2e20ba88088f50f0ff114c562f1f916e61a1fc38e3af7df078990575f6d52c20"
+      "sha256": "08246a8468f9327444fba746adcc9a912e485189b392d806fa5832c4b19839fe"
     },
     {
       "path": "src/renderer/session-tree-model.cjs",
@@ -608,12 +640,20 @@
       "sha256": "b999054504e853948fff4433d8180ee946780f777b72c6257a2f19e95d25e1db"
     },
     {
+      "path": "src/renderer/split-tab-bar.js",
+      "sha256": "907249022c9e1d702defe34f3f4e921ad03d60a65a2d29acbfdbaa60a40b2aaf"
+    },
+    {
+      "path": "src/renderer/split-tabs.cjs",
+      "sha256": "86540fd552732c6ad1cac3a9cbebcfc82ff3537bdecd6ca61f969ce0ec07337c"
+    },
+    {
       "path": "src/renderer/terminal-color-presets.cjs",
       "sha256": "c6832b70f87727c0f5a33d6aff78da33f7d59baf6e4d1c1f8d2cb86bdecbcb58"
     },
     {
       "path": "src/renderer/terminal-colors.cjs",
-      "sha256": "621db8c52ea79df5ea749ea1a1861a469ae41850b96f65a4e92dc9fa017e7820"
+      "sha256": "fb8809230219ed9945a9e7725da2edbd90d9765fd13c31da59457b7818a10a11"
     },
     {
       "path": "src/renderer/terminal-compatibility.cjs",
@@ -652,8 +692,48 @@
       "sha256": "66806b11423d31999a6a108cc038f75eabf6ea733e3068dcddcabdbd6958e4d3"
     },
     {
+      "path": "src/renderer/themes/amber.css",
+      "sha256": "942b2096771c141aa92a32b54126c514e803ca4dad410a6a52570e9c04225841"
+    },
+    {
+      "path": "src/renderer/themes/cobalt.css",
+      "sha256": "5c59d8af19389b0ce00aa2e5b242fbcfa3c77aef26ee51650d736a447e444da2"
+    },
+    {
+      "path": "src/renderer/themes/ice.css",
+      "sha256": "87fd6cc7f84237312547147c6b61c6b91caaa0a69f4bc431b8005e528bf33988"
+    },
+    {
+      "path": "src/renderer/themes/neon.css",
+      "sha256": "0845b4d3afd5203f422525159b8b56ceda8253e3f971defbdc183d175ef8d9f4"
+    },
+    {
+      "path": "src/renderer/themes/plum.css",
+      "sha256": "b06edd304a09e33d610dc4a5a33f3c8bf746ec7860138646012950f7a1a0cbf6"
+    },
+    {
+      "path": "src/renderer/themes/sage.css",
+      "sha256": "4cf05626ba5fcd523921ad9ef5a1b64ccc88037d2d1bf6444d1c887d5445872f"
+    },
+    {
+      "path": "src/renderer/themes/theme-runtime.js",
+      "sha256": "90e6c2a829f1d1326577ed736da77af26845cc00152ffa477a0bf8c73673829f"
+    },
+    {
+      "path": "src/renderer/unslop-navigation.js",
+      "sha256": "219e49525214b33ec89d3da303ccad69f090277ce094aed5c61346136d5b348b"
+    },
+    {
+      "path": "src/renderer/unslop-polish.css",
+      "sha256": "9ba893f36d6dd5a95620e83ffc34c1311b312592f2e492db3fd57d988e77f5a1"
+    },
+    {
       "path": "src/renderer/update-error-feedback.cjs",
-      "sha256": "816f6617a7351e13c1c56afb65b14adcfc196b488aecc2a4874d1aa4e2e61d0e"
+      "sha256": "05e316e7df10fe640a644edebd26ac3a399ae60b8833b3650c61518ff567427a"
+    },
+    {
+      "path": "src/renderer/windterm-export-ui.js",
+      "sha256": "f04dc8cbf41d4e63c0a385b7821be17ee1eef536c6499e20efb39f72ccdd405a"
     },
     {
       "path": "src/renderer/windterm-shortcuts.cjs",
@@ -669,7 +749,7 @@
     },
     {
       "path": "tests/batch-retry.test.cjs",
-      "sha256": "4f3979b6dd9d5b9a787178ba73fa7136541997f07bc4e2c4fb66cbbaac7b8392"
+      "sha256": "10ca763076c1dc66d36944862094d8b0a0aa05996643e505b73dc8ed0c2b38c6"
     },
     {
       "path": "tests/batch-timing.test.cjs",
@@ -677,7 +757,7 @@
     },
     {
       "path": "tests/browser/automation-flow.test.cjs",
-      "sha256": "1ef5659b7c6300c826b002e2ea78be03c713f7c0da7b7cdf9080f9f625292d59"
+      "sha256": "33067c4a379694d52e897d07a34e6d4ed8baec6bdd035c5561a65f5250bbf432"
     },
     {
       "path": "tests/browser/batch-layout.test.cjs",
@@ -685,7 +765,7 @@
     },
     {
       "path": "tests/browser/batch-password.test.cjs",
-      "sha256": "0154ba78cb2b2ab0a1c213ecf8e65cea5d1ee7febeb4d4dcb840e275450f1099",
+      "sha256": "cee626462c9cd005f556b5d5a93d2a3826b6e7013c2324dedc8326bbcdb1c508",
       "reviewedFindings": [
         {
           "category": "credentialLiteral",
@@ -700,7 +780,7 @@
     },
     {
       "path": "tests/browser/batch-timing.test.cjs",
-      "sha256": "d10c0da1e38f98b3251b6725b1e02ce24ce96b7ad7adf3d3aba391fcdc1f0d47"
+      "sha256": "080faa5d8f7983fe4f8f72466d3803b920fe42f4c1688db04d014edefca2fabd"
     },
     {
       "path": "tests/browser/connection-focus.test.cjs",
@@ -719,8 +799,12 @@
       "sha256": "3e1ed07fc326221b10e44d4ee5e725f0789b5d0ac8421bfb6393485de4168049"
     },
     {
+      "path": "tests/browser/session-recovery.test.cjs",
+      "sha256": "ee1c674ee2010a87b4e0a5127fa27f0638e723b8f2cb3fc2d24ff6671f1cd62c"
+    },
+    {
       "path": "tests/browser/sftp-keyboard.test.cjs",
-      "sha256": "9b84ba563928bf9339ad0e3668da99dbbdc92901495a30f732310705cf524fa4"
+      "sha256": "d7a4394df09248560202051b3ab6e35ff33b01a497055848462c242c07b4988a"
     },
     {
       "path": "tests/browser/sidebar-compact.test.cjs",
@@ -731,12 +815,44 @@
       "sha256": "9ca3999d2aa468789d9778a58de2d99004b041c5c8a1e6d29c21b367b1461265"
     },
     {
+      "path": "tests/browser/split-tabs.test.cjs",
+      "sha256": "7e85ffed690f5e610a3d2a48e6d20da76f6b38db6bd2347c43d1aa247565ff7b"
+    },
+    {
       "path": "tests/browser/ssh-password-prompt.test.cjs",
       "sha256": "cf7f5cde9ad66a32aac9aef48a4848ea264bf39e215ae1284055df09c78e99ff"
     },
     {
+      "path": "tests/browser/theme-switch-fixture.cjs",
+      "sha256": "a87ea8a54c23100e95e250e732dba7f92e05e6fba59390d195925f50bbe3c9bf"
+    },
+    {
+      "path": "tests/browser/theme-switch.test.cjs",
+      "sha256": "2afe78fe34ac86de1e0d2d2d64c38abc7e7480d0565cd34492f3c9d41932c7a8"
+    },
+    {
+      "path": "tests/browser/unslop-terminal-colors.test.cjs",
+      "sha256": "fbba65b67a56d82834354b8097397dd6b35b19392b0817a9dc45902f82a0c0e4"
+    },
+    {
+      "path": "tests/browser/unslop-ui.test.cjs",
+      "sha256": "5ac6fa334c68700f32a34ed9a74f438852454b1e9a7284a709c1901eb55e20cd"
+    },
+    {
+      "path": "tests/browser/update-progress.test.cjs",
+      "sha256": "cd102ae1fe971e0ce7916a14e0d42e67bb87711ae028226deb2fb2e72719b085"
+    },
+    {
+      "path": "tests/browser/windterm-export.test.cjs",
+      "sha256": "b7411a55ce37500645e9e924f4157965242633813cdcccccdaa12d7822544b8f"
+    },
+    {
+      "path": "tests/catalog-snapshot.test.cjs",
+      "sha256": "720660c70f595cca58a10956c60b67f96e3584128d09471bc4e126b9f05ad2f7"
+    },
+    {
       "path": "tests/dependency-security.test.cjs",
-      "sha256": "f7ccc48787ef54568d839403fd01005747015b12537bcc5e3b29b1b3b29608c6"
+      "sha256": "a817fcf79861cf68750d6bad0cb0ba0c2220647e5638d70ee233d1b6ceb34c81"
     },
     {
       "path": "tests/device-password-batch.test.cjs",
@@ -762,8 +878,44 @@
       "sha256": "17e4d29f0b799b91638f875a37856d253daf0887e5cc2a82e16e8b108886e196"
     },
     {
+      "path": "tests/glob-compat.test.cjs",
+      "sha256": "c9ec8737fba8a23887663d898e6f2092f1937b82e79a4fd197941b8c674192fd"
+    },
+    {
       "path": "tests/native-error-feedback.test.cjs",
       "sha256": "9d7437da2f096b8df97d3a7323da5032aded45edc26bc27f799385745b7b02a3"
+    },
+    {
+      "path": "tests/perf-batch2-core.test.cjs",
+      "sha256": "181931e8ee68079456b271da43840283239231c9638b5aca72cef778dd879db0"
+    },
+    {
+      "path": "tests/perf-batch2-lib.test.cjs",
+      "sha256": "358f68279bfa0a064ef1415d44d063bd468a7781054f23e6f384d7d71f96de96"
+    },
+    {
+      "path": "tests/perf-batch2-main.test.cjs",
+      "sha256": "6327dae4361ce4b8934a52e3e52cf7743bbf1b52837fcb65082753349f4f23f6"
+    },
+    {
+      "path": "tests/perf-batch2-renderer.test.cjs",
+      "sha256": "53dc54c8943f07e0567cabc12805ac28d97d4655424c706212b58fa9c6f60767"
+    },
+    {
+      "path": "tests/perf-lib-fixes.test.cjs",
+      "sha256": "5cc433a5a6bf23db3f99cce86dd6cf4918fcf5809ab6450205cbc1a59d218aa1"
+    },
+    {
+      "path": "tests/perf-main-fixes.test.cjs",
+      "sha256": "b2128ee394b15a35d33a3c38d0886a77d27bd30683394a3f47cbafaed8df4e50"
+    },
+    {
+      "path": "tests/perf-renderer-fixes.test.cjs",
+      "sha256": "3f9208d6edb00c7b4871b9d9153aaf9ca65cdb33fe0264ea32cbee053f3829c2"
+    },
+    {
+      "path": "tests/public-source.test.cjs",
+      "sha256": "c4cd9f6bacc5510d4c2f11491897a45db490b0c7925064c564afcbc89884b05d"
     },
     {
       "path": "tests/python-runtime.cjs",
@@ -771,11 +923,11 @@
     },
     {
       "path": "tests/release-config.test.cjs",
-      "sha256": "9e82ea5f33b8c295df35adb6f0ef9049335b5e54702b59efae81494497082e92"
+      "sha256": "0cc150c866a23a22a9de5fd88469ef7b1697f4742231dc16eed9c2d6171198a9"
     },
     {
       "path": "tests/session-data-feedback.test.cjs",
-      "sha256": "436432504dde9f36c7e494c8d876c7519852d7045cac1c02b2f663bf628eff6b"
+      "sha256": "7bbfbc17bf1e598e0ee72f83717ac8bce93d9297c471714257811bc2c9e3d48b"
     },
     {
       "path": "tests/session-search.test.cjs",
@@ -783,7 +935,7 @@
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
-      "sha256": "d8e1464086eb49da9153b7d70b90992c635664944bf701dfbdafa9ef4478a34a"
+      "sha256": "cb09da679de2c375b5adcff0760479a138ffa22694dce56f2769da1b5fe93e43"
     },
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",
@@ -791,11 +943,35 @@
     },
     {
       "path": "tests/sftp-download-size.test.cjs",
-      "sha256": "89744843c92ff7edebad90abfcae5acdc207b8e0a1d2639e6c834ca032ae9602"
+      "sha256": "7d11cce4d00354a8f801276ce47a5a074b6f8bb2eba8b5b4b549bf40c35bb27c"
+    },
+    {
+      "path": "tests/split-tab-ui.test.cjs",
+      "sha256": "6e9ca8a13a06728c4b18a8880297d60e07eb0a0e661dfa3aedc672a93271d285"
+    },
+    {
+      "path": "tests/split-tabs-model.test.cjs",
+      "sha256": "e2ffc29629dffee57291a581a4444cac16d96370d2c285b7c44cfef612559bb7"
+    },
+    {
+      "path": "tests/split-tabs-shortcuts.test.cjs",
+      "sha256": "6b80993b1425b6f1b08213a05d916f9b9e5f59ec916166f09776658da9b91d85"
+    },
+    {
+      "path": "tests/ssh-initial-size.test.cjs",
+      "sha256": "7dbf57dc8f9feae219210d00f28e8d5d3b35cc04efbdfc7cb9ca1643a2d1488d"
     },
     {
       "path": "tests/telnet-service.test.cjs",
-      "sha256": "e38e1dcd2f19fc5e73c0de8a922762d0e82ecc5227abcbd831fc1a3811248ed6"
+      "sha256": "b2f73f3c52987d8c690d82266b4b1bd3cf6a3ca93e779fb63ff6a8140f2c4f4a"
+    },
+    {
+      "path": "tests/ui-theme-assets.test.cjs",
+      "sha256": "88d8d95461b89d8e34ff95ac2c8051ff1199fe84eb4739dfb298239ae3c48a5e"
+    },
+    {
+      "path": "tests/ui-theme-settings.test.cjs",
+      "sha256": "69e6b7e0b77c8fd5bc5726462cd977393ada118fde2ee70da6da85fd443fddb5"
     },
     {
       "path": "tests/unsigned-release-fixture.cjs",
@@ -810,8 +986,16 @@
       "sha256": "5538e05d2f141e29fd2add7780007081c15fdcc7f1b702b661fa662b8cc1da6b"
     },
     {
+      "path": "tests/update-progress-native-preview.py",
+      "sha256": "2e27864bd5a9610567f18f46932b1bc613c39f1a1720fa024b17e06a38edf21f"
+    },
+    {
+      "path": "tests/update-reminder.test.cjs",
+      "sha256": "f7b6cb409daa96cedb71ed083d975f2638f148b0bd1f48840da0a711ce4c9bbc"
+    },
+    {
       "path": "tests/update-service.test.cjs",
-      "sha256": "e5e16e713cceb646d62ec8c82abafb0e8ae61bce972c2309b398228b3235c74d"
+      "sha256": "8b3add730e7023397c087dcd3140c5f951c9fc2c05d2d86f3a90d68aaf733b2a"
     },
     {
       "path": "tests/update_display_helper.py",
@@ -819,7 +1003,38 @@
     },
     {
       "path": "tests/updater_helper.py",
-      "sha256": "76453d38be7f0149cf03d7236d0534a5f0a0496eafc9900fedb97f71f44da07f"
+      "sha256": "f3cf18f22011f2fa84633ce9850d2e9188e6757aead1901c950e39dc539271f2"
+    },
+    {
+      "path": "tests/windows-manifest.test.cjs",
+      "sha256": "03c73fd324b15d1821e70a2b47a50f1be9ab57ce3c0ed7dadeccbe2a956cd817"
+    },
+    {
+      "path": "tests/windterm-export-file.test.cjs",
+      "sha256": "b78c6921a8f5902236eecdf63170cbce81a58cb6631ff3915158356969700646",
+      "reviewedFindings": [
+        {
+          "category": "credentialLiteral",
+          "count": 1,
+          "reason": "Synthetic password used to verify WindTerm export redaction on disposable files."
+        }
+      ]
+    },
+    {
+      "path": "tests/windterm-export-link.test.cjs",
+      "sha256": "4f8b89b9387ca912da049148aa1e5db268af2b7b9b8d4f72d8e948d6f01313f8"
+    },
+    {
+      "path": "tests/windterm-export.test.cjs",
+      "sha256": "eb1a1d616e4177c214041653716a798a56492c46443078cd59488f15ff4f4333"
+    },
+    {
+      "path": "tests/windterm-windows.test.cjs",
+      "sha256": "0d528a0bf364c779926ebb81d5834512baf082d9a4dd03fab45327a8b0b4ede4"
+    },
+    {
+      "path": "src/renderer/classic-palettes.cjs",
+      "sha256": "c09d8097f66a3411f49a77b8ee7d2ef28987bb708e6b46a3e2c072218249ed93"
     }
   ]
 }

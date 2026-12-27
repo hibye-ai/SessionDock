@@ -115,5 +115,12 @@ function relocateElectronNotices(context) {
   };
 }
 
-module.exports = relocateElectronNotices;
+module.exports = function afterPack(context) {
+  const notices = relocateElectronNotices(context);
+  if (context.electronPlatformName === 'win32') {
+    const executable = directChild(path.resolve(context.appOutDir), 'SessionDock.exe');
+    require('./windows-manifest.cjs').enableLongPaths(executable);
+  }
+  return notices;
+};
 module.exports.relocateElectronNotices = relocateElectronNotices;

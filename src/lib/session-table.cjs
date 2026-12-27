@@ -41,7 +41,7 @@ function validate(item,n){
  const protocol=(item.protocol||'ssh').toLowerCase(),port=item.port||(protocol==='telnet'?'23':'22');
  if(!['ssh','telnet'].includes(protocol)||!/^\d{1,5}$/.test(port)||Number(port)<1||Number(port)>65535)fail(`${n}행: 프로토콜 또는 포트가 올바르지 않습니다.`);
  const folder=item.folder.replaceAll('\\','/').replace(/\/+/g,'/').replace(/^\/|\/$/g,'');
- if(!clean(folder,1024)||folder.split('/').some(p=>p==='.'||p==='..'))fail(`${n}행: 폴더가 올바르지 않습니다.`);
+ if(!clean(folder,1024)||(folder&&folder.split('/').some(p=>['','.','..'].includes(p.trim())))||folder==='@shared'||folder.startsWith('@shared/'))fail(`${n}행: 폴더가 올바르지 않습니다.`);
  if(item.id&&(!/^[A-Za-z0-9_-]{1,128}$/.test(item.id)||['__proto__','constructor','prototype'].includes(item.id)))fail(`${n}행: ID가 올바르지 않습니다.`);
  return {...(item.id?{id:item.id}:{}),name:item.name,host,protocol,port:Number(port),folder};
 }
@@ -69,6 +69,11 @@ function parseCsv(input,{folderCount='auto',header=true,hasId=false}={}){
  }
  used=new Set([...Object.values(mapping),...folders]);
  const sessions=rows.slice(start).map(({v,n})=>{if(v.some((s,i)=>s&&!used.has(i)))fail(`${n}행: 설정 밖 열에 데이터가 있습니다.`);const item=Object.fromEntries(Object.entries(mapping).map(([k,i])=>[k,v[i]||'']));item.folder=folders.map(i=>v[i]||'').filter(Boolean).join('/');return validate(item,n);});
+ const ids=new Set();
+ for(const {id} of sessions)if(id){
+  if(ids.has(id))throw new Error('CSV에 중복된 ID가 있습니다. ID를 수정한 뒤 다시 선택하세요.');
+  ids.add(id);
+ }
  return {sessions,warnings:[],mapping:description};
 }
 module.exports={sampleCsv,parseCsv};

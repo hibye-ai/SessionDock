@@ -96,6 +96,24 @@ async function files(page){
 test('SFTP targeting and responsive controls, workspace, split and log regressions', async () => {
   browser = await chromium.launch({headless:true});
   try {
+    {
+      const page=await launch();
+      await files(page);
+      const uploadState=status=>page.evaluate(status=>qa.emit({
+        type:'transfer',id:'connection-1',transferId:'uploading',direction:'upload',
+        status,remotePath:'/home/demo/source',processed:196608,transferred:0,total:196608
+      }),status);
+      await uploadState('progress');
+      assert.match(await page.innerText('#transfer-status'),/로컬 처리 100%.*원격 완료 미확인/);
+      assert.match(await page.innerText('#transfer-jobs'),/원격 완료 미확인/);
+      await uploadState('completed');
+      assert.equal(await page.innerText('#transfer-status'),'업로드 완료');
+      await page.evaluate(()=>{sessionDock.upload=async()=>({count:0,warning:'원격 임시 파일을 확인하세요. .sessiondock-test.part'});});
+      await page.click('#remote-upload');
+      await page.waitForSelector('#toasts .toast.error');
+      assert.match(await page.innerText('#transfer-status'),/임시 파일.*\.part/);
+      await page.close();
+    }
     const page=await launch();
     await files(page);
     const row=name=>page.locator('.remote-file[data-name="'+name+'"]');
@@ -210,5 +228,198 @@ test('SFTP targeting and responsive controls, workspace, split and log regressio
     assert.equal(await splitPage.locator('#settings-form [name=quickUsername]').inputValue(),'unsaved-fixture');
     assert.equal(await splitPage.locator('.toast.error').count(),1);
     await splitPage.close();
-  } finally { await browser.close(); fs.rmSync(root,{recursive:true,force:true}); }
+  } finally { await browser.close(); }
+});
+
+test('download cancellation waits for cleanup and stale replies cannot mask its warning',async()=>{
+  browser=await chromium.launch({headless:true});
+  try{
+    const page=await launch();
+    await files(page);
+    await page.evaluate(()=>{
+      qa.event={type:'transfer',direction:'download',id:'connection-1',remotePath:'/home/demo/test.txt',transferred:3,total:7};
+      qa.warn='파일 전송을 취소했습니다. 저장 폴더에서 숨김 파일 .sessiondock-one.part 확인';
+      sessionDock.cancelTransfer=async()=>({cancelled:true,status:'cancelled'});
+      qa.emit({...qa.event,transferId:'one',status:'progress'});
+    });
+    const cancel=page.locator('#transfer-jobs button');
+    await cancel.click();
+    assert.equal(await cancel.isDisabled(),true);
+    assert.match(await page.innerText('#transfer-jobs'),/취소 처리 중/);
+    await page.evaluate(()=>qa.emit({...qa.event,transferId:'one',status:'cancelled',cleanupIncomplete:true,message:qa.warn}));
+    assert.equal(await cancel.count(),0);
+    assert.match(await page.innerText('#transfer-status'),/취소.*\.sessiondock-one\.part/);
+    assert.equal(await page.locator('#toasts .toast').count(),0);
+    await page.evaluate(()=>{
+      qa.emit({...qa.event,transferId:'two',status:'started'});
+      sessionDock.cancelTransfer=async()=>{
+        qa.emit({...qa.event,transferId:'two',status:'cancelled',cleanupIncomplete:true,message:qa.warn.replace('one','two')});
+        return {cancelled:true,status:'cancelled'};
+      };
+    });
+    await cancel.click();
+    assert.equal(await cancel.count(),0);
+    assert.match(await page.innerText('#transfer-status'),/\.sessiondock-two\.part/);
+    await page.click('#toggle-files');
+    await page.evaluate(()=>qa.emit({...qa.event,transferId:'three',status:'cancelled',cleanupIncomplete:true,message:qa.warn.replace('one','three')}));
+    assert.equal(await page.locator('#toasts .toast.error').count(),1);
+    assert.match(await page.innerText('#toasts'),/\.sessiondock-three\.part/);
+  }finally{await browser.close();}
+});
+
+test.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+
+test('reconnection retires old transfer buttons but a delayed cleanup warning survives',async()=>{
+  browser=await chromium.launch({headless:true});
+  try{
+    const page=await launch();
+    await files(page);
+    await page.evaluate(()=>{
+      sessionDock.disconnectAndWaitClosed=async()=>true;
+      qa.old={type:'transfer',direction:'download',id:'connection-1',remotePath:'/home/demo/prior.txt',transferId:'prior'};
+      qa.emit({...qa.old,status:'progress',transferred:3,total:7});
+      document.querySelector('#reconnect-active').click();
+    });
+    await page.waitForSelector('.terminal-pane[data-connection-id="connection-2"]');
+    await page.evaluate(()=>qa.emit({...qa.old,status:'cancelled',cleanupIncomplete:true,message:'임시 파일 .sessiondock-prior.part 확인'}));
+    assert.equal(await page.locator('#transfer-jobs button').count(),0);
+    assert.equal(await page.locator('#toasts .toast.error').count(),1);
+    assert.match(await page.innerText('#toasts'),/\.sessiondock-prior\.part/);
+    assert.doesNotMatch(await page.innerText('#transfer-status'),/prior/);
+  }finally{await browser.close();}
+});
+
+test('same-tab cleanup stays identifiable without replacing a newer transfer or its controls',async()=>{
+  browser=await chromium.launch({headless:true});
+  try{
+    const page=await launch();
+    await files(page);
+    await page.evaluate(()=>{
+      qa.transfer=(transferId,status,extra={})=>qa.emit({
+        type:'transfer',id:'connection-1',direction:'download',transferId,status,
+        remotePath:'/private/source.txt',localPath:'/private/destination',transferred:3,total:7,...extra
+      });
+      qa.warn=id=>qa.transfer(id,'cancelled',{cleanupIncomplete:true,
+        message:'취소했습니다. 숨김 파일을 표시하고 .sessiondock-'+id+'.part 로 끝나는 파일을 확인하세요.'});
+      sessionDock.cancelTransfer=async(id,transferId)=>{
+        qa.calls.push(['cancelled',id,transferId]);
+        if(transferId==='a')return new Promise(resolve=>{qa.finishCancel=()=>resolve({status:'committing'});});
+        return {cancelled:true};
+      };
+      qa.transfer('a','started');
+    });
+    const jobs=page.locator('#transfer-jobs button'),status=page.locator('#transfer-status');
+    await jobs.click();
+    assert.equal(await jobs.isDisabled(),true);
+    await page.evaluate(()=>{qa.transfer('b','started');qa.transfer('b','progress');qa.finishCancel();});
+    await page.waitForTimeout(20);
+    assert.equal(await status.innerText(),'다운로드 43%');
+    await page.evaluate(()=>qa.warn('a'));
+    assert.equal(await status.innerText(),'다운로드 43%');
+    const warnings=page.locator('#transfer-warnings');
+    assert.match(await warnings.innerText(),/숨김 파일.*\.sessiondock-a\.part/);
+    assert.equal(await jobs.count(),1);
+    await jobs.click();
+    assert.deepEqual(await calls(page,'cancelled'),[['cancelled','connection-1','a'],['cancelled','connection-1','b']]);
+    await page.evaluate(()=>qa.transfer('b','progress'));
+    assert.equal(await jobs.isDisabled(),true);
+    await page.evaluate(()=>{
+      qa.transfer('c','started');qa.transfer('c','completed');qa.warn('b');
+      qa.transfer('d','started');qa.transfer('e','started');qa.transfer('e','error',{message:'공간 부족'});
+      qa.transfer('d','cancelled',{message:'취소했습니다.'});
+    });
+    assert.equal(await status.innerText(),'공간 부족');
+    assert.equal(await jobs.count(),0);
+    assert.equal((await warnings.innerText()).match(/\.part/g).length,2);
+    assert.doesNotMatch(await warnings.innerText(),/private|source.txt|destination/);
+    assert.equal(await page.locator('#toasts .toast').count(),0);
+    await page.click('#remote-refresh');
+    await page.waitForSelector('.remote-file');
+    await page.evaluate(()=>{qa.transfer('f','started');qa.transfer('f','completed');});
+    assert.equal(await status.innerText(),'다운로드 완료');
+    assert.equal(await warnings.locator('button').count(),2);
+    await warnings.locator('button').first().click();
+    assert.equal(await warnings.locator('button').count(),1);
+    await warnings.locator('button').click();
+    assert.equal(await warnings.innerText(),'');
+    assert.equal(await status.innerText(),'다운로드 완료');
+  }finally{await browser.close();}
+});
+
+test('a late upload response or an older download never takes ownership of the newer status',async()=>{
+  browser=await chromium.launch({headless:true});
+  try{
+    const page=await launch();
+    await files(page);
+    await page.evaluate(()=>{
+      qa.send=(transferId,status,direction,extra={})=>qa.emit({type:'transfer',id:'connection-1',
+        transferId,status,direction,remotePath:'/test',processed:3,transferred:3,total:7,...extra});
+      sessionDock.upload=async()=>new Promise(resolve=>{
+        qa.send('upload','started','upload');
+        qa.finishUpload=()=>resolve({count:0,warning:'원격 임시 파일 .sessiondock-upload.part 확인'});
+      });
+    });
+    await page.click('#remote-upload');
+    await page.evaluate(()=>{
+      qa.send('download','started','download');
+      qa.send('download','completed','download');
+      qa.send('upload','error','upload',{cleanupIncomplete:true,message:'원격 임시 파일 .sessiondock-upload.part 확인'});
+      qa.finishUpload();
+    });
+    await page.waitForSelector('#toasts .toast.error');
+    assert.equal(await page.innerText('#transfer-status'),'다운로드 완료');
+    assert.equal(await page.locator('#toasts .toast.error').count(),1);
+    assert.match(await page.innerText('#transfer-warnings'),/이전 업로드.*\.sessiondock-upload\.part/);
+    await page.evaluate(()=>{
+      qa.send('d','started','download');qa.send('u','started','upload');
+      qa.send('u','progress','upload');qa.send('d','progress','download');
+      qa.send('d','cancelled','download',{cleanupIncomplete:true,message:'숨김 파일 .sessiondock-d.part 확인'});
+    });
+    assert.match(await page.innerText('#transfer-status'),/업로드.*43%.*원격 완료 미확인/);
+    await page.evaluate(()=>qa.send('u','completed','upload'));
+    assert.equal(await page.innerText('#transfer-status'),'업로드 완료');
+    assert.match(await page.innerText('#transfer-warnings'),/\.sessiondock-d\.part/);
+    assert.equal(await page.locator('#transfer-jobs button').count(),0);
+  }finally{await browser.close();}
+});
+
+test('compact SFTP keeps current actions and status visible and keyboard focus follows the same job',async()=>{
+  browser=await chromium.launch({headless:true});
+  try{
+    const page=await launch({width:960,height:540});
+    await files(page);
+    await page.evaluate(()=>{
+      qa.send=(transferId,status,extra={})=>qa.emit({type:'transfer',id:'connection-1',direction:'download',
+        transferId,status,remotePath:'/demo/'+transferId,transferred:3,total:7,...extra});
+      for(let i=0;i<3;i++){
+        const id=crypto.randomUUID();
+        qa.send(id,'started');
+        qa.send(id,'cancelled',{cleanupIncomplete:true,message:'임시 파일을 정리하지 못했습니다. 저장 폴더에서 숨김 파일을 표시하고 .sessiondock-'+id+'.part 로 끝나는 파일을 확인해 주세요.'});
+      }
+      qa.send('current','started');
+    });
+    const cancel=page.locator('#transfer-jobs button'),status=page.locator('#transfer-status');
+    const visible=locator=>locator.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    });
+    for(const [width,height] of [[960,540],[760,480],[640,360]]){
+      await page.setViewportSize({width,height});
+      assert.ok(await visible(status),'status '+width);
+      assert.ok(await visible(cancel),'cancel '+width);
+    }
+    await cancel.focus();
+    await page.evaluate(()=>{
+      qa.send('other','started');
+      qa.send('current','progress',{transferred:5});
+      qa.send('other','completed');
+    });
+    assert.equal(await cancel.evaluate(b=>b===document.activeElement),true);
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await calls(page,'cancelTransfer'),[['cancelTransfer','connection-1','current']]);
+    assert.equal(await status.innerText(),'다운로드 완료');
+    assert.equal(await page.locator('#transfer-warnings button').count(),3);
+    await page.locator('#transfer-warnings button').last().click();
+    assert.ok(await visible(status));
+  }finally{await browser.close();}
 });

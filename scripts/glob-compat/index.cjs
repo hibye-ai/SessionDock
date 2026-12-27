@@ -1,7 +1,7 @@
 'use strict';
 
 // Only the callback, synchronous and hasMagic APIs used by ASAR 3 and rimraf 2.
-const ENGINE_VERSION = '14.0.6';
+const ENGINE_VERSION = '15.0.16';
 
 function loadEngine() {
   const fs = require('node:fs');

@@ -5,19 +5,31 @@ import { batchExportErrorText } from './batch-export-feedback.cjs';
 const $=id=>document.getElementById(id);
 function node(tag,cls='',text){const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 const STATUS={queued:'대기',connecting:'접속 중',login:'로그인 중',running:'명령 실행 중',success:'완료',error:'실패',cancelled:'취소'};
-function group(index){return {name:`예시 그룹 ${index}`,protocol:'ssh',port:22,credentialId:'',username:'',passphrase:'',authType:'password',privateKeyPath:'',targets:'',commands:'',prompt:'',useEnable:false,enableCommand:'',timeoutMs:30000,quietMs:1000,connectTimeoutMs:30000,sshCompatibility:'auto',pager:true,pagingMode:'none'};}
+function group(index){return {name:`그룹 ${index}`,protocol:'ssh',port:22,credentialId:'',username:'',passphrase:'',authType:'password',privateKeyPath:'',targets:'',commands:'',prompt:'',useEnable:false,enableCommand:'',timeoutMs:30000,quietMs:1000,connectTimeoutMs:30000,sshCompatibility:'auto',pager:true,pagingMode:'none'};}
 const ENABLE_COMMAND='enable';
 const FIELDS=['name','protocol','port','credentialId','username','passphrase','authType','privateKeyPath','targets','commands','prompt','useEnable','enableCommand','timeoutMs','quietMs','connectTimeoutMs','pager','pagingMode'];
 export function installBatchUI({api,toast,showError}){
   const dialog=node('dialog','modal batch-modal');dialog.id='batch-dialog';
-  dialog.innerHTML=`<div class="batch-shell"><div class="modal-header"><h2>장비 일괄 실행</h2><span class="flex-spacer"></span><button class="icon-button" id="batch-close" aria-label="일괄 실행 창 닫기">×</button></div>
+  dialog.setAttribute('aria-labelledby','batch-dialog-title');
+  // Enter may open/cancel one dialog and leave focus on a different action.
+  // Never let its physical repeat run, retry, stop or submit an empty password.
+  // Keep text editing (including spaces and newlines) and fresh presses native.
+  document.addEventListener('keydown', event => {
+    if (!event.repeat || !event.target.closest?.('#batch-dialog,#batch-password-dialog,#batch-retry-dialog')) return;
+    if ((event.key === 'Enter' && !event.target.matches('textarea,[contenteditable=true]')) ||
+        (event.key === ' ' && event.target.matches('button,input[type=submit]'))) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  dialog.innerHTML=`<div class="batch-shell"><div class="modal-header"><h2 id="batch-dialog-title">장비 일괄 실행</h2><span class="flex-spacer"></span><button class="icon-button" id="batch-close" aria-label="일괄 실행 창 닫기">×</button></div>
   <div class="batch-navigation"><button id="batch-config-tab" class="secondary-button small" aria-pressed="true">작업 설정</button><button id="batch-results-tab" class="secondary-button small" aria-pressed="false">실행 결과</button><span class="flex-spacer"></span><button id="batch-failed" class="primary-button small" hidden></button><button id="batch-retry" class="secondary-button small" hidden>전체 계획 다시 확인 (성공 포함)</button><output id="batch-progress" aria-live="polite">그룹별 IP · 계정 · 명령어</output></div>
   <output id="batch-recovery-feedback" role="status"></output>
   <div id="batch-recovery" class="batch-auto-row" hidden><output id="batch-recovery-info" role="status"></output><button id="batch-recover-txt" class="text-button" hidden>이전 결과 전체 TXT 저장…</button><button id="batch-discard-txt" class="text-button" hidden>결과 폐기…</button></div>
   <section id="batch-config" class="batch-config"><aside class="batch-groups"><strong>장비 그룹</strong><div id="batch-group-list"></div><div class="batch-group-actions"><button id="batch-add" class="secondary-button small">+ 새 그룹</button><button id="batch-remove" class="secondary-button small">삭제</button></div><label>동시 접속 수<input id="batch-concurrency" type="number" min="1" max="32" value="5"></label></aside>
-  <form id="batch-group-form" class="batch-group-form"><div class="batch-template-bar"><label class="batch-template-picker">템플릿<select id="batch-template-select"><option value="">저장된 템플릿 선택…</option></select></label><button type="button" id="batch-template-load" class="secondary-button small" disabled>불러오기</button><button type="button" id="batch-template-update" class="secondary-button small" disabled>저장</button><button type="button" id="batch-template-delete" class="secondary-button small danger-button" disabled>삭제</button><span class="batch-template-divider" aria-hidden="true"></span><input id="batch-template-name" maxlength="100" placeholder="새 템플릿 이름 (예: 장비 템플릿 1)" aria-label="새 템플릿 이름"><button type="button" id="batch-template-save" class="secondary-button small">다른 이름으로 저장</button></div><div class="batch-fields"><label>그룹 이름<input name="name" maxlength="100"></label><label>프로토콜<select name="protocol"><option value="ssh">SSH</option><option value="telnet">Telnet</option></select></label><label>기본 포트<input name="port" type="number" min="1" max="65535"></label>
+  <form id="batch-group-form" class="batch-group-form"><div class="batch-template-bar"><label class="batch-template-picker">템플릿<select id="batch-template-select"><option value="">저장된 템플릿 선택…</option></select></label><button type="button" id="batch-template-load" class="secondary-button small" disabled>불러오기</button><button type="button" id="batch-template-update" class="secondary-button small" disabled>저장</button><button type="button" id="batch-template-delete" class="secondary-button small danger-button" disabled>삭제</button><span class="batch-template-divider" aria-hidden="true"></span><input id="batch-template-name" maxlength="100" placeholder="새 템플릿 이름" aria-label="새 템플릿 이름"><button type="button" id="batch-template-save" class="secondary-button small">다른 이름으로 저장</button></div><div class="batch-fields"><label>그룹 이름<input name="name" maxlength="100"></label><label>프로토콜<select name="protocol"><option value="ssh">SSH</option><option value="telnet">Telnet</option></select></label><label>기본 포트<input name="port" type="number" min="1" max="65535"></label>
   <label class="batch-credential">공통 계정<select name="credentialId"><option value="">직접 입력</option></select></label><label>사용자 이름<input name="username" maxlength="256" autocomplete="off" placeholder="접속 계정"></label><label>인증 방식<select name="authType"><option value="password">비밀번호</option><option value="key">개인키 파일</option><option value="agent">SSH 에이전트</option></select></label><label data-batch-key-field>개인키 암호<div class="batch-input-action"><input id="batch-passphrase" name="passphrase" type="password" maxlength="16384" autocomplete="new-password"><button type="button" class="password-toggle-button batch-secret-toggle" data-batch-secret="passphrase" aria-controls="batch-passphrase" aria-label="개인키 암호 보기" aria-pressed="false"></button></div></label><label class="batch-wide" data-batch-key-field>개인키 파일<div class="batch-key"><input name="privateKeyPath" readonly><button type="button" id="batch-key" class="secondary-button small">선택…</button></div></label><p id="batch-auth-hint" class="field-hint batch-auth-hint"></p></div>
-  <div class="batch-editors"><label><div class="batch-editor-header"><span>장비 IP 목록</span><button type="button" id="batch-import" class="text-button">TXT / CSV 불러오기…</button></div><textarea name="targets" spellcheck="false" maxlength="524288" placeholder="192.0.2.10&#10;192.0.2.11&#10;192.0.2.12:2222"></textarea></label><label><div class="batch-editor-header"><span>그룹 명령어</span></div><textarea name="commands" spellcheck="false" maxlength="65536" placeholder="show version&#10;show interfaces status"></textarea></label></div>
+  <div class="batch-editors"><label><div class="batch-editor-header"><span>장비 IP 목록</span><button type="button" id="batch-import" class="text-button">TXT / CSV 불러오기…</button></div><textarea name="targets" spellcheck="false" maxlength="524288" placeholder="한 줄에 IP 주소 하나씩 입력&#10;포트 지정 시 IPv4:포트 또는 [IPv6]:포트"></textarea></label><label><div class="batch-editor-header"><span>그룹 명령어</span></div><textarea name="commands" spellcheck="false" maxlength="65536" placeholder="한 줄에 명령어 하나씩 입력"></textarea></label></div>
   <details class="batch-options"><summary>실행 설정</summary><div class="batch-fields"><label>연결 제한 시간 (ms)<input name="connectTimeoutMs" type="number" min="1000" max="300000"></label><label>응답 제한 시간 (ms)<input name="timeoutMs" type="number" min="1000" max="300000"></label><label>출력 완료 대기 (ms)<input name="quietMs" type="number" min="100" max="10000"></label><label class="batch-wide">완료 문구 (선택)<input name="prompt" maxlength="200" placeholder="비워 두면 자동 확인"></label><label class="check-label"><input name="pager" type="checkbox">페이지 넘김 자동 처리</label><label class="batch-wide">페이지 출력 해제<select name="pagingMode"><option value="none">사용 안 함 (입력 없음)</option><option value="cisco">Cisco (terminal length 0)</option><option value="huawei">Huawei (screen-length 0 temporary)</option></select></label><label class="check-label batch-enable-toggle"><input name="useEnable" type="checkbox">관리자 모드 전환 (enable)</label><input name="enableCommand" type="hidden" value=""></div></details>
   </form><div id="batch-plan" class="batch-plan" hidden></div></section>
   <section id="batch-results" class="batch-results" hidden><div class="batch-search"><input id="batch-search" maxlength="256" placeholder="IP · 그룹 · 명령어 · 전체 수신 결과 검색" aria-label="일괄 실행 결과 검색"><label class="check-label"><input id="batch-case" type="checkbox">대소문자</label><select id="batch-status" aria-label="결과 상태"><option value="">모든 상태</option>${Object.entries(STATUS).map(([value,text])=>`<option value="${value}">${text}</option>`).join('')}</select><select id="batch-filter-group" aria-label="결과 그룹"><option value="">모든 그룹</option></select></div>
@@ -46,7 +58,7 @@ export function installBatchUI({api,toast,showError}){
     // it implies is derived so the two can never disagree. A legacy custom
     // command (from an older template) is kept instead of being downgraded.
     g.enableCommand=g.useEnable?(g.enableCommand||ENABLE_COMMAND):'';form.elements.enableCommand.value=g.enableCommand;}
-  function nextGroupName(){const used=new Set(groups.map(g=>g.name.trim()));let index=groups.length+1;while(used.has(`예시 그룹 ${index}`))index++;return `예시 그룹 ${index}`;}
+  function nextGroupName(){const used=new Set(groups.map(g=>g.name.trim()));let index=groups.length+1;while(used.has(`그룹 ${index}`))index++;return `그룹 ${index}`;}
   function list(){const key=JSON.stringify([selected,!!summary?.active,starting,groups.map(g=>g.name)]);if(key===listKey)return;listKey=key;const locked=!!summary?.active||starting;const target=$('batch-group-list');target.replaceChildren();groups.forEach((g,index)=>{const button=node('button',index===selected?'selected':'',g.name||`그룹 ${index+1}`);button.type='button';button.disabled=locked;button.addEventListener('click',()=>{saveGroup();clearTimingError();selected=index;renderGroup();});target.append(button);});$('batch-remove').disabled=groups.length<=1||locked;}
   function renderGroup(){const g=groups[selected];if(!g){selected=0;return;}if(g.useEnable===undefined)g.useEnable=!!g.enableCommand;for(const name of FIELDS){const field=form.elements.namedItem(name);if(field.type==='checkbox')field.checked=g[name];else field.value=g[name];}lastProtocol=form.elements.protocol.value;concealSecrets();authentication();list();syncTemplateButtons();}
   // `enable` is a fixed command, so the checkbox alone decides whether a
@@ -400,7 +412,11 @@ export function installBatchUI({api,toast,showError}){
       const choice=node('select');choice.dataset.id=r.id;choice.setAttribute('aria-label',title+' 재실행 방식');
       const pending=r.enablePending||r.commandIndex>0;
       const step=r.commandIndex+Number(!!g.enableCommand);
-      if(r.blocked){
+      if(g.setup?.length===g.commands.length){
+        section.append(node('strong','batch-uncertain','연결 준비 명령만 있는 장비는 재실행에서 제외합니다. 장비 상태를 확인한 뒤 새 작업을 만들어 주세요.'));
+      }else if(r.continued){
+        section.append(node('strong','batch-uncertain','이미 모든 명령을 보냈습니다. 장비 결과를 확인한 뒤 필요한 명령만 새 작업으로 실행하세요.'));
+      }else if(r.blocked){
         section.append(node('strong','batch-uncertain','연결 설정이 도중에 변경되어 제외합니다. 설정을 검토한 뒤 새 작업을 만들어 주세요.'));
       }else if(r.restartRequired){
         const original=[g.enableCommand,...g.originalCommands].filter(Boolean);
@@ -424,6 +440,7 @@ export function installBatchUI({api,toast,showError}){
       section.append(choice);
       retryBody.append(section);
     }
+    review.disabled = ![...retryBody.querySelectorAll('select')].some(choice => choice.options.length > 1);
     retry.showModal();retryBody.scrollTop=0;
   });
   action('batch-retry-preview',async()=>{

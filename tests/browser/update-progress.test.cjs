@@ -40,7 +40,7 @@ function unavailable(t, message) {
   return null;
 }
 
-async function launch(t, theme, viewport = { width: 1100, height: 700 }) {
+async function launch(t, theme, viewport = { width: 1100, height: 700 }, overrides = {}) {
   const file = path.join(renderer, 'bundle.js');
   if (!fs.existsSync(file)) return unavailable(t, 'Build the real renderer bundle before this browser test.');
   let chromium;
@@ -53,7 +53,7 @@ async function launch(t, theme, viewport = { width: 1100, height: 700 }) {
   const { version } = require('../../package.json');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sessiondock-update-ui-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const settings = new SessionStore(root).saveSettings({ theme, updateCheckOnStartup: false });
+  const settings = new SessionStore(root).saveSettings({ theme, updateCheckOnStartup: false, ...overrides });
   const browser = await chromium.launch({ headless: true });
   const errors = [];
   t.after(async () => {
@@ -164,7 +164,11 @@ test('preparation uses real event totals, ignores stale progress and does not in
   await stage(page, 'extract', 9, 9, 9, 'files', true);
   await stage(page, 'copy', 1, 3, 3);
   assert.equal(await page.locator(barSelector).getAttribute('value'), '33');
-  await stage(page, 'verify', 3, 0, 0);
+  // Exact percentages must not be rounded down by the intermediate ratio.
+  await stage(page, 'extract', 3, 29, 100, 'files');
+  assert.equal(await page.locator(barSelector).getAttribute('value'), '29');
+  assert.match(await page.locator('#update-progress-detail').innerText(), /29% · 29 \/ 100개/);
+  await stage(page, 'verify', 4, 0, 0);
   assert.equal(await page.locator(barSelector).getAttribute('value'), null);
   assert.equal(await installs(page), 0);
   await settle(page, true);
@@ -239,3 +243,118 @@ for (const theme of ['dark', 'light']) {
     await page.waitForFunction(() => window.updateUiFixture.installs === 1);
   });
 }
+
+test('desktop update: a blocked handoff displays the batch recovery action', async t => {
+  const page = await launch(t, 'dark');
+  if (!page) return;
+  await startPrepare(page);
+  const message = '일괄 결과 TXT 자동 저장이 아직 끝나지 않았습니다. 저장 상태를 확인한 뒤 다시 시도해 주세요.';
+  await page.evaluate(message => {
+    window.sessionDock.installUpdate = async () => {
+      throw new Error("Error invoking remote method 'update:install': Error: " + message);
+    };
+  }, message);
+  await settle(page,true);
+  await page.locator(progressSelector).waitFor({state:'hidden'});
+  await page.getByText(message,{exact:true}).first().waitFor({state:'visible'});
+});
+
+test('settings only show actions for the active update source and the latest check', async t => {
+  const page = await launch(t, 'light', {width: 760, height: 480});
+  if (!page) return;
+  await page.click('#update-notice-cancel');
+  await page.evaluate(() => {
+    sessionDock.updateStatus = () => new Promise(resolve => {
+      updateUiFixture.oldStatus = () => resolve({candidate:null, generation:1});
+    });
+    sessionDock.checkUpdate = async () => ({candidate:{version:'0.2.3', name:'SessionDock.zip'}, generation:2});
+  });
+  await page.keyboard.press('Alt+t');
+  await page.keyboard.press('Enter');
+  await page.click('[data-settings-page="updates"]');
+  const install = page.locator('#update-install');
+  assert.equal(await install.isVisible(), false);
+  assert.equal(await page.locator('#update-open-website').isVisible(), true);
+  await page.click('#update-check');
+  assert.equal(await install.isVisible(), true);
+  await page.evaluate(() => updateUiFixture.oldStatus());
+  assert.match(await page.innerText('#update-result'), /0\.2\.3/);
+  assert.equal(await install.isVisible(), true);
+  await page.evaluate(() => { sessionDock.checkUpdate = async () => ({candidate:null,generation:3}); });
+  await page.click('#update-check');
+  assert.equal(await install.isVisible(), false);
+  assert.match(await page.innerText('#update-result'), /없습니다/);
+});
+
+test('local update settings hide the website and do not expose an empty offer', async t => {
+  const page = await launch(t, 'dark', {width: 960, height: 540}, {updateFromLocalFolder:true, updateDirectory:os.tmpdir()});
+  if (!page) return;
+  await page.click('#update-notice-cancel');
+  await page.keyboard.press('Alt+t');
+  await page.keyboard.press('Enter');
+  await page.click('[data-settings-page="updates"]');
+  assert.equal(await page.locator('#update-open-website').isVisible(), false);
+  assert.equal(await page.locator('#update-install').isVisible(), false);
+  assert.equal(await page.locator('#update-directory').isEnabled(), true);
+});
+
+async function openUpdateSettings(page) {
+  await page.click('#update-notice-cancel');
+  await page.keyboard.press('Alt+t');
+  await page.keyboard.press('Enter');
+  await page.click('[data-settings-page="updates"]');
+}
+
+test('an unapplied local folder hides the website offer even if a check finishes late', async t => {
+  const page = await launch(t, 'dark');
+  if (!page) return;
+  await page.evaluate(() => {
+    const status = {candidate: {version: '0.2.3', name: 'SessionDock.zip'}, generation: 1};
+    sessionDock.updateStatus = async () => status;
+    sessionDock.checkUpdate = () => new Promise(resolve => {
+      updateUiFixture.finishCheck = () => resolve({...status, generation: 2});
+    });
+  });
+  await openUpdateSettings(page);
+  const install = page.locator('#update-install'), local = page.locator('#update-local-folder');
+  assert.equal(await install.isVisible(), true);
+  await local.check();
+  assert.equal(await install.isVisible(), false);
+  assert.match(await page.innerText('#update-result'), /설정을 먼저 적용/);
+  await local.uncheck();
+  assert.equal(await install.isVisible(), true);
+  await page.click('#update-check');
+  await local.check();
+  await page.evaluate(() => updateUiFixture.finishCheck());
+  assert.equal(await install.isVisible(), false);
+  assert.match(await page.innerText('#update-result'), /설정을 먼저 적용/);
+  await local.uncheck();
+  assert.equal(await install.isVisible(), true);
+  assert.match(await page.innerText('#update-result'), /0\.2\.3/);
+  assert.deepEqual(await page.evaluate(() => updateUiFixture.prepares), []);
+});
+
+test('changing the update directory by typing or browsing hides an offer from the applied folder', async t => {
+  const folder = os.tmpdir();
+  const page = await launch(t, 'light', undefined, { updateFromLocalFolder: true, updateDirectory: folder });
+  if (!page) return;
+  await page.evaluate(next => {
+    sessionDock.chooseUpdateDirectory = async () => next;
+    sessionDock.updateStatus = () => new Promise(resolve => {
+      updateUiFixture.finishStatus = () => resolve({candidate: {version: '0.2.3', name:'SessionDock.zip'}, generation: 1});
+    });
+  }, path.join(folder, 'other'));
+  await openUpdateSettings(page);
+  const install = page.locator('#update-install'), directory = page.locator('#update-directory');
+  await directory.fill(path.join(folder, 'changed'));
+  await page.evaluate(() => updateUiFixture.finishStatus());
+  assert.equal(await install.isVisible(), false);
+  assert.match(await page.innerText('#update-result'), /설정을 먼저 적용/);
+  await directory.fill(folder);
+  assert.equal(await install.isVisible(), true);
+  await page.click('#browse-update-directory');
+  assert.equal(await install.isVisible(), false);
+  assert.match(await page.innerText('#update-result'), /설정을 먼저 적용/);
+  await directory.fill(folder);
+  assert.equal(await install.isVisible(), true);
+});

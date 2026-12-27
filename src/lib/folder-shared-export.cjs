@@ -29,7 +29,7 @@ function normalizeFolderPath(input) {
   if (typeof input !== 'string' || input.length > 1024 || /[\x00-\x1f\x7f]/.test(input)) {
     throw failure('폴더 경로가 올바르지 않습니다.', 'ERR_VALIDATION');
   }
-  const normalized = input.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
+  const normalized = input.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
   if (!normalized) throw failure('게시할 로컬 폴더를 선택해 주세요.', 'ERR_VALIDATION');
   if (normalized.split('/').some(part => part === '.' || part === '..')) {
     throw failure('폴더 경로에 상대 경로를 쓸 수 없습니다.', 'ERR_VALIDATION');
@@ -46,7 +46,7 @@ function expandFolders(paths) {
     if (typeof item !== 'string' || item.length > 1024 || /[\x00-\x1f\x7f]/.test(item)) {
       throw failure('하위 폴더 경로가 올바르지 않습니다.', 'ERR_VALIDATION');
     }
-    const normalized = item.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
+    const normalized = item.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '');
     if (normalized.split('/').some(part => part === '.' || part === '..')) {
       throw failure('하위 폴더에 상대 경로를 쓸 수 없습니다.', 'ERR_VALIDATION');
     }

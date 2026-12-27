@@ -34,7 +34,7 @@ contextBridge.exposeInMainWorld('sessionDock', Object.freeze({
   readLayout: invoke('settings:layout-read'),
   connect: invoke('ssh:connect'), disconnect: invoke('ssh:disconnect'), disconnectAndWaitClosed: invoke('ssh:disconnect-and-wait-closed'), input: invoke('ssh:input'), resize: invoke('ssh:resize'),
   quickConnect: invoke('ssh:quick-connect'), releaseTemporary: invoke('ssh:release-temporary'),
-  connectAddress: invoke('ssh:address-connect'), chooseLogDirectory: invoke('dialog:log-directory'), logPreview: invoke('settings:log-preview'),
+  cancelAddress: invoke('ssh:cancel-address'), connectAddress: invoke('ssh:address-connect'), chooseLogDirectory: invoke('dialog:log-directory'), logPreview: invoke('settings:log-preview'),
   acknowledgeOutput: (id, sequence) => ipcRenderer.send('terminal:ack', id, sequence), outputStats: invoke('terminal:stats'),
   setLogging: invoke('ssh:logging'), connectionInfo: invoke('ssh:info'), reply: invoke('ssh:reply'),
   listDirectory: invoke('files:list'), download: invoke('files:download'), upload: invoke('files:upload'),
