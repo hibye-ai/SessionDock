@@ -325,7 +325,7 @@ test('Electron removes the physical staged app.asar on close or invalidation, no
   fs.mkdirSync(unrelated);
   fs.writeFileSync(path.join(unrelated, 'app.asar'), 'keep');
   for (const action of ['close', 'invalidate']) {
-    const service = new serviceModule.exports.UpdateService({currentVersion:'0.2.2'});
+    const service = new serviceModule.exports.UpdateService({currentVersion:'0.2.3'});
     const root = path.join(temp, action);
     const resources = path.join(root, 'stage', 'payload', 'resources');
     fs.mkdirSync(resources, {recursive:true});

@@ -237,12 +237,12 @@ Module._load = function(name, ...args) {
   }
 });
 
-test('package.json and both package-lock root versions stay on 0.2.2', () => {
+test('package.json and both package-lock root versions stay on 0.2.3', () => {
   const pkg = require('../package.json');
   const lock = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package-lock.json'), 'utf8'));
-  assert.equal(pkg.version, '0.2.2');
-  assert.equal(lock.version, '0.2.2');
-  assert.equal(lock.packages[''].version, '0.2.2');
+  assert.equal(pkg.version, '0.2.3');
+  assert.equal(lock.version, '0.2.3');
+  assert.equal(lock.packages[''].version, '0.2.3');
   assert.equal(lock.name, pkg.name);
   assert.equal(lock.packages[''].name, pkg.name);
   // The portable artifact name embeds this version, so a drift would publish
@@ -317,7 +317,7 @@ test('build-only metadata reads the archive with the native interpreter and reje
     "process.stdout.write(require('./scripts/publish-portable.cjs').zipVersion(process.argv[1]))", zip, '--build-only'],
     { cwd:path.resolve(__dirname,'..'), encoding:'utf8' });
   for (const name of ['sessiondock','another-product']) {
-    fs.writeFileSync(path.join(source,'package.json'), JSON.stringify({name, version:'0.2.2', main:'main.cjs'}));
+    fs.writeFileSync(path.join(source,'package.json'), JSON.stringify({name, version:'0.2.3', main:'main.cjs'}));
     await require('@electron/asar').createPackage(source, archive);
     const pack = spawnSync(testPython,['-I','-S','-c',
       'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w") as z: z.write(sys.argv[2],"resources/app.asar")',zip,archive]);
@@ -325,7 +325,7 @@ test('build-only metadata reads the archive with the native interpreter and reje
     const result=read();
     if(name==='sessiondock') {
       assert.equal(result.status,0,result.stderr);
-      assert.equal(result.stdout,'0.2.2');
+      assert.equal(result.stdout,'0.2.3');
     } else assert.notEqual(result.status,0);
   }
 });

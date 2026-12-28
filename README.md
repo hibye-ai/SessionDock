@@ -7,11 +7,11 @@
 <h1>Windows용 SSH2·Telnet 터미널</h1>
 
 <p>
-  <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.2.2">
+  <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.2.3">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/cta-download-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="docs/cta-download-light.svg">
-      <img src="docs/cta-download-dark.svg" alt="SessionDock v0.2.2 다운로드 (Windows x64)" width="306" height="68">
+      <img src="docs/cta-download-dark.svg" alt="SessionDock v0.2.3 다운로드 (Windows x64)" width="306" height="68">
     </picture>
   </a>
 </p>
@@ -75,15 +75,15 @@
   <tbody>
     <tr>
       <td width="34%" valign="top"><strong>다운로드</strong></td>
-      <td valign="top"><a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.2.2">v0.2.2 릴리스</a>에서 Windows x64용 <code>SessionDock.zip</code>을 받으세요.</td>
+      <td valign="top"><a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.2.3">v0.2.3 릴리스</a>에서 Windows x64용 <code>SessionDock.zip</code>을 받으세요.</td>
     </tr>
     <tr>
       <td valign="top"><strong>무결성 검사 (SHA-256)</strong></td>
-      <td valign="top">ZIP을 받은 폴더에서 PowerShell로 <code>Get-FileHash -Algorithm SHA256 .\SessionDock.zip</code>을 실행하세요. <code>Hash</code> 값이 <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.2.2">v0.2.2 릴리스</a>에 표시된 현재 ZIP의 SHA-256과 일치할 때만 설치하세요.</td>
+      <td valign="top">ZIP을 받은 폴더에서 PowerShell로 <code>Get-FileHash -Algorithm SHA256 .\SessionDock.zip</code>을 실행하세요. <code>Hash</code> 값이 <a href="https://github.com/hibye-ai/SessionDock/releases/tag/v0.2.3">v0.2.3 릴리스</a>에 표시된 현재 ZIP의 SHA-256과 일치할 때만 설치하세요.</td>
     </tr>
     <tr>
-      <td valign="top"><strong>기존 v0.2.2 수동 교체</strong></td>
-      <td valign="top">같은 버전의 재배포본은 앱 업데이트에 표시되지 않습니다. 이미 v0.2.2를 사용 중이면 작업을 저장하고 앱을 완전히 종료한 뒤 아래 방법으로 새 ZIP을 설치하세요.</td>
+      <td valign="top"><strong>기존 v0.2.3 수동 교체</strong></td>
+      <td valign="top">같은 버전의 재배포본은 앱 업데이트에 표시되지 않습니다. 이미 v0.2.3를 사용 중이면 작업을 저장하고 앱을 완전히 종료한 뒤 아래 방법으로 새 ZIP을 설치하세요.</td>
     </tr>
     <tr>
       <td valign="top"><strong>설치와 실행</strong></td>
