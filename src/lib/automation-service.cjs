@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const {MAX_INPUT, TOKEN, fitsInput} = require('./automation-input.cjs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
@@ -55,7 +56,7 @@ const { createTerminalDecoder, normalizeTerminalEncoding } = require('./terminal
  */
 
 const LIMITS = Object.freeze({
-  jobs: 32, steps: 1000, depth: 8, input: 64 * 1024, sent: 1024 * 1024,
+  jobs: 32, steps: 1000, depth: 8, input: MAX_INPUT, sent: 1024 * 1024,
   transcript: 4 * 1024 * 1024, pattern: 2048, tokens: 1024 * 1024,
   timeoutMs: 300000, runtimeMs: 1800000, rpc: 256 * 1024, requests: 10000,
   stderr: 64 * 1024, screenRows: 200, screenColumns: 500, screenTimeoutMs: 5000
@@ -124,6 +125,10 @@ function findLiteral(compiled, text, from = 0) {
 function tokenName(value = 'last') {
   check(typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value)); return value;
 }
+function commandText(text, appendEnter, editing) {
+  check(typeof text === 'string' && fitsInput(text, !editing && appendEnter));
+  return text;
+}
 function compileSteps(steps, budget = { count: 0 }, depth = 0) {
   check(Array.isArray(steps) && steps.length <= LIMITS.steps && depth <= LIMITS.depth);
   return steps.map(step => {
@@ -131,7 +136,7 @@ function compileSteps(steps, budget = { count: 0 }, depth = 0) {
     const out = { type: step.type };
     switch (step.type) {
       case 'send': case 'sendLine':
-        out.text = boundedText(step.text, LIMITS.input);
+        out.text = commandText(step.text, step.type === 'sendLine', budget.editing);
         if (step.waitFor !== undefined) out.waitFor = pattern(step.waitFor);
         out.timeoutMs = duration(step.timeoutMs); break;
       case 'waitFor': case 'capture': case 'expectSend':
@@ -143,7 +148,8 @@ function compileSteps(steps, budget = { count: 0 }, depth = 0) {
         out.timeoutMs = duration(step.timeoutMs);
         out.token = tokenName(step.token); out.includeMatch = step.includeMatch === true;
         if (step.type === 'expectSend') {
-          out.text = boundedText(step.text, LIMITS.input); out.sendLine = step.sendLine === true;
+          out.sendLine = step.sendLine === true;
+          out.text = commandText(step.text, out.sendLine, budget.editing);
           if (step.waitFor !== undefined) out.waitFor = pattern(step.waitFor);
         }
         break;
@@ -151,7 +157,7 @@ function compileSteps(steps, budget = { count: 0 }, depth = 0) {
         check(Array.isArray(step.cases) && step.cases.length > 0 && step.cases.length <= 32);
         out.cases = step.cases.map(item => {
           check(item && typeof item === 'object');
-          return { pattern: pattern(item.pattern), text: boundedText(item.text, LIMITS.input),
+          return { pattern: pattern(item.pattern), text: commandText(item.text, item.sendLine === true, budget.editing),
             sendLine: item.sendLine === true,
             waitFor: item.waitFor === undefined ? undefined : pattern(item.waitFor) };
         });
@@ -455,7 +461,7 @@ class AutomationService {
     const append = part => {
       bytes += Buffer.byteLength(part); check(bytes <= LIMITS.input, 'ERR_AUTOMATION_LIMIT'); parts.push(part);
     };
-    for (const match of text.matchAll(/\{\{([A-Za-z_][A-Za-z0-9_]{0,63})\}\}/g)) {
+    for (const match of text.matchAll(new RegExp(TOKEN, 'g'))) {
       append(text.slice(cursor, match.index));
       check(job.tokens.has(match[1]), 'ERR_AUTOMATION_TOKEN'); append(job.tokens.get(match[1]));
       cursor = match.index + match[0].length;

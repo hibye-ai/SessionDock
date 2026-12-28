@@ -267,7 +267,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 // Exercise the real main IPC registrations and close/before-quit handlers.
 // Native dialogs, install, sockets and the file encoder are in-process doubles.
-function desktopFixture(t, { chooseSave, writeResult, automation: automationDouble, confirmExit = false, answer, timers = { setTimeout, clearTimeout } } = {}) {
+function desktopFixture(t, { chooseOpen, chooseSave, writeResult, automation: automationDouble, confirmExit = false, answer, timers = { setTimeout, clearTimeout } } = {}) {
   const root = fixtureDir(t), output = path.join(root, 'result.txt'), events = [];
   const page = 'sessiondock://test/index.html';
   const handlers = new Map(), listeners = new Map(), connections = new Map(), closedIds = [];
@@ -302,6 +302,7 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
   }
   const ipcMain = { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => listeners.set(name, fn) };
   const dialog = {
+    showOpenDialog: (_window, options) => chooseOpen ? chooseOpen(options) : Promise.resolve({ filePaths:[output] }),
     showSaveDialog: (_window, options) => chooseSave ? chooseSave(options) : Promise.resolve({ filePath: output }),
     showMessageBox: async (_window, options) => { state.dialogs.push(options.title); return answer ? answer(options) : { response: 1 }; },
     showErrorBox: (title, message) => state.errors.push({ title, message })
@@ -319,7 +320,9 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
   let hooks;
   const ssh = {
     connections,
-    connect(name) {
+    async applyGlobalLogging() { return []; },
+    connect(name, options) {
+      state.connectOptions = options;
       const item = { id: name, sessionId: name, status: 'connected' };
       connections.set(name, item);
       return item;
@@ -347,9 +350,10 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
     }
   };
   const dep = new Map([
+    ['./lib/update-service.cjs', { updateLocation: require('../src/lib/update-service.cjs').updateLocation }],
     ['electron', { app, BrowserWindow: MainWindow, ipcMain, dialog, shell,
       session: { defaultSession: { setSpellCheckerEnabled() {} } }, protocol: { registerSchemesAsPrivileged() {} } }],
-    ['node:fs', fs], ['node:path', path], ['node:crypto', require('node:crypto')],
+    ['node:fs', fs], ['node:path', path], ['node:crypto', require('node:crypto')], ['node:buffer', require('node:buffer')],
     ['./lib/app-protocol.cjs', { APP_SCHEME: 'sessiondock', APP_URL: page }],
     ['./lib/clipboard-write.cjs', { createClipboardWriter: () => ({}) }],
     ['./lib/terminal-output.cjs', { TerminalOutput }],
@@ -383,7 +387,7 @@ function desktopFixture(t, { chooseSave, writeResult, automation: automationDoub
   const window = hooks.init();
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   return {
-    state, batch, updater, app, window, output, events, closedIds, hooks, connections, shared, store,
+    state, batch, updater, app, window, output, events, closedIds, hooks, connections, shared, store, ssh,
     invokeFrame: (senderFrame, name, ...args) => handlers.get(name)({ ...event, senderFrame }, ...args),
     invoke: (name, ...args) => handlers.get(name)(event, ...args),
     acknowledge: (id, sequence) => listeners.get('terminal:ack')(event, id, sequence)
@@ -1048,3 +1052,258 @@ test('safety: legacy blank waits reopen for editing but cannot run or replace an
   await f.invoke('automation:save-flow',{name:'마침',steps});
   assert.deepEqual(JSON.parse(fs.readFileSync(f.output,'utf8')).steps,steps);
 });
+
+
+test('automation preflight: excessive Enter in any reply is caught before saving or sending earlier commands',async t=>{
+  const f=desktopFixture(t), {validateFlowSteps,AutomationService}=require('../src/lib/automation-service.cjs');
+  const sent=[];
+  const service=new AutomationService({getConnectionInfo:()=>({status:'connected'}),input:(id,data)=>sent.push(data)});
+  t.after(()=>service.close());
+  const text='가'.repeat(21845)+'a';
+  fs.writeFileSync(f.output,'old file');
+  for (const step of [{type:'sendLine',text},{type:'expectSend',pattern:'go',text,sendLine:true},
+    {type:'respond',cases:[{pattern:'go',text,sendLine:true}]},
+    {type:'if',pattern:'ready',then:[],else:[{type:'sendLine',text}]}]) {
+    const steps=[{type:'sendLine',text:'show clock'},step];
+    assert.doesNotThrow(()=>validateFlowSteps(steps,{editing:true}));
+    assert.throws(()=>service.start({connectionId:'test',steps}),{code:'ERR_AUTOMATION_VALIDATION'});
+    await assert.rejects(f.invoke('automation:save-flow',{name:'검사',steps}));
+  }
+  assert.deepEqual(sent,[]);assert.equal(fs.readFileSync(f.output,'utf8'),'old file');
+  assert.doesNotThrow(()=>validateFlowSteps([{type:'send',text},{type:'sendLine',text:text.slice(0,-1)}]));
+  // Expanded values are bounded again after substitution at runtime.
+  assert.doesNotThrow(()=>validateFlowSteps([{type:'sendLine',text:'{{last}}'+text.slice(8)}]));
+});
+
+
+test('automation files: a UTF-8 marker opens without changing the flow or an intentional blank name', async t => {
+  const f = desktopFixture(t);
+  const flow = {name:'',steps:[{type:'sendLine',text:'장비\r\n확인'}]};
+  fs.writeFileSync(f.output,'\uFEFF'+JSON.stringify({version:1,...flow}));
+  const result = await f.invoke('automation:open-flow');
+  assert.deepEqual(structuredClone(result),flow);
+});
+
+test('automation files: malformed JSON and non-UTF8 input cannot echo data or replace commands with fallback characters', async t => {
+  const f = desktopFixture(t);
+  for (const bytes of ['incorrect_PRIVATE_CONTENT', Buffer.concat([Buffer.from('{"version":1,"steps":[{"type":"send","text":"'),Buffer.from([0x81,0xc0]),Buffer.from('"}]}')])]) {
+    fs.writeFileSync(f.output,bytes);
+    await assert.rejects(f.invoke('automation:open-flow'),{message:'자동화 작업 파일 형식이 올바르지 않습니다.'});
+  }
+});
+
+test('automation files: missing source, protected destination and missing folder use fixed diagnostics', async t => {
+  let dest;
+  const f = desktopFixture(t,{chooseSave:async()=>({filePath:dest}),chooseOpen:async()=>({filePaths:[dest]})});
+  dest=path.join(path.dirname(f.output),'EACCES-PRIVATE-ENOSPC','ERR_AUTOMATION_DISCONNECTED.json');
+  await assert.rejects(f.invoke('automation:open-flow'),{message:'ERR_AUTOMATION_FILE_MISSING'});
+  await assert.rejects(f.invoke('automation:choose-python'),{message:'ERR_AUTOMATION_FILE_MISSING'});
+  const flow = {name:'info',steps:[{type:'sleep',durationMs:10}]};
+  await assert.rejects(f.invoke('automation:save-flow',flow),{message:'ERR_AUTOMATION_FOLDER_MISSING'});
+  dest=f.shared.filePath;
+  fs.writeFileSync(dest,'keep');
+  await assert.rejects(f.invoke('automation:save-flow',flow),{message:'ERR_AUTOMATION_FILE_PROTECTED'});
+  assert.equal(fs.readFileSync(dest,'utf8'),'keep');
+});
+
+test('automation files: an oversized selection, directory and cancellation remain distinguishable', async t => {
+  let choice;
+  const f = desktopFixture(t,{chooseOpen:async()=>choice});
+  fs.writeFileSync(f.output,Buffer.alloc(512*1024+1));
+  choice={filePaths:[f.output]};
+  await assert.rejects(f.invoke('automation:open-flow'),{message:'자동화 작업 파일이 너무 큽니다.'});
+  choice={filePaths:[path.dirname(f.output)]};
+  await assert.rejects(f.invoke('automation:open-flow'),{message:'ERR_AUTOMATION_FILE_TYPE'});
+  choice={canceled:true};
+  assert.equal(await f.invoke('automation:open-flow'),null);
+});
+
+function mappingFixture(t) {
+  const {invoke, store, shared, updater} = desktopFixture(t);
+  const settings = { updateCheckOnStartup:true, keymap:[{key:'F2',text:'original',enabled:true}], sharedCredentialBindings:{other:'saved'} };
+  const credential = {id:'c1',name:'운영',updatedAt:'v1'};
+  const source = {id:'team',name:'공유 목록'};
+  const writes = [];
+  store.getSettings = () => structuredClone(settings);
+  store.saveSettings = changes => { writes.push(structuredClone(changes)); Object.assign(settings,changes); return settings; };
+  store.listCredentials = () => [credential];
+  shared.listSources = () => [source];
+  updater.setFolder = () => {};
+  const choose = (id='c1',previous='') => invoke('shared:credential',{sourceId:'team',credentialId:id},
+    {sourceName:'공유 목록',previous,credential:id ? {name:'운영',updatedAt:'v1'} : undefined});
+  return {invoke,choose,settings,source,credential,writes};
+}
+
+test('editor IPC: prevent global mappings from overwriting a later change', async t => {
+  const {invoke,settings,writes}=mappingFixture(t);
+  const options={expectedKeymap:structuredClone(settings.keymap)};
+  await invoke('settings:save',{keymap:[]},options);
+  await assert.rejects(invoke('settings:save',{keymap:options.expectedKeymap},options), /키 매핑.*변경/);
+  assert.deepEqual(settings.keymap,[]);
+  assert.equal(writes.length,1);
+});
+
+for (const change of ['name','revision','removal','source','assignment']) {
+  test('editor IPC: reject a stale shared account '+change, async t => {
+    const {credential,source,settings,choose,writes}=mappingFixture(t);
+    if(change==='name')credential.name='다른 계정';
+    if(change==='revision')credential.updatedAt='v2';
+    if(change==='removal')credential.id='different';
+    if(change==='source')source.name='새 공유 목록';
+    if(change==='assignment')settings.sharedCredentialBindings.team='other';
+    await assert.rejects(choose(), /변경|찾을 수 없/);
+    assert.equal(writes.length,0);
+  });
+}
+
+test('editor IPC: assign and unlink an account without losing a different source', async t => {
+  const {choose,settings,writes}=mappingFixture(t);
+  await choose();
+  assert.equal(settings.sharedCredentialBindings.team,'c1');
+  await assert.rejects(choose('','different'), /변경/);
+  await choose('','c1');
+  assert.deepEqual(writes,[{sharedCredentialBindings:{other:'saved',team:'c1'}},{sharedCredentialBindings:{other:'saved'}}]);
+});
+
+
+test('credential IPC: require a versioned edit and an approved deletion snapshot with current sources',async t=>{
+  const {store,shared,invoke}=desktopFixture(t);
+  const writes=[],source={id:'location',name:'Shared'};
+  shared.listSources=()=>[source];
+  store.saveCredential=(input,options)=>{writes.push([input,options]);return {id:'one'};};
+  store.planCredentialDeletion=(id,sources)=>({id,sources,revision:'token'});
+  store.deleteCredential=(...args)=>{writes.push(args);return true;};
+  await invoke('credentials:save',{id:'one',expectedUpdatedAt:'1'});
+  assert.deepEqual(structuredClone(writes),[[{id:'one',expectedUpdatedAt:'1'},{requireVersion:true}]]);
+  assert.deepEqual(await invoke('credentials:delete-plan','one'),{id:'one',sources:[source],revision:'token'});
+  for(const options of [null,{}, {detach:true}, {revision:''}])await assert.rejects(invoke('credentials:delete','one',options),/ERR_CREDENTIAL_CHANGED/);
+  await invoke('credentials:delete','one',{revision:'token',detach:true});
+  assert.deepEqual(structuredClone(writes.slice(1)),[['one',{revision:'token',detach:true},[source]]]);
+});
+
+for(const [code,marker] of [['ENOSPC','SPACE'],['EACCES','ACCESS'],['EIO','WRITE'],['ERR_CREDENTIAL_CHANGED','CHANGED']]) {
+  test('credential IPC: only a safe status is returned for '+code,async t=>{
+    const {store,invoke}=desktopFixture(t);
+    store.saveCredential=()=>{throw Object.assign(new Error('account.key private/location'),{code});};
+    await assert.rejects(invoke('credentials:save',{name:'sample'}),{message:'ERR_CREDENTIAL_'+marker});
+  });
+}
+
+
+test('bulk settings IPC: require a plan revision and validate local ids before preview and apply',async t=>{
+  const {store,invoke}=desktopFixture(t), calls=[];
+  store.planSessionUpdates=input=>{calls.push(['plan',input]);return {revision:'valid'};};
+  store.updateSessions=input=>{calls.push(['apply',input]);return [];};
+  const input={ids:['one'],patch:{port:2222}};
+  await assert.rejects(invoke('sessions:plan-update-many',{...input,ids:['shared_one']}),/공유/);
+  for(const revision of [undefined,'',false])await assert.rejects(invoke('sessions:update-many',{...input,revision}),{message:'ERR_STALE_PLAN',code:'ERR_STALE_PLAN'});
+  const {revision}=await invoke('sessions:plan-update-many',input);
+  await invoke('sessions:update-many',{...input,revision});
+  assert.deepEqual(calls,[['plan',input],['apply',{...input,revision:'valid'}]]);
+});
+for(const [code,status] of [['EACCES','ERR_BULK_ACCESS'],['ENOSPC','ERR_BULK_SPACE'],['EIO','ERR_BULK_WRITE'],['ERR_STALE_PLAN','ERR_STALE_PLAN'],['ERR_NOT_FOUND','ERR_NOT_FOUND'],['ERR_CREDENTIAL_CHANGED','ERR_CREDENTIAL_CHANGED']]){
+  test('bulk settings IPC: safe error '+code,async t=>{
+    const {store,invoke}=desktopFixture(t);
+    store.updateSessions=()=>{throw Object.assign(new Error('secret private/location'),{code});};
+    await assert.rejects(invoke('sessions:update-many',{ids:['one'],patch:{port:2222},revision:'approved'}),{message:status,code:status});
+  });
+}
+
+
+test('saved quick key: dispatch a bounded one-use secret only for an explicitly pinned local key',async t=>{
+  const f=desktopFixture(t);
+  const expectedTarget={protocol:'ssh',host:'example.test',port:22,username:'user',jumpSessionId:'',authType:'key',
+    privateKeyPath:'a.key',updatedAt:'2026-03-10T00:00:00.000Z',credentialId:''};
+  const passphrase='one-use-fixture';
+  await f.invoke('ssh:connect','saved',{expectedTarget,passphrase});
+  assert.equal(f.state.connectOptions.passphrase,passphrase);
+  for (const malformed of [null,1,{},'','\0','a'.repeat(16385)]) {
+    await assert.rejects(f.invoke('ssh:connect','invalid',{expectedTarget,passphrase:malformed}));
+  }
+  for(const change of [{protocol:'telnet'},{authType:'agent'},{credentialId:'other'},{privateKeyPath:''},{updatedAt:undefined}]) {
+    await assert.rejects(f.invoke('ssh:connect','invalid',{expectedTarget:{...expectedTarget,...change},passphrase}));
+  }
+  await assert.rejects(f.invoke('ssh:connect','invalid',{passphrase}));
+  await f.invoke('ssh:connect','ordinary');assert.equal(f.state.connectOptions.passphrase,undefined);
+});
+
+test('log state: connected status reconciles policy changes without a second automatic open', t => {
+  const f = desktopFixture(t), calls = [];
+  f.ssh.setLogging = async (...args) => calls.push(args);
+  function connected(id, enabled, logSource, logStream) {
+    f.store.getSettings().logEnabled = enabled;
+    f.connections.set(id, { id, logSource, logStream });
+    f.hooks.deliver({ type: 'status', status: 'connected', id });
+  }
+  connected('no-attempt', true);
+  connected('failed-policy', true, 'global');
+  connected('failed-session', true, 'session');
+  connected('live-session', false, 'session', {});
+  connected('stop', false, 'global', {});
+  connected('stop-failed', false, 'global');
+  assert.deepEqual(calls, [['no-attempt', true, 'global'], ['stop', false, 'global'], ['stop-failed', false, 'global']]);
+});
+
+for (const [name, method] of [['add','addSource'],['remove','removeSource'],['refresh','refreshSource']]) {
+  test('shared IPC: '+name+' masks filesystem details and only invalidates a replacement document', async t => {
+    const f = desktopFixture(t);
+    const changes = () => f.events.filter(event => event.type === 'shared-sessions-changed').length;
+    f.shared[method] = async () => { throw Object.assign(Error('EACCES D:/private/store.json'), {code:'ERR_SHARED_READ'}); };
+    await assert.rejects(f.invoke('shared:'+name,'a'), error => error.message === 'ERR_SHARED_READ');
+    f.shared[method] = async () => false;
+    await f.invoke('shared:'+name,'a');
+    assert.equal(changes(),0);
+    f.shared[method] = async () => { throw Error('EIO D:/private/source.json'); };
+    await assert.rejects(f.invoke('shared:'+name,'a'), error => error.message === 'ERR_SHARED_OPERATION');
+    f.shared[method] = async () => { throw Object.assign(Error('server name'),{code:'ERR_SHARED_PRIVATE'}); };
+    await assert.rejects(f.invoke('shared:'+name,'a'), error => error.message === 'ERR_SHARED_OPERATION');
+    let release;
+    f.shared[method] = () => new Promise(resolve => {release = resolve;});
+    const op = f.invoke('shared:'+name,'a');
+    await Promise.resolve();
+    f.window.webContents.emit('did-start-navigation',{isMainFrame:true});
+    release(false);
+    await op;
+    assert.equal(changes(),1);
+  });
+}
+
+for (const mode of ['ok','denied','absent','unbound','refused']) {
+  test('shared IPC: removing a list handles the current binding only, '+mode, async t => {
+    const {shared,store,invoke} = desktopFixture(t);
+    const bindings = {other:'retain'};
+    if (mode !== 'unbound') bindings.a = 'first';
+    const writes = [];
+    shared.removeSource = async id => {
+      assert.equal(id,'a');
+      if (mode === 'refused') throw Object.assign(Error('blocked'),{code:'ERR_SHARED_BUSY'});
+      bindings.late = 'also retain';
+      return mode !== 'absent';
+    };
+    store.getSettings = () => ({sharedCredentialBindings:{...bindings}});
+    store.saveSettings = input => {
+      writes.push(structuredClone(input));
+      if (mode === 'denied') throw Error('private');
+    };
+    if (mode === 'refused') await assert.rejects(invoke('shared:remove','a'),/ERR_SHARED_BUSY/);
+    else {
+      const result = structuredClone(await invoke('shared:remove','a'));
+      assert.deepEqual(result,mode === 'denied' ? {removed:true,bindingPending:true} : mode !== 'absent');
+    }
+    assert.deepEqual(writes,['ok','denied'].includes(mode) ? [{sharedCredentialBindings:{other:'retain',late:'also retain'}}] : []);
+  });
+}
+
+for (const method of ['saveSnippet','deleteSnippet']) {
+  for (const [code,status] of [['EACCES','ERR_SNIPPET_ACCESS'], ['ENOSPC','ERR_SNIPPET_SPACE'], ['EIO','ERR_SNIPPET_WRITE'], ['ERR_SNIPPET_CHANGED','ERR_SNIPPET_CHANGED']]) {
+    test('command library IPC: ' + method + ' hides storage paths on ' + code, async t => {
+      const {store,invoke}=desktopFixture(t);
+      const before={id:'one',name:'시계',command:'show clock'};
+      store[method]=(...args)=>{
+        assert.deepEqual(args[1],before);
+        throw Object.assign(new Error('private/path'),{code});
+      };
+      await assert.rejects(invoke(method === 'saveSnippet' ? 'snippets:save' : 'snippets:delete',method === 'saveSnippet' ? before : before.id,before),{message:status,code:status});
+    });
+  }
+}

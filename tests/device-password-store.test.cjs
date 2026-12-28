@@ -65,3 +65,144 @@ test('opening a legacy store purges local and common device passwords without de
   open();
   assert.equal(fs.readFileSync(migrated.filePath, 'utf8') === raw, true, 'migration is idempotent');
 });
+
+
+test('credential revision: a second edit cannot silently replace a newer private key or secret',t=>{
+  const {open,calls}=fixture(t), db=open();
+  const account=db.saveCredential({name:'Access',authType:'key',privateKeyPath:'a.key',passphrase:pp});
+  const changed=db.saveCredential({id:account.id,expectedUpdatedAt:account.updatedAt,privateKeyPath:'b.key'});
+  for(const expectedUpdatedAt of [account.updatedAt,undefined,null,0]) {
+    assert.throws(()=>db.saveCredential({id:account.id,expectedUpdatedAt,passphrase:'overwritten'},{requireVersion:true}),{code:'ERR_CREDENTIAL_CHANGED'});
+  }
+  assert.throws(()=>db.saveCredential({id:account.id,clearPassphrase:true},{requireVersion:true}),{code:'ERR_CREDENTIAL_CHANGED'});
+  assert.deepEqual(open().listCredentials(),[changed]);assert.deepEqual(calls.encrypt,[pp]);
+});
+
+function linkedAccount(t) {
+  const {open,calls}=fixture(t), db=open();
+  const a=db.saveCredential({name:'Access',authType:'key',privateKeyPath:'a.key',passphrase:pp});
+  const b=db.saveCredential({name:'Other'});
+  const linked=db.saveSession({...profile,credentialId:a.id});
+  const other=db.saveSession({...profile,name:'Other',credentialId:b.id});
+  const source={id:'67b796ce-ab80-426f-8de1-a974cf0b25a2',name:'Network A'};
+  db.saveSettings({sharedCredentialBindings:{[source.id]:a.id}});
+  const template=db.saveBatchTemplate({name:'Nightly',credentialId:a.id,commands:'synthetic command'});
+  db.saveBatchTemplate({name:'Unrelated',credentialId:b.id});
+  return {db,open,calls,a,b,linked,other,source,template};
+}
+
+test('credential revision: inspect references without secrets and detach only the approved account',t=>{
+  const {open,db,a,b,linked,other,source,template,calls}=linkedAccount(t);
+  const plan=db.planCredentialDeletion(a.id,[source]);
+  assert.deepEqual(plan,{id:a.id,name:a.name,updatedAt:a.updatedAt,revision:plan.revision,
+    sessionCount:1,sessionNames:[linked.name],sharedCount:1,sharedNames:[source.name],templateCount:1,templateNames:[template.name]});
+  assert.match(plan.revision,/^[a-f0-9]{64}$/);
+  assert.throws(()=>db.deleteCredential(a.id,{revision:plan.revision},[source]),{code:'ERR_CREDENTIAL_IN_USE'});
+  assert.equal(db.deleteCredential(a.id,{detach:true,revision:plan.revision},[source]),true);
+  const saved=open();assert.deepEqual(saved.listCredentials(),[b]);
+  assert.equal(saved.listSessions().find(s=>s.id===linked.id).credentialId,undefined);
+  assert.equal(saved.listSessions().find(s=>s.id===other.id).credentialId,b.id);
+  assert.deepEqual(saved.getSettings().sharedCredentialBindings,{});
+  assert.deepEqual(saved.listBatchTemplates().find(row=>row.id===template.id),template);
+  assert.deepEqual(calls.decrypt,[]);
+});
+
+for(const change of ['session','account','binding','source','template','unknown']) {
+  test('credential revision: stale deletion after changing '+change+' is refused before any write',t=>{
+    const {open,db,a,b,source,template}=linkedAccount(t);
+    const plan=db.planCredentialDeletion(a.id,[source]);
+    if(change==='session')db.saveSession({...profile,name:'Another',credentialId:a.id});
+    if(change==='binding')db.saveSettings({sharedCredentialBindings:{[source.id]:b.id}});
+    if(change==='account')db.saveCredential({id:a.id,name:'Changed'});
+    if(change==='source')source.name='Renamed';
+    if(change==='template')db.saveBatchTemplate({id:template.id,name:'Changed'});
+    if(change==='unknown')plan.revision=null;
+    const before=fs.readFileSync(db.filePath);
+    assert.throws(()=>db.deleteCredential(a.id,{detach:true,revision:plan.revision},[source]),{code:'ERR_CREDENTIAL_CHANGED'});
+    assert.deepEqual(fs.readFileSync(db.filePath),before);assert.equal(open().listCredentials().length,2);
+  });
+}
+
+test('credential revision: an unreadable template file is not misrepresented as having no references',t=>{
+  const {db,a,source}=linkedAccount(t);
+  fs.writeFileSync(db.templateFilePath,'{bad');
+  const plan=db.planCredentialDeletion(a.id,[source]);
+  assert.equal(plan.templateCount,null);assert.deepEqual(plan.templateNames,[]);
+  assert.equal(fs.readFileSync(db.templateFilePath,'utf8'),'{bad');
+});
+
+
+test('bulk settings: preview redacts secrets, binds linked accounts and keeps untouched dates', t=>{
+  const db=fixture(t).open();
+  const account=db.saveCredential({name:'Access',username:'svc',authType:'key',privateKeyPath:'hidden.key',passphrase:pp});
+  const first=db.saveSession({...profile,credentialId:account.id,port:2222,notes:'private note'});
+  const second=db.saveSession({...profile,host:'127.0.0.2',port:22});
+  const input={ids:[first.id,second.id],patch:{port:2222}};
+  const plan=db.planSessionUpdates(input);
+  assert.deepEqual(plan.sessions.map(row=>[row.id,row.host,row.port]),[[first.id,first.host,2222],[second.id,second.host,22]]);
+  assert.deepEqual(plan.credentials.map(row=>[row.id,row.name]),[[account.id,'Access']]);
+  for(const hidden of [pp,encode(pp),'hidden.key','private note','passphraseEncrypted']) assert.ok(!JSON.stringify(plan).includes(hidden));
+  db.saveCredential({id:account.id,name:'Changed'});
+  assert.throws(()=>db.updateSessions({...input,revision:plan.revision}),{code:'ERR_STALE_PLAN'});
+  const saved=db.updateSessions({...input,revision:db.planSessionUpdates(input).revision});
+  assert.equal(saved[0].updatedAt,first.updatedAt);
+  assert.notEqual(saved[1].updatedAt,second.updatedAt);
+  assert.equal(saved[1].port,2222);
+  assert.deepEqual(db.updateSessions(input),saved);
+});
+
+test('bulk settings: reject stale new account, changed host, deleted account and patch substitution', t=>{
+  const db=fixture(t).open(),a=db.saveCredential({name:'Ops'});
+  const s=db.saveSession(profile), input={ids:[s.id],patch:{credentialId:a.id}};
+  const first=db.planSessionUpdates(input);
+  db.saveCredential({id:a.id,username:'other'});
+  assert.throws(()=>db.updateSessions({...input,revision:first.revision}),{code:'ERR_STALE_PLAN'});
+  const second=db.planSessionUpdates(input);
+  assert.throws(()=>db.updateSessions({...input,patch:{port:2222},revision:second.revision}),{code:'ERR_STALE_PLAN'});
+  db.saveSession({id:s.id,host:'127.0.0.5'});
+  assert.throws(()=>db.updateSessions({...input,revision:second.revision}),{code:'ERR_STALE_PLAN'});
+  db.deleteCredential(a.id);
+  assert.throws(()=>db.planSessionUpdates(input),{code:'ERR_CREDENTIAL_CHANGED'});
+  assert.equal(db.listSessions()[0].credentialId,undefined);
+});
+
+for (const type of ['session', 'credential']) {
+  function keyFixture(t) {
+    const { open, calls } = fixture(t), db = open();
+    const input = { ...profile, authType: 'key', privateKeyPath: '서버 a.key', rememberPassphrase: true, passphrase: pp };
+    const save = change => type === 'session' ? db.saveSession(change) : db.saveCredential(change);
+    const { id } = save(input);
+    return {
+      change: updates => save({ id, ...updates }), calls,
+      resolved: () => type === 'session' ? open().getSessionForConnection(id) : open().resolveSessionWithCredential({ ...profile, protocol: 'ssh' }, id),
+      raw: () => fs.readFileSync(db.filePath, 'utf8')
+    };
+  }
+  test('key replacement: '+type+' never reuses a passphrase for another file', t => {
+    const { change, resolved, calls, raw } = keyFixture(t);
+    assert.equal(change({ name: 'Name only' }).hasPassphrase, true);
+    assert.equal(change({ privateKeyPath: ' 서버 a.key  ' }).hasPassphrase, true);
+    assert.equal(resolved().passphrase === pp, true);
+    assert.equal(change({ privateKeyPath: '서버 b.key' }).hasPassphrase, false);
+    assert.equal(raw().includes(encode(pp)), false);
+    assert.equal(resolved().passphrase, '');
+    assert.deepEqual(calls.decrypt, [encode(pp)]);
+    assert.equal(change({ privateKeyPath: '서버 a.key' }).hasPassphrase, false);
+  });
+  test('key replacement: '+type+' can replace the key and its passphrase together', t => {
+    const { change, resolved, raw } = keyFixture(t);
+    assert.equal(change({ privateKeyPath: 'b.key', passphrase: pp + '2' }).hasPassphrase, true);
+    assert.equal(resolved().passphrase === pp + '2', true);
+    assert.equal(raw().includes(pp), false);
+  });
+  test('key replacement: '+type+' rejects conflicting clear and replacement flags without writing', t => {
+    const { change, resolved, calls, raw } = keyFixture(t);
+    const before = raw();
+    for (const flag of ['clearPassphrase', 'clearSecrets']) {
+      assert.throws(() => change({ privateKeyPath: 'b.key', [flag]: true, passphrase: pp + '2' }), /동시에/);
+    }
+    assert.equal(raw() === before, true);
+    assert.equal(resolved().passphrase === pp, true);
+    assert.deepEqual(calls.encrypt, [pp]);
+  });
+}

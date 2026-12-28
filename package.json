@@ -17,6 +17,8 @@
     "dev": "npm run build:renderer && electron .",
     "test": "node --test --test-timeout=60000 tests/*.test.cjs",
     "test:integration": "node scripts/integration-test.cjs",
+    "test:browser": "npm run build:renderer && node --test --test-concurrency=2 --test-timeout=180000 tests/browser/*.test.cjs",
+    "test:updater": "assets\\python-runtime\\python.exe -I -S -B -m unittest discover -s tests -p update*.py",
     "predist": "npm run build:renderer",
     "dist": "node scripts/build-release.cjs",
     "release:manifest": "node scripts/release-manifest.cjs",
@@ -37,7 +39,7 @@
     "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "playwright": "^1.66.1",
-    "glob": "15.0.16",
+    "glob": "15.0.17",
     "resedit": "3.1.1"
   },
   "build": {
@@ -70,6 +72,7 @@
       "!src/renderer/batch-export-feedback.cjs",
       "!src/renderer/batch-ui.js",
       "!src/renderer/command-privacy.cjs",
+      "!src/renderer/command-delivery.cjs",
       "!src/renderer/connection-choice.cjs",
       "!src/renderer/context-utils.cjs",
       "!src/renderer/font-picker.js",
@@ -82,6 +85,7 @@
       "!src/renderer/session-data-feedback.cjs",
       "!src/renderer/session-finder.cjs",
       "!src/renderer/session-tree-model.cjs",
+      "!src/renderer/sftp-browser-ui.js",
       "!src/renderer/shortcut-capture.cjs",
       "!src/renderer/shortcut-settings.cjs",
       "!src/renderer/split-tab-bar.js",

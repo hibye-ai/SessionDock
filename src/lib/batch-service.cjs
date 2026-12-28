@@ -410,7 +410,7 @@ class BatchService{
     const token=randomUUID();
     this.draft={token,plan,expires:Date.now()+this.draftTtlMs,credentialBindings,sourceJob};
     this.armDraftTimer();
-    const dto={token,...planTools().publicPlan(plan)};
+    const dto={token,expires:this.draft.expires,...planTools().publicPlan(plan)};
     // The public approval states which credential (and which group metadata) was
     // approved, never a fingerprint or a secret.
     return dto;

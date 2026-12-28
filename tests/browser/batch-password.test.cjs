@@ -42,3 +42,75 @@ test('batch start asks once per run and cancellation starts nothing', async () =
     await page.locator('#batch-preview-plan').click();await page.locator('#batch-run').click();await modal.locator('input').fill('synthetic');await page.locator('#batch-dialog').evaluate(el=>el.close());await page.waitForFunction(()=>!document.querySelector('#batch-dialog').open);await page.waitForTimeout(30);assert.equal(await page.evaluate(()=>starts.length),1);assert.equal(await page.locator('input[name=runPassword]').inputValue(),'');
   } finally {await browser.close();}
 });
+
+// A preview belongs to one visible plan, including across asynchronous IPC.
+test('batch approval lifecycle', async t => {
+  const bundle=await esbuild.build({stdin:{contents:"import {installBatchUI} from './src/renderer/batch-ui.js'; window.installBatchUI=installBatchUI;",resolveDir:process.cwd()},bundle:true,write:false,platform:'browser',format:'iife'});
+  const browser=await chromium.launch({headless:true});
+  t.after(()=>browser.close());
+  async function scenario(name,check){
+    await t.test(name,async t=>{
+      const page=await browser.newPage();t.after(()=>page.close());page.setDefaultTimeout(2500);
+      await page.addScriptTag({content:bundle.outputFiles[0].text});
+      await page.evaluate(async()=>{
+        window.started=[];window.plan={token:'approved',needsPassword:false,deviceCount:1,commandCount:1,concurrency:1,duplicates:0,
+          groups:[{name:'East',protocol:'ssh',username:'operator',deviceCount:1,commands:['show clock'],targets:[{host:'192.0.2.6',port:22}]}]};
+        window.job={id:'one',active:false,counts:{success:1},total:1};
+        window.api={listCredentials:async()=>[],listBatchTemplates:async()=>({templates:[],revision:'empty'}),batchSummary:async()=>null,
+          clearBatchPreview:async()=>{},previewBatch:async()=>plan,startBatch:async key=>{started.push(key);return job;},batchRows:async()=>({rows:[],total:0})};
+        window.ui=window.installBatchUI({api,toast:()=>{},showError:()=>{}});await ui.open();
+      });
+      const click=id=>page.locator('#batch-'+id).click();
+      await check(page,click);
+    });
+  }
+  await scenario('rechecking immediately retires the previous approval',async(p,click)=>{
+    await click('preview-plan');assert.equal(await p.isEnabled('#batch-run'),true);
+    await p.evaluate(()=>{api.previewBatch=()=>new Promise((resolve,reject)=>window.refuse=reject);});
+    await click('preview-plan');await p.waitForFunction(()=>!!window.refuse);
+    assert.equal(await p.isEnabled('#batch-run'),false);assert.equal(await p.isVisible('#batch-plan'),false);
+    await p.evaluate(()=>refuse(Error('계획 확인 실패')));
+    await p.waitForFunction(()=>document.querySelector('#batch-error').textContent.includes('계획 확인 실패'));
+    assert.equal(await p.isVisible('#batch-plan'),false);assert.equal(await p.isEnabled('#batch-preview-plan'),true);
+  });
+  await scenario('results tab cannot execute a hidden plan',async(p,click)=>{
+    await click('preview-plan');await click('results-tab');
+    assert.equal(await p.isEnabled('#batch-run'),false);
+    await click('preview-plan');assert.equal(await p.isVisible('#batch-plan'),true);
+    assert.equal(await p.isEnabled('#batch-run'),true);
+  });
+  await scenario('editing while a preview is pending unlocks recheck without reviving the old plan',async(p,click)=>{
+    await p.evaluate(()=>{api.previewBatch=()=>new Promise(resolve=>window.finishPreview=resolve);});
+    await click('preview-plan');await p.waitForFunction(()=>!!window.finishPreview);
+    assert.equal(await p.isEnabled('#batch-preview-plan'),false);
+    await p.fill('#batch-group-form [name=commands]','show version');
+    assert.equal(await p.isEnabled('#batch-preview-plan'),true);
+    await p.evaluate(async()=>{api.previewBatch=async()=>({...plan,token:'new',deviceCount:8});});
+    await click('preview-plan');await p.evaluate(()=>finishPreview(plan));
+    assert.match(await p.textContent('#batch-plan'),/8개 장비/);await click('run');
+    assert.deepEqual(await p.evaluate(()=>started),['new']);
+  });
+  await scenario('successful start consumes the visible plan',async(p,click)=>{
+    await click('preview-plan');await click('run');await click('config-tab');
+    assert.equal(await p.isVisible('#batch-plan'),false);assert.equal(await p.isEnabled('#batch-run'),false);
+  });
+  await scenario('prior result save event cannot swallow a new start failure',async(p,click)=>{
+    await p.evaluate(()=>{ui.onEvent({type:'batch',summary:job});api.startBatch=async()=>{
+      ui.onEvent({type:'batch',summary:{...job,autoSave:{status:'saved'}}});throw Error('승인 대상을 다시 확인하세요.');
+    };});
+    await click('preview-plan');await click('run');
+    assert.match(await p.textContent('#batch-error'),/승인 대상을/);assert.equal(await p.isEnabled('#batch-run'),false);
+  });
+  await scenario('expired preview never asks for a password',async(p,click)=>{
+    await p.evaluate(()=>{plan.expires=Date.now()-1;plan.needsPassword=true;});await click('preview-plan');
+    assert.equal(await p.isEnabled('#batch-run'),false);assert.match(await p.textContent('#batch-error'),/만료/);
+  });
+  await scenario('expiry during the password prompt clears input without starting',async(p,click)=>{
+    await p.clock.install();await p.evaluate(()=>{plan.expires=Date.now()+60000;plan.needsPassword=true;});
+    await click('preview-plan');await click('run');await p.fill('#batch-run-password','synthetic');
+    await p.clock.fastForward(61000);await p.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
+    assert.equal(await p.isVisible('#batch-password-dialog'),false);assert.equal(await p.inputValue('#batch-run-password'),'');
+    assert.equal(await p.isEnabled('#batch-run'),false);assert.match(await p.textContent('#batch-error'),/만료/);
+    assert.deepEqual(await p.evaluate(()=>started),[]);
+  });
+});

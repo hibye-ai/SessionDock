@@ -42,7 +42,7 @@ function createLayoutPersistence({ api, onSaved = () => {} }) {
       return enqueue(async () => {
         const current = await readLayout();
         const { patch, result } = change(structuredClone(current));
-        const layout = await commit(current, patch);
+        const layout = patch === null ? current : await commit(current, patch);
         return { layout, result };
       });
     },

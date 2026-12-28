@@ -423,3 +423,269 @@ test('compact SFTP keeps current actions and status visible and keyboard focus f
     assert.ok(await visible(status));
   }finally{await browser.close();}
 });
+
+async function withFiles(run) {
+  browser = await chromium.launch({headless:true});
+  try {
+    const page = await launch();
+    await files(page);
+    await run(page);
+  } finally { await browser.close(); }
+}
+async function goToDirectory(page,pathname) {
+  await page.fill('#remote-path',pathname);
+  await page.press('#remote-path','Enter');
+  await page.locator('.remote-file').first().waitFor();
+}
+
+test('SFTP view owns the filter for the active tab and restores it on return',()=>withFiles(async page=>{
+  await page.fill('#remote-filter','alpha');
+  await connect(page,1);
+  await page.locator('.remote-file').first().waitFor();
+  assert.equal(await page.inputValue('#remote-filter'),'');
+  assert.equal(await page.locator('.remote-file').count(),24);
+  await page.locator('.terminal-tab').filter({hasText:'Alpha SSH'}).first().click();
+  await page.locator('.remote-file').first().waitFor();
+  assert.equal(await page.inputValue('#remote-filter'),'alpha');
+  assert.equal(await page.locator('.remote-file').count(),1);
+}));
+
+test('SFTP view cannot revive stale rows after disconnect or channel close',()=>withFiles(async page=>{
+  for (const type of ['sftp-closed','status']) {
+    await page.evaluate(type=>{
+      qa.emit({type,id:'connection-1',status:'disconnected'});
+      document.getElementById('remote-hidden').click();
+      document.getElementById('remote-filter').dispatchEvent(new Event('input'));
+    },type);
+    assert.equal(await page.locator('.remote-file').count(),0);
+    assert.equal(await page.isDisabled('#remote-upload'),true);
+    assert.equal(await page.isDisabled('#remote-refresh'),type==='status');
+    if(type==='sftp-closed'){
+      await page.click('#remote-refresh');
+      await page.locator('.remote-file').first().waitFor();
+    }
+  }
+}));
+
+test('SFTP view drops late listings and disables every operation when disconnected',()=>withFiles(async page=>{
+  await page.evaluate(()=>{
+    const list=sessionDock.listDirectory;
+    sessionDock.listDirectory=async(...args)=>{await new Promise(r=>qa.finishList=r);return list(...args);};
+  });
+  await page.click('#remote-refresh');
+  await page.evaluate(async()=>{
+    qa.emit({type:'status',id:'connection-1',status:'disconnected'});
+    qa.finishList();
+    await new Promise(requestAnimationFrame);
+  });
+  assert.equal(await page.locator('.remote-file').count(),0);
+  assert.match(await page.innerText('#remote-files'),/재접속/);
+  assert.equal(await page.isDisabled('#remote-upload'),true);
+}));
+
+test('SFTP view retries the failed path and never operates on previous rows',()=>withFiles(async page=>{
+  await goToDirectory(page,'/var/spool');
+  await page.evaluate(()=>qa.listError='NO_FILE');
+  await page.fill('#remote-path','/tmp/retry');
+  await page.press('#remote-path','Enter');
+  await page.waitForSelector('#remote-files .busy-indicator');
+  assert.equal(await page.isDisabled('#remote-upload'),true);
+  await page.evaluate(()=>qa.listError=null);
+  await page.click('#remote-refresh');
+  await page.locator('.remote-file').first().waitFor();
+  assert.deepEqual((await calls(page,'ls')).at(-1),['ls','connection-1','/tmp/retry']);
+}));
+
+test('SFTP view keeps one pending edit and reports completed creation even if refresh fails',()=>withFiles(async page=>{
+  await page.evaluate(()=>{
+    sessionDock.createDirectory=async(...args)=>{qa.calls.push(['mkdir',...args]);await new Promise(r=>qa.finish=r);};
+  });
+  await page.click('#remote-mkdir');
+  await page.fill('#remote-name-input','docs');
+  await page.press('#remote-name-input','Enter');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#remote-name-dialog[open]').count(),1);
+  assert.equal(await page.isDisabled('#remote-name-form .secondary-button'),true);
+  await page.evaluate(()=>{document.querySelector('#remote-name-form').requestSubmit();qa.listError='NO_FILE';qa.finish();});
+  await page.waitForSelector('#remote-name-dialog',{state:'hidden'});
+  assert.equal((await calls(page,'mkdir')).length,1);
+  assert.equal((await calls(page,'ls')).length,2);
+  assert.match(await page.innerText('#remote-files'),/폴더.*만들.*새로고침/s);
+  assert.equal(await page.isDisabled('#remote-upload'),true);
+  await page.evaluate(()=>qa.listError=null);
+  await page.click('#remote-refresh');
+  await page.locator('.remote-file').first().waitFor();
+  assert.equal((await calls(page,'mkdir')).length,1);
+}));
+
+
+test('SFTP navigation skips duplicate visits, isolates tabs and keeps a way back after an error',()=>withFiles(async page=>{
+  const back=page.locator('#remote-back'),forward=page.locator('#remote-forward');
+  const pathIs=async path=>{
+    await page.locator('.remote-file').first().waitFor();
+    assert.equal(await page.inputValue('#remote-path'),path);
+  };
+  assert.ok(await back.isDisabled());
+  await goToDirectory(page,'/a');
+  await page.click('#remote-refresh');
+  await pathIs('/a');
+  await goToDirectory(page,'/b');
+  await back.click();await pathIs('/a');
+  await forward.click();await pathIs('/b');
+  await page.evaluate(()=>{qa.listError='NO_FILE';});
+  await page.fill('#remote-path','/missing');await page.press('#remote-path','Enter');
+  await page.locator('#remote-files .busy-indicator').waitFor();
+  await page.evaluate(()=>{qa.listError=null;});
+  await back.click();await pathIs('/b');
+  await back.click();await pathIs('/a');
+  await back.click();await pathIs('/home/demo');
+  assert.ok(await back.isDisabled());
+  await goToDirectory(page,'/var/log');
+  assert.ok(await forward.isDisabled());
+  await connect(page,1);await pathIs('/home/demo');
+  assert.ok(await back.isDisabled());
+  await page.locator('.terminal-tab').filter({hasText:'Alpha SSH'}).first().click();
+  await pathIs('/var/log');
+  await page.press('#remote-path','Alt+ArrowLeft');await pathIs('/home/demo');
+}));
+
+test('SFTP navigation keeps the selected file and filter in sync with the keyboard',()=>withFiles(async page=>{
+  const focused=()=>page.evaluate(()=>document.activeElement.dataset.name);
+  const row=page.locator('.remote-file');
+  // Korean and Latin names collate differently across hosts. Navigation follows the displayed order.
+  const names=await row.evaluateAll(rows=>rows.map(node=>node.dataset.name));
+  await row.first().focus();
+  await page.keyboard.press('ArrowDown');assert.equal(await focused(),names[1]);
+  await page.keyboard.press('ArrowDown');assert.equal(await focused(),names[2]);
+  await page.keyboard.press('ArrowUp');assert.equal(await focused(),names[1]);
+  await page.keyboard.press('End');assert.equal(await focused(),await row.last().getAttribute('data-name'));
+  await page.keyboard.press('Home');assert.equal(await focused(),'subfolder');
+  await page.fill('#remote-filter','BRAVO');
+  assert.equal(await page.innerText('#remote-count'),'1 / 24');
+  await page.keyboard.press('ArrowDown');assert.equal(await focused(),'bravo.txt');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await calls(page,'download'),[['download','connection-1','/home/demo/bravo.txt']]);
+  await page.press('#remote-filter','Escape');
+  assert.equal(await row.count(),24);
+  assert.equal(await page.inputValue('#remote-filter'),'');
+  assert.equal(await page.innerText('#remote-count'),'24');
+  await page.click('#remote-hidden');
+  assert.equal(await page.innerText('#remote-count'),'25');
+}));
+
+test('SFTP navigation keeps progress and cancel visible for a long transfer name',()=>withFiles(async page=>{
+  await page.evaluate(()=>qa.emit({type:'transfer',direction:'upload',id:'connection-1',status:'progress',transferId:'long',remotePath:'/home/demo/'+'구성 파일 '.repeat(25)+'.txt',transferred:3,total:7}));
+  for(const [width,height] of [[1366,768],[1024,600],[853,480],[640,360],[512,288],[426,240]]){
+    await page.setViewportSize({width,height});
+    const result=await page.locator('#transfer-jobs').evaluate(holder=>{
+      const name=holder.querySelector('.transfer-name'),detail=holder.querySelector('.transfer-detail'),button=holder.querySelector('button');
+      function visible(node){
+        const rect=node?.getBoundingClientRect();
+        return !!rect&&node.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+      }
+      return {hasName:!!name?.title.endsWith('.txt'),progress:detail?.textContent,visible:visible(detail)&&visible(button),clipped:detail?.scrollWidth>detail?.clientWidth};
+    });
+    assert.deepEqual(result,{hasName:true,progress:'로컬 처리 43% · 원격 완료 미확인',visible:true,clipped:false},width+'x'+height);
+  }
+}));
+
+test('SFTP upload reports retained files and the failed name, then refreshes once',()=>withFiles(async page=>{
+  const before=(await calls(page,'ls')).length;
+  await page.evaluate(()=>{sessionDock.upload=async()=>({count:2,skipped:1,remaining:3,failed:true,
+    file:'backup.txt',warning:'원격 항목이 변경되었습니다.'});});
+  await page.click('#remote-upload');
+  await page.waitForSelector('#toasts .toast.error');
+  assert.match(await page.innerText('#transfer-status'),/완료 2개.*건너뜀 1개.*실패.*backup\.txt.*미시작 3개.*변경/);
+  assert.equal((await calls(page,'ls')).length,before+1);
+  await page.locator('.remote-file').first().waitFor();
+}));
+
+test('SFTP upload distinguishes all skipped or aborted from success',()=>withFiles(async page=>{
+  const before=(await calls(page,'ls')).length;
+  await page.evaluate(()=>{sessionDock.upload=async()=>({count:0,skipped:2,remaining:0});});
+  await page.click('#remote-upload');
+  assert.match(await page.innerText('#transfer-status'),/건너뜀 2개/);
+  assert.doesNotMatch(await page.innerText('#transfer-status'),/완료/);
+  await page.evaluate(()=>{sessionDock.upload=async()=>({count:0,cancelled:true,remaining:3});});
+  await page.click('#remote-upload');
+  assert.match(await page.innerText('#transfer-status'),/취소.*미시작 3개/);
+  assert.equal((await calls(page,'ls')).length,before);
+}));
+
+test('SFTP upload preserves path edits while explaining an unconfirmed commit',()=>withFiles(async page=>{
+  await page.evaluate(()=>{sessionDock.upload=async()=>new Promise(resolve=>{
+    qa.finishUpload=()=>resolve({count:1,unconfirmed:true,file:'r.dat',remaining:2,warning:'원격 파일을 확인해 주세요.'});
+  });});
+  await page.click('#remote-upload');
+  await page.fill('#remote-path','/typed/new');
+  await page.evaluate(()=>qa.finishUpload());
+  await page.waitForSelector('#toasts .toast.error');
+  assert.match(await page.innerText('#transfer-status'),/완료 1개.*결과 미확인.*r\.dat.*미시작 2개/);
+  assert.equal(await page.inputValue('#remote-path'),'/typed/new');
+}));
+
+
+test('SFTP draft path locks the previous listing and file operations until Enter or Escape',()=>withFiles(async page=>{
+  const row=page.locator('.remote-file[data-name="alpha.txt"]');
+  await row.click();
+  const before=(await calls(page,'ls')).length;
+  await page.evaluate(()=>{sessionDock.upload=async(id,dir)=>{qa.calls.push(['upload',id,dir]);return null;};});
+  await page.fill('#remote-path','/new');
+  for(const id of ['remote-mkdir','remote-upload','remote-rename','remote-remove','remote-properties','remote-refresh','remote-parent']){
+    assert.equal(await page.isDisabled('#'+id),true,id);
+  }
+  assert.equal(await page.isVisible('#remote-path-hint'),true);
+  assert.equal(await page.locator('#remote-files').evaluate(node=>node.inert),true);
+  await row.dispatchEvent('dblclick');
+  await page.press('#remote-path','F5');
+  assert.deepEqual(await calls(page,'download'),[]);
+  assert.equal((await calls(page,'ls')).length,before);
+  await page.press('#remote-path','Escape');
+  assert.equal(await page.inputValue('#remote-path'),'/home/demo');
+  assert.equal(await page.isEnabled('#remote-remove'),true);
+  assert.equal(await page.isVisible('#remote-path-hint'),false);
+  await goToDirectory(page,'/new');
+  assert.equal(await page.isEnabled('#remote-remove'),false);
+  await page.click('#remote-upload');
+  assert.deepEqual(await calls(page,'upload'),[['upload','connection-1','/new']]);
+}));
+
+test('SFTP upload refresh keeps a newer selection, list position and keyboard focus on unchanged files',()=>withFiles(async page=>{
+  await page.evaluate(()=>{sessionDock.upload=()=>new Promise(resolve=>{qa.finishUpload=()=>resolve({count:1});});});
+  await page.click('#remote-upload');
+  const row=page.locator('.remote-file').last();
+  await row.focus();
+  const selected=await row.getAttribute('data-name');
+  const position=await page.locator('#remote-files').evaluate(node=>node.scrollTop);
+  assert.ok(position>0);
+  await page.evaluate(()=>qa.finishUpload());
+  await page.waitForFunction(()=>qa.calls.filter(row=>row[0]==='ls').length>=2 && document.querySelector('.remote-file'));
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.name),selected);
+  assert.equal(await row.getAttribute('aria-selected'),'true');
+  const viewport=await page.locator('#remote-files').evaluate(node=>({scroll:node.scrollTop,max:node.scrollHeight-node.clientHeight}));
+  // The summary can be one line shorter than the initial instructions.
+  assert.equal(viewport.scroll,Math.min(position,viewport.max));
+  assert.ok(viewport.scroll>0);
+}));
+
+test('SFTP special files and unsafe names cannot trigger download or modification of a different path',()=>withFiles(async page=>{
+  await page.evaluate(()=>{sessionDock.listDirectory=async()=>({path:'/data',entries:[
+    {name:'pipe',type:'other'},{name:'../outside',type:'file'},{name:'a\nb',type:'file'},{name:'safe',type:'file',size:1},
+  ]});});
+  await page.click('#remote-refresh');
+  const pipe=page.locator('.remote-file[data-name="pipe"]');
+  await pipe.click();
+  assert.match(await pipe.innerText(),/특수|기타/);
+  for(const id of ['remote-rename','remote-remove'])assert.equal(await page.isDisabled('#'+id),true,id);
+  assert.equal(await page.isEnabled('#remote-properties'),true);
+  await pipe.press('Enter');await pipe.press('F2');await pipe.press('Delete');
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  const unsafe=page.locator('.remote-file[data-name="../outside"]');
+  assert.equal(await unsafe.count(),0);
+  await page.click('#remote-hidden');
+  await unsafe.dispatchEvent('dblclick');
+  assert.equal(await unsafe.isDisabled(),true);
+  assert.equal(await page.locator('.remote-file:disabled').count(),2);
+  await page.locator('.remote-file[data-name="safe"]').press('Enter');
+  assert.deepEqual(await calls(page,'download'),[['download','connection-1','/data/safe']]);
+}));

@@ -25,7 +25,7 @@ test('dependency guard preserves reviewed postinstall hooks and application vers
  assert.deepEqual(pkg.overrides,expected,'Only the reviewed consumer/version-scoped override is allowed');
   require('node:assert/strict').strictEqual(
     require('../package.json').devDependencies?.glob,
-    '15.0.16',
+    '15.0.17',
     'Only the reviewed direct glob build dependency is allowed'
   );
  const {createRequire}=require('node:module');
@@ -45,9 +45,9 @@ test('dependency guard preserves reviewed postinstall hooks and application vers
   const requireFromGlob=createRequire(globManifestPath);
   const installedGlob=requireFromGlob(globManifestPath);
   assert.equal(installedGlob.name,'glob');
-  assert.equal(installedGlob.version,'15.0.16');
+  assert.equal(installedGlob.version,'15.0.17');
   assert.equal(installedGlob.dependencies.minimatch,'^11.0.28');
-  assert.equal(requireFromGlob('minimatch/package.json').version,'11.0.28','glob@15.0.16');
+  assert.equal(requireFromGlob('minimatch/package.json').version,'11.0.28','glob@15.0.17');
  }
  for(const [n,v] of Object.entries(pkg.devDependencies))assert.equal(lock.packages[''].devDependencies[n],v);
 });

@@ -586,3 +586,26 @@ test('repaint keeps exactly the old-or-new timestamp for each row across varied 
     assert.equal(ranges.coveredRows, wanted.filter(x => x !== undefined).length);
   }
 });
+
+test('a validated no-op layout update reads after queued saves and skips disk and saved events', async () => {
+  const actions = [];
+  let layout = { workspaces: [], selectedWorkspaceId: '' };
+  const persistence = createLayoutPersistence({
+    api: {
+      async readLayout() { actions.push('read'); return layout; },
+      async saveLayout(next) { actions.push('save'); layout = next; return next; },
+    },
+    onSaved() { actions.push('notify'); },
+  });
+  const change = persistence.save({ workspaces: [{ id:'a' }], selectedWorkspaceId: 'a' });
+  const check = persistence.update(current => {
+    assert.equal(current.selectedWorkspaceId, 'a');
+    current.workspaces.length = 0;
+    return {patch:null, result:'unchanged'};
+  });
+  await change;
+  const result = await check;
+  assert.deepEqual(result, {layout, result:'unchanged'});
+  assert.equal(result.layout.workspaces.length, 1);
+  assert.deepEqual(actions, ['read', 'save', 'notify', 'read']);
+});

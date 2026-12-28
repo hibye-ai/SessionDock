@@ -23,12 +23,18 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - run: node scripts/public-source.cjs --check
       - run: ./scripts/prepare-windows.ps1
       - run: npm.cmd ci
       - run: node node_modules/electron/install.js
       - run: npm.cmd audit --audit-level=high
       - run: npm.cmd test
       - run: npm.cmd run test:integration
+      - run: npm.cmd run test:updater
+      - run: node node_modules/playwright/cli.js install chromium --only-shell
+      - run: npm.cmd run test:browser
+        env:
+          SESSIONDOCK_REQUIRE_UPDATE_PROGRESS_UI: '1'
       - run: npm.cmd run dist -- --build-only
       - run: node scripts/verify-package.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

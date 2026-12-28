@@ -49,6 +49,8 @@ test('wrong job, changed target, unresolved, empty, cancelled and expired approv
   assert.throws(()=>service.preview({...input,choices:[{...input.choices[0],host:'127.0.0.2'},input.choices[1]]}));
   assert.throws(()=>service.preview({...input,choices:input.choices.toReversed()}));
   const expired=service.preview(input);
+  assert.ok(expired.expires>Date.now());
+  assert.equal(expired.expires,service.draft.expires);
   service.draft.expires=0;
   assert.throws(()=>service.start(expired.token,{password:''}));
   const plan=service.preview(input);

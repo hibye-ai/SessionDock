@@ -106,6 +106,7 @@ test('session editor preserves the draft on conflict and reopens the latest vers
   if (process.env.SD_UNSLOP_SCREENSHOTS) {
     const frame = await page.context().newCDPSession(page);
     const { screenshotData } = await frame.send('HeadlessExperimental.beginFrame', { screenshot:{ format:'png' } });
+    fs.mkdirSync(process.env.SD_UNSLOP_SCREENSHOTS,{recursive:true});
     fs.writeFileSync(path.join(process.env.SD_UNSLOP_SCREENSHOTS, 'edit-conflict.png'), Buffer.from(screenshotData, 'base64'));
   }
   assert.equal(await page.inputValue('#session-form [name=name]'), '내 초안');
@@ -545,7 +546,7 @@ test('safety: partial send warning follows only the approved session and endpoin
     await qa.restoreWorkspace({sessionIds,activeIndex:0});
     const [a,b]=[...qa.state.connections.values()];
     a.status=b.status='connected';
-    window.writes=[];
+    window.writes=[];window.names=[a.name,b.name];
     sessionDock.input=async(id,cmd)=>{if(id===b.id)throw Error('IPC');writes.push(cmd);};
     window.send=cmd=>{window.sending=qa.sendCommand(cmd,true).catch(e=>e.message);};
     send('show clock');
@@ -555,7 +556,7 @@ test('safety: partial send warning follows only the approved session and endpoin
   await page.evaluate(async()=>{
     const a=[...qa.state.connections.values()][0];
     sessionDock.connect=async()=>({id:'replacement'});
-    await qa.reconnectTerminal(a);a.status='connected';window.rec=a;
+    await qa.reconnectTerminal(a);a.status='connected';window.rec=a;qa.activateTerminal(a.id);
   });
   for(const [override,command,warning] of [[{},'show clock',true],[{},'show time',false],[{host:'127.0.0.8'},'show clock',false],
     [{port:2222},'show clock',false],[{protocol:'telnet'},'show clock',false],[{sessionId:'other'},'show clock',false]]){
@@ -564,6 +565,15 @@ test('safety: partial send warning follows only the approved session and endpoin
       Object.assign(rec,original,override);send(command);
     },{override,command});
     await page.waitForSelector('#message-dialog[open]');
+    const [first,second]=await page.evaluate(()=>names);
+    const statuses=await page.locator('#message-body .command-recipient').evaluateAll(rows=>Object.fromEntries(
+      rows.map(row=>[row.querySelector('.recipient-name').textContent,row.querySelector('.recipient-result')?.textContent||''])));
+    assert.deepEqual(statuses,{[first]:warning?'이전 전송 수락':'',[second]:command==='show clock'?'이전 전송 미확인':''});
+    assert.equal((await page.innerText('#message-body')).includes('중복 실행'),command==='show clock');
+    await page.locator('#message-cancel').evaluate(e=>e.click());await page.evaluate(()=>sending);
+    await page.evaluate(cmd=>{window.sending=qa.sendCommand(cmd,false,'active','전송 확인',true);},command);
+    await page.waitForSelector('#message-dialog[open]');
+    assert.deepEqual(await page.locator('#message-body .recipient-name').allTextContents(),[first]);
     assert.equal((await page.innerText('#message-body')).includes('중복 실행'),warning);
     await page.evaluate(()=>document.querySelector("#message-cancel").click());
     await page.evaluate(()=>sending);
@@ -939,3 +949,794 @@ for (const [method, action] of [['saveFolder','저장'], ['saveSession','변경'
     assert.match(result[2], new RegExp(action+'했습니다.*다시 '+action+'하지 말고.*다시 실행'));
   });
 }
+
+test('safety: duplicate tabs require a clear notice and do not lose separate delivery results',async t=>{
+  const {page}=await open(t);
+  await page.evaluate(async()=>{
+    const id=qa.state.sessions[0].id;
+    let index=0;sessionDock.connect=async()=>({id:'tab-'+(++index)});
+    await qa.restoreWorkspace({sessionIds:[id,id],activeIndex:0});
+    const [a,b]=[...qa.state.connections.values()];
+    a.status=b.status='connected';window.firstId=a.id;
+    window.writes=[];
+    sessionDock.input=async(key,cmd)=>{writes.push([key,cmd]);if(key===b.id)throw Error('IPC');};
+    window.send=(all=true)=>{window.sending=qa.sendCommand('once',all).catch(e=>e.message);};
+    send();
+  });
+  const body=page.locator('#message-body');
+  assert.match(await body.innerText(),/같은 대상.*2회/);
+  assert.deepEqual(await page.evaluate(()=>writes),[]);
+  await page.locator('#message-ok').evaluate(e=>e.click());assert.match(await page.evaluate(()=>sending),/미확인/);
+  await page.evaluate(()=>send());await page.waitForSelector('#message-dialog[open]');
+  assert.deepEqual(await body.locator('.recipient-result').allTextContents(),['이전 전송 수락','이전 전송 미확인']);
+  await page.locator('#message-cancel').evaluate(e=>e.click());await page.evaluate(()=>sending);
+  await page.evaluate(()=>{qa.activateTerminal(firstId);send(false);});
+  await page.locator('#message-ok').evaluate(e=>e.click());await page.evaluate(()=>sending);
+  await page.evaluate(()=>send());await page.waitForSelector('#message-dialog[open]');
+  assert.match(await body.innerText(),/중복 실행/);
+  assert.match(await body.locator('.command-recipient').nth(1).innerText(),/미확인/);
+  await page.locator('#message-cancel').evaluate(e=>e.click());await page.evaluate(()=>sending);
+  assert.equal(await page.evaluate(()=>writes.length),3);
+});
+
+test('safety: changing only the recipient name while reviewing cancels the command',async t=>{
+  const {page}=await open(t);
+  await page.evaluate(async()=>{
+    await qa.restoreWorkspace({sessionIds:[qa.state.sessions[0].id],activeIndex:0});
+    const a=qa.state.connections.get(qa.state.active);a.status='connected';
+    window.writes=[];sessionDock.input=async(id,cmd)=>writes.push(cmd);
+    window.sending=qa.sendCommand('once',false,'active','전송 확인',true).catch(e=>e.message);
+    a.name='다른 장비';
+  });
+  await page.locator('#message-ok').evaluate(e=>e.click());
+  assert.match(await page.evaluate(()=>sending),/변경/);assert.deepEqual(await page.evaluate(()=>writes),[]);
+});
+
+
+test('safety: different profiles sharing a route show repeat counts and synchronous IPC errors stay visible',async t=>{
+  const {page}=await open(t);
+  await page.evaluate(async()=>{
+    await qa.restoreWorkspace({sessionIds:qa.state.sessions.slice(0,2).map(s=>s.id),activeIndex:0});
+    const [a,b]=[...qa.state.connections.values()];
+    a.status=b.status='connected';b.host=a.host;b.username=a.username;
+    window.writes=[];sessionDock.input=id=>{writes.push(id);throw Error('IPC');};
+    window.send=()=>{window.sending=qa.sendCommand('once',true).catch(e=>e.message);};send();
+  });
+  const body=page.locator('#message-body');
+  assert.match(await body.innerText(),/같은 대상.*2회/);
+  assert.equal(await body.locator('.recipient-duplicate').count(),2);
+  await page.locator('#message-ok').evaluate(e=>e.click());
+  const error=await page.evaluate(()=>sending);
+  assert.doesNotMatch(error,/일부|IPC/);assert.match(error,/미확인.*장비0.*장비1/);
+  await page.evaluate(()=>send());await page.waitForSelector('#message-dialog[open]');
+  assert.deepEqual(await body.locator('.recipient-result').allTextContents(),['이전 전송 미확인','이전 전송 미확인']);
+  await page.locator('#message-cancel').evaluate(e=>e.click());await page.evaluate(()=>sending);
+  assert.equal(await page.evaluate(()=>writes.length),2);
+});
+
+for(const mutate of ['host','username','jumpSessionId'])test('workspace restore rechecks the initial '+mutate+' before opening the next tab',async t=>{
+  const {page}=await open(t);
+  const state=await page.evaluate(async field=>{
+    const sessionIds=qa.state.sessions.slice(0,2).map(s=>s.id),calls=[];
+    const base=sessionDock.connect;
+    sessionDock.connect=async(id,options)=>{
+      calls.push(id);
+      if(id===sessionIds[0])qa.state.sessions[1][field]='changed.example';
+      return base(id,options);
+    };
+    let message='';
+    try{await qa.restoreWorkspace({sessionIds,activeIndex:1});}catch(e){message=e.message;}
+    return {calls,first:sessionIds[0],message,restoring:qa.state.restoringWorkspace};
+  },mutate);
+  assert.deepEqual(state.calls,[state.first]);assert.match(state.message,/변경|바뀌/);assert.equal(state.restoring,false);
+});
+
+test('workspace restore surfaces a concurrent request instead of claiming a second restore',async t=>{
+  const {page}=await open(t);
+  const message=await page.evaluate(async()=>{
+    const sessionIds=qa.state.sessions.slice(0,2).map(s=>s.id);
+    const gate=Promise.withResolvers(),base=sessionDock.connect;
+    sessionDock.connect=async(...args)=>{await gate.promise;return base(...args);};
+    const first=qa.restoreWorkspace({sessionIds,activeIndex:0});
+    let message='';
+    try{await qa.restoreWorkspace({sessionIds:sessionIds.slice(1),activeIndex:0});}catch(e){message=e.message;}
+    gate.resolve();await first;return message;
+  });
+  assert.match(message,/복원.*중|열고 있/);
+});
+
+for (const [button,method,name] of [['browse-log-directory','chooseLogDirectory','logDirectory'],['browse-update-directory','chooseUpdateDirectory','updateDirectory'],['browse-key','chooseKey','privateKeyPath']]) {
+  for (const scenario of ['reopen','manual edit','newer selection','save']) test('settings draft protects '+name+' from a delayed picker after '+scenario, async t => {
+    const { page } = await open(t);
+    const result=await page.evaluate(async ({button,method,name,scenario})=>{
+      const key=name==='privateKeyPath', editor=key?'session':'settings';
+      const dialog=document.getElementById(editor+'-dialog'), form=document.getElementById(editor+'-form');
+      const field=form.elements[name], pick=()=>document.getElementById(button).click();
+      const begin=()=>{
+        if(key) qa.openSession({authType:'key',privateKeyPath:'/current'});
+        else { qa.openSettings(); if(name==='updateDirectory') document.getElementById('update-local-folder').click(); }
+      };
+      let release;
+      sessionDock[method]=()=>new Promise(resolve=>{release=resolve;});
+      begin(); pick();
+      if(scenario==='reopen'){dialog.close(); begin();}
+      if(scenario==='manual edit'){field.value='/new';field.dispatchEvent(new Event('input',{bubbles:true}));}
+      if(scenario==='newer selection'){sessionDock[method]=async()=>'/new';pick();await Promise.resolve();}
+      if(scenario==='save')form.inert=true;
+      const expected=field.value;
+      release('/stale'); await new Promise(resolve=>setTimeout(resolve,0));
+      return {expected,actual:field.value};
+    },{button,method,name,scenario});
+    if(scenario==='newer selection')assert.equal(result.expected,'/new');
+    assert.equal(result.actual,result.expected);
+  });
+}
+
+test('settings draft invalidates log preview immediately and toggles timestamps before the next request',async t=>{
+  const {page}=await open(t);
+  const result=await page.evaluate(async()=>{
+    let release;
+    sessionDock.logPreview=()=>new Promise(resolve=>{release=resolve;});
+    qa.openSettings();
+    const form=document.getElementById('settings-form');
+    const edit=(name,value)=>{const f=form.elements[name];f.value=value;f.dispatchEvent(new Event('input',{bubbles:true}));};
+    sessionDock.logPreview=async input=>input.logDirectory+'/current.log';
+    edit('logDirectory','/updated'); edit('logFormat','raw');
+    release('/old/secret.log'); await Promise.resolve();
+    return {disabled:form.elements.logTimestamps.disabled,preview:document.getElementById('log-filename-preview').textContent};
+  });
+  assert.doesNotMatch(result.preview,/secret/);
+  assert.equal(result.disabled,true);
+  await page.waitForFunction(()=>document.getElementById('log-filename-preview').textContent==='/updated/current.log',null,{polling:20,timeout:2500});
+});
+
+test('settings draft suppresses delayed errors from opening the previous log folder', async t=>{
+  const {page}=await open(t);
+  const message=await page.evaluate(async()=>{
+    let reject;
+    sessionDock.showLogs=()=>new Promise((_,fail)=>{reject=fail;});
+    qa.openSettings(); document.getElementById('settings-open-logs').click();
+    document.getElementById('settings-dialog').close(); qa.openSettings();
+    reject(Error('/private/data')); await new Promise(resolve=>setTimeout(resolve,0));
+    return document.getElementById('settings-open-logs-error').textContent;
+  });
+  assert.equal(message,'');
+});
+
+test('settings draft reveals the first invalid tab and accepts stored scrollback values',async t=>{
+  const {page}=await open(t);
+  const state=await page.evaluate(()=>{
+    qa.openSettings(); const form=document.getElementById('settings-form'), fields=form.elements;
+    fields.fontSize.value=''; fields.logFilenameTemplate.value='';
+    form.requestSubmit();
+    const first=document.activeElement.name,page=document.querySelector('[data-settings-page].selected').dataset.settingsPage;
+    fields.scrollback.value='';const empty=fields.scrollback.validity.valid;
+    fields.scrollback.value='2500';const custom=fields.scrollback.validity.valid;
+    return {page,first,empty,custom};
+  });
+  assert.deepEqual(state,{page:'terminal',first:'fontSize',empty:false,custom:true});
+});
+
+for (const [message,tab,field,pattern] of [
+  ['지원하지 않는 로그 변수: {date2}','logging','logFilenameTemplate',/로그 변수/],
+  ['로그 저장 폴더는 절대 경로로 지정해 주세요.','logging','logDirectory',/로그 저장/],
+  ['업데이트 폴더에 접근할 수 없습니다. 경로와 접근 권한을 확인하세요.','updates','updateDirectory',/접근/],
+  ['EACCES: permission denied, rename /private/a.json',null,null,/권한/],
+  ['ENOSPC: no space left on device, write /private/a.json',null,null,/공간/]
+]) test('settings draft routes save errors without exposing OS paths '+message.split(':')[0],async t=>{
+  const {page}=await open(t);
+  await page.evaluate(message=>{
+    sessionDock.saveSettings=async()=>{throw Error("Error invoking remote method 'settings:save': Error: "+message);};
+    qa.openSettings(); document.getElementById('update-local-folder').click();
+    document.getElementById('settings-form').requestSubmit();
+  },message);
+  await page.waitForFunction(()=>document.getElementById('settings-form-error').textContent,null,{polling:20,timeout:2500});
+  const error=await page.textContent('#settings-form-error');
+  assert.doesNotMatch(error,/private|Error invoking/);assert.match(error,pattern);
+  if(tab){
+    assert.equal(await page.locator('[data-settings-page].selected').getAttribute('data-settings-page'),tab);
+    assert.equal(await page.evaluate(()=>document.activeElement.name),field);
+  }
+});
+
+test('settings draft does not reuse the previous update source after applying a folder during a check', async t=>{
+  const {page}=await open(t);
+  await page.evaluate(()=>{
+    sessionDock.checkUpdate=()=>new Promise(resolve=>{window.complete=()=>resolve({folder:null,candidate:{name:'old.zip',version:'9.9.9'},generation:1});});
+    qa.openSettings();document.getElementById('update-check').click();
+    document.getElementById('update-local-folder').click(); document.getElementById('update-directory').value='/source';
+    document.getElementById('settings-form').requestSubmit();
+  });
+  await page.waitForFunction(()=>!document.getElementById('settings-dialog').open,null,{polling:20,timeout:3000});
+  await page.evaluate(()=>{
+    sessionDock.updateStatus=async()=>({folder:'/source',candidate:null,generation:2});
+    qa.openSettings();complete();
+  });
+  await page.waitForFunction(()=>!document.getElementById('update-check').disabled,null,{polling:20,timeout:3000});
+  assert.equal(await page.locator('#update-install').evaluate(e=>e.hidden),true);
+  assert.doesNotMatch(await page.textContent('#update-result'),/9\.9\.9|확인 중/);
+});
+
+test('session editor focuses the host in quick connect and shows the timer fields used by Telnet', async t => {
+  const { page } = await open(t);
+  const result = await page.evaluate(() => {
+    qa.openSession(null, true);
+    const form = document.getElementById('session-form'), f = form.elements;
+    const focused = document.activeElement.name;
+    f.protocol.value = 'telnet'; f.protocol.dispatchEvent(new Event('change'));
+    form.querySelector('details').open = true;
+    return {focused, visible:[f.keepaliveInterval,f.handshakeTimeout,f.jumpSessionId].map(el=>!!el.offsetWidth),
+      label:f.handshakeTimeout.labels[0].textContent.trim(), disabled:f.jumpSessionId.disabled};
+  });
+  assert.equal(result.focused, 'host');
+  assert.deepEqual(result.visible,[true,true,false]);
+  assert.doesNotMatch(result.label,/SSH/);
+  assert.equal(result.disabled, true);
+});
+
+for (const protocol of ['ssh','telnet']) {
+  test('session editor accepts the full Keepalive range and imported fractional spacing for '+protocol, async t => {
+    const { page, store } = await open(t);
+    const result = await page.evaluate(async protocol => {
+      let writes = [];
+      sessionDock.saveSession = async input => { writes.push(input); return qa.state.sessions[0]; };
+      qa.openSession({protocol, name:'단말', host:'test.example', keepaliveInterval:86400, lineHeight:1.22, letterSpacing:0.25});
+      document.getElementById('session-form').requestSubmit();
+      return writes;
+    },protocol);
+    assert.equal(result.length,1);
+    const saved = store.saveSession(result[0]);
+    assert.equal(saved.keepaliveInterval,86400);
+    assert.equal(saved.lineHeight,1.22); assert.equal(saved.letterSpacing,0.25);
+  });
+  test('session editor reveals an invalid time in collapsed advanced settings after switching to '+protocol, async t => {
+    const { page } = await open(t);
+    await page.evaluate(protocol=>{
+      qa.openSession(qa.state.sessions[0]);
+      const form = document.getElementById('session-form'), f = form.elements;
+      f.handshakeTimeout.value = 1;
+      f.protocol.value = protocol; f.protocol.dispatchEvent(new Event('change'));
+      document.querySelector('[data-session-page="terminal"]').click();
+      form.requestSubmit();
+    },protocol);
+    assert.ok(await page.locator('#session-form [name=handshakeTimeout]').isVisible());
+    assert.equal(await page.evaluate(()=>document.activeElement.name),'handshakeTimeout');
+  });
+}
+
+for(const [field, value, caption] of [
+  ['name','   ','이름'],['host','user@example.test','호스트'], ['fontSize','7','크기'], ['lineHeight','0.5','줄 간격'],
+  ['letterSpacing','-0.5','글자 간격'], ['scrollback','500','보관'], ['fontFamily','bad,font','글꼴'],
+  ['tags','가'.repeat(129),'태그'], ['tags',Array(65).fill('항목').join(','),'태그']
+]) test('session editor exposes the invalid field before saving '+field+' '+value.length, async t => {
+  const { page } = await open(t);
+  const result = await page.evaluate(([field,value])=>{
+    window.calls = 0;
+    sessionDock.saveSession = async () => {calls++; return qa.state.sessions[0];};
+    qa.openSession(qa.state.sessions[0]);
+    const form = document.getElementById('session-form');
+    form.elements[field].value = value;
+    form.requestSubmit();
+    return {calls, active:document.activeElement.name, text:document.getElementById('session-form-error').innerText,
+      visible:!!form.elements[field].offsetWidth};
+  },[field,value]);
+  assert.equal(result.calls,0); assert.equal(result.visible,true); assert.equal(result.active,field); assert.ok(result.text.includes(caption));
+});
+
+test('session editor marks duplicate forwarding endpoints, permits the other loopback and preserves focus on deletion', async t => {
+  const { page } = await open(t);
+  const result = await page.evaluate(()=>{
+    const by = id=>document.getElementById(id), form = by('session-form'); let writes=[];
+    sessionDock.saveSession = async input=>{writes.push(input); return qa.state.sessions[0];};
+    qa.openSession(qa.state.sessions[0]);
+    form.querySelector('details').open = true;
+    const more = by('add-forward'), rows = by('forward-list').children;
+    const add = () => {
+      more.click(); const fields = rows[rows.length-1].querySelectorAll('input');
+      fields[1].value = 4400; fields[3].value = 22;
+      return fields;
+    };
+    const first=add(), last=add(); const focus = last[0] === document.activeElement;
+    form.requestSubmit();
+    const blocked = !writes.length && document.activeElement === last[1];
+    last[0].value = '::1';
+    const labels = [...last].map(el=>el.getAttribute('aria-label'));
+    rows[1].querySelector('button').click(); const after = rows[0].contains(document.activeElement);
+    rows[0].querySelector('button').click(); const back = document.activeElement===more;
+    add(); add()[0].value='::1'; form.requestSubmit();
+    return {focus,blocked,labels,after,back,writes:writes.map(s=>s.forwards.map(f=>f.bindHost))};
+  });
+  assert.deepEqual(result,{focus:true,blocked:true,labels:['로컬 주소','로컬 포트','대상 호스트','대상 포트'],
+    after:true,back:true,writes:[['127.0.0.1','::1']]});
+});
+
+test('session editor rejects non-loopback binding, offers a correction, and caps forwarding rows', async t=>{
+  const {page} = await open(t);
+  const result = await page.evaluate(()=>{
+    const by = id=>document.getElementById(id), form=by('session-form'); let calls=0;
+    sessionDock.saveSession=async input=>{calls++; return qa.state.sessions[0];};
+    qa.openSession(qa.state.sessions[0]);
+    const more=by('add-forward'), list=by('forward-list');more.click();
+    const fields=list.querySelectorAll('input'); fields[0].value='0.0.0.0'; fields[1].value=4022; fields[3].value=22;
+    form.requestSubmit();
+    const focused=fields[0]===document.activeElement, text=by('session-form-error').innerText;
+    for(let i=0;i<33;i++) more.click();
+    const count=list.children.length, disabled=more.disabled;
+    list.lastElementChild.querySelector('button').click();
+    return {calls,focused,text,count,disabled,enabled:!more.disabled};
+  });
+  assert.equal(result.calls,0); assert.ok(result.focused); assert.match(result.text,/127\.0\.0\.1/);
+  assert.equal(result.count,32); assert.ok(result.disabled&&result.enabled);
+});
+
+for(const [code, hint] of [['ENOSPC','저장 공간'],['EACCES','권한'],['EIO','다시']]) {
+  test('session editor preserves a failed draft without revealing local paths '+code, async t=>{
+    const {page}=await open(t);
+    await page.evaluate(code=>{
+      sessionDock.saveSession = async()=>{throw Error("Error invoking remote method 'sessions:save': Error: "+code+": rename 'C:\\secret\\db'");};
+      qa.openSession(qa.state.sessions[0]);
+      const form=document.getElementById('session-form');form.elements.name.value='그대로';form.requestSubmit();
+    },code);
+    await page.waitForFunction(()=>!document.getElementById('session-form').inert,null,{polling:15,timeout:3000});
+    const message=await page.innerText('#session-form-error');
+    assert.ok(message.includes(hint),message);assert.doesNotMatch(message,/secret|rename|Error/);
+    assert.equal(await page.inputValue('#session-form [name=name]'),'그대로');
+  });
+}
+
+
+test('settings and session editor keep all pages, full port numbers and the footer reachable in small windows', async t => {
+  const { page } = await open(t);
+  for (const [width, height] of [[1280,800],[760,480],[640,360],[520,450],[420,420],[320,450]]) {
+    await page.setViewportSize({ width, height });
+    const problems = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const problems = [];
+      for (const section of ['settings','session']) {
+        if (section === 'settings') qa.openSettings(); else qa.openSession();
+        const dialog = document.getElementById(section + '-dialog');
+        for (const tab of dialog.querySelectorAll('[data-' + section + '-page]')) {
+          tab.click();
+          const title = tab.textContent.trim();
+          if (!tab.offsetWidth) problems.push(title + ' tab');
+          if (section === 'session' && tab.dataset.sessionPage === 'connection') {
+            dialog.querySelector('details').open = true;
+            document.getElementById('add-forward').click();
+            for (const input of document.querySelectorAll('#forward-list input')) {
+              if (input.type === 'number') input.value = '65535';
+              if (input.clientWidth < (input.type === 'number' ? 68 : 96) || input.scrollWidth > input.clientWidth + 1) {
+                problems.push(input.dataset.field + ' input ' + input.clientWidth);
+              }
+            }
+          }
+          const footer = dialog.querySelector('[type=submit]').getBoundingClientRect();
+          if (!footer.width || footer.right > innerWidth || footer.bottom > innerHeight || footer.top < 0) problems.push(title + ' footer');
+          if (dialog.querySelector('.session-options-body').clientHeight < 60) problems.push(title + ' height');
+          for (const el of [dialog,...dialog.querySelectorAll('*')]) {
+            if (el.clientWidth && el.scrollWidth > el.clientWidth + 1 && !el.matches('input,select,option,textarea,pre')) {
+              problems.push(title + ' overflow ' + (el.id || el.className || el.tagName));
+            }
+          }
+        }
+        dialog.close();
+      }
+      return problems;
+    });
+    assert.deepEqual(problems, [], width + 'x' + height + ' ' + JSON.stringify(problems));
+  }
+});
+
+
+async function quickKeyFixture(t, change = '') {
+  const { page, store } = await open(t);
+  const savedInputs=[];
+  await page.exposeFunction('saveLocal',input=>{savedInputs.push(input);return store.saveSession(input);});
+  await page.exposeFunction('listLocal',()=>store.listSessions());
+  const info=await page.evaluate(async change=>{
+    const boot=sessionDock.bootstrap;
+    sessionDock.bootstrap=async()=>{
+      const data=await boot(), sessions=await listLocal(), last=sessions.at(-1);
+      if (change==='missing') sessions.pop();
+      if (change==='jump') sessions[0].host='192.0.2.199';
+      if (change==='host') last.host='192.0.2.200';
+      if (change==='username') last.username='another';
+      if (change==='version') last.updatedAt='2020-01-02T00:00:00.000Z';
+      if (change==='key') last.privateKeyPath='other.key';
+      if (change==='auth') last.authType='agent';
+      if (change==='account') last.credentialId=sessions[1].id;
+      return {...data,sessions};
+    };
+    sessionDock.saveSession=saveLocal;
+    window.sent=[];
+    sessionDock.connect=async(id,options)=>{sent.push({id,options});return{id:'t1',sessionId:id};};
+    qa.openSession(null,true);
+    const form=document.getElementById('session-form'),f=form.elements;
+    f.saveQuickSession.checked=true; f.saveQuickSession.dispatchEvent(new Event('change'));
+    f.name.value='새 장비'; f.host.value='192.0.2.9'; f.username.value='once';
+    f.authType.value='key'; f.authType.dispatchEvent(new Event('change'));
+    f.privateKeyPath.value='local.key'; f.passphrase.value='one-use-fixture';
+    if (change==='jump') f.jumpSessionId.value=qa.state.sessions[0].id;
+    f.rememberPassphrase.checked=false;
+    form.requestSubmit();
+    return {secretDisabled:f.passphrase.disabled};
+  },change);
+  assert.equal(info.secretDisabled,false);
+  await page.waitForFunction(()=>window.sent.length||document.querySelector('#toasts .error')||document.querySelector('#session-form-error')?.textContent||document.querySelector('#toasts .toast'),null,{polling:10,timeout:3000});
+  await page.waitForFunction(()=>!document.querySelector('#session-form').inert,null,{polling:10,timeout:3000});
+  const result=await page.evaluate(()=>{
+    const c=qa.state.connections.get('t1');
+    return {sent,profile:c?.profile,target:c?.openedTarget,field:document.querySelector('#session-form').elements.passphrase.value,
+      error:document.querySelector('#toasts .error')?.textContent||document.querySelector('#session-form-error')?.textContent};
+  });
+  assert.equal(savedInputs.length,1,result.error);
+  assert.equal(Object.hasOwn(savedInputs[0],'passphrase'),false);
+  assert.equal(fs.readFileSync(store.filePath,'utf8').includes('one-use-fixture'),false);
+  assert.equal(result.field,'');
+  return {...result,saved:store.listSessions().find(s=>s.host==='192.0.2.9')};
+}
+
+test('saved quick key: use an unsaved passphrase exactly once and keep it out of tab metadata', async t=>{
+  const {sent,saved,profile,target}=await quickKeyFixture(t);
+  assert.equal(sent.length,1);assert.equal(sent[0].id,saved.id);
+  assert.equal(sent[0].options.passphrase,'one-use-fixture');
+  assert.equal(sent[0].options.expectedTarget.updatedAt,saved.updatedAt);
+  assert.equal(sent[0].options.expectedTarget.privateKeyPath,'local.key');
+  assert.ok(profile&&target);assert.doesNotMatch(JSON.stringify({profile,target,saved}),/one-use-fixture/);
+});
+for(const change of ['host','username','version','key','auth','account','jump','missing']) {
+  test('saved quick key: block changed '+change+' between save and connect', async t=>{
+    const {sent,saved,error}=await quickKeyFixture(t,change);
+    assert.ok(saved);assert.equal(sent.length,0);assert.match(error,/저장.*연결/);
+  });
+}
+
+test('saved quick key: a key path is required before submitting either form',async t=>{
+  const {page}=await open(t);
+  for (const quick of [true,false]) {
+    const result=await page.evaluate(quick=>{
+      qa.openSession(null,quick);
+      const form=document.getElementById('session-form'),f=form.elements;
+      f.name.value='Key';f.host.value='192.0.2.9';f.authType.value='key';f.authType.dispatchEvent(new Event('change'));
+      f.privateKeyPath.value='  ';form.requestSubmit();
+      const focus=document.activeElement.name,error=document.getElementById('session-form-error').textContent;
+      document.getElementById('session-dialog').close();return {focus,error};
+    },quick);
+    assert.equal(result.focus,'privateKeyPath');assert.match(result.error,/개인키/);
+  }
+});
+
+let editorBrowser;
+after(async () => editorBrowser?.close());
+async function interactiveEditor(t) {
+  // Native clicks and checkbox changes require consecutive animation frames.
+  editorBrowser ??= await chromium.launch({args:['--disable-gpu','--disable-webgl']});
+  return open(t, editorBrowser);
+}
+async function sessionKeyEditor(t, {existing=true,available=true,quick=false}={}) {
+  const {page}=await interactiveEditor(t);
+  await page.evaluate(({existing,available,quick})=>{
+    qa.state.encryptionAvailable=available;
+    const data={...qa.state.sessions[0],authType:'key',privateKeyPath:'mock.key',rememberPassphrase:true,hasPassphrase:true};
+    qa.openSession(existing?data:null,quick);
+    const f=document.querySelector('#session-form').elements;
+    if(!existing){f.authType.value='key';f.authType.dispatchEvent(new Event('change'));}
+    window.saved=[];
+    sessionDock.saveSession=async value=>{saved.push(value); return {...qa.state.sessions[0],...value};};
+  },{existing,available,quick});
+  const pick=name=>page.locator('#session-form [name='+name+']');
+  const hint=()=>page.evaluate(()=>document.getElementById('session-key-hint')?.textContent || '');
+  return {page,pick,hint};
+}
+test('key replacement: editing a session explains retention, removal and replacement while typing',async t=>{
+  const {pick,hint}=await sessionKeyEditor(t);
+  assert.match(await hint(),/유지/);
+  await pick('privateKeyPath').fill('new.key');assert.match(await hint(),/경로.*삭제/);
+  assert.doesNotMatch(await pick('passphrase').getAttribute('placeholder'),/유지/);
+  await pick('privateKeyPath').fill(' mock.key ');assert.match(await hint(),/유지/);
+  await pick('passphrase').fill('fixture-new');assert.match(await hint(),/암호 변경/);assert.doesNotMatch(await hint(),/fixture-new/);
+  await pick('rememberPassphrase').uncheck();assert.match(await hint(),/삭제/);
+  assert.equal(await pick('passphrase').isDisabled(),true);
+  await pick('rememberPassphrase').check();assert.equal(await pick('passphrase').isEnabled(),true);
+});
+test('key replacement: explicitly removing a stored passphrase never submits the disabled secret',async t=>{
+  const {page,pick,hint}=await sessionKeyEditor(t);
+  await pick('passphrase').fill('fixture-new');
+  await page.locator('#key-fields .password-toggle-button').click();
+  await pick('clearPassphrase').evaluate(node=>{node.checked=true;node.dispatchEvent(new Event('change',{bubbles:true}));});
+  assert.equal(await pick('passphrase').isDisabled(),true);assert.equal(await pick('passphrase').getAttribute('type'),'password');
+  assert.match(await hint(),/삭제/);
+  await page.locator('#save-session').click();
+  const inputs=await page.evaluate(()=>saved);
+  assert.equal(inputs[0].clearPassphrase,true);assert.equal('passphrase' in inputs[0],false);
+});
+test('key replacement: new profile only accepts secrets for encrypted storage',async t=>{
+  const {pick,hint}=await sessionKeyEditor(t,{existing:false});
+  assert.equal(await pick('passphrase').isDisabled(),true);assert.match(await hint(),/연결할 때/);
+  await pick('rememberPassphrase').check();assert.equal(await pick('passphrase').isEnabled(),true);
+});
+test('key replacement: unavailable encryption leaves the previous key intact and rejects new secrets',async t=>{
+  const {pick,hint}=await sessionKeyEditor(t,{available:false});
+  assert.equal(await pick('rememberPassphrase').isDisabled(),true);assert.equal(await pick('passphrase').isDisabled(),true);
+  assert.match(await hint(),/유지/);assert.match(await hint(),/저장할 수 없/);
+  await pick('privateKeyPath').fill('new.key');assert.match(await hint(),/삭제/);
+});
+test('key replacement: quick connection keeps one-use input available even without encryption',async t=>{
+  const {pick,hint}=await sessionKeyEditor(t,{existing:false,available:false,quick:true});
+  assert.equal(await pick('passphrase').isEnabled(),true);assert.match(await hint(),/이번 연결/);
+  await pick('saveQuickSession').check();assert.equal(await pick('passphrase').isEnabled(),true);assert.match(await hint(),/이번 연결/);
+  assert.equal(await pick('rememberPassphrase').isDisabled(),true);
+});
+
+async function sharedEditor(t) {
+  const {page}=await interactiveEditor(t);
+  await page.evaluate(() => {
+    const boot=sessionDock.bootstrap;
+    window.registry={ sources:[], adds:[], reads:0, picks:0, removes:[], refreshes:[] };
+    sessionDock.bootstrap=async()=>{
+      registry.reads++;
+      if (registry.unavailable) throw Error('EACCES D:/private/store.json');
+      return {...await boot(),sharedSources:structuredClone(registry.sources)};
+    };
+    sessionDock.addSharedSource=async input=>{
+      registry.adds.push(input);
+      if (registry.addDelay) await new Promise(resolve=>registry.finish=resolve);
+      if (registry.error) throw Error(registry.error);
+      const source={...input,id:'s'+registry.adds.length,count:2};
+      registry.sources.push(source); return source;
+    };
+    sessionDock.chooseSharedFile=async()=>{registry.picks++;return new Promise(resolve=>registry.pick=resolve);};
+    sessionDock.refreshSharedSource=async id=>{
+      registry.refreshes.push(id);
+      if (registry.error) {registry.sources.find(s=>s.id===id).error='파일을 읽을 수 없습니다.';throw Error(registry.error);}
+      delete registry.sources.find(s=>s.id===id).error;
+    };
+    sessionDock.removeSharedSource=async id=>{registry.removes.push(id);registry.sources=[];return registry.removeResult??true;};
+    window.editor=()=>{qa.openSettings();document.querySelector('[data-settings-page="shared"]').click();};
+    window.draft=(name='운영',path='D:/shared/team.json')=>{
+      for (const [key,value] of Object.entries({name,path})) {
+        const field=document.getElementById('shared-source-'+key);
+        field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    };
+    window.readDraft=()=>['name','path'].map(k=>document.getElementById('shared-source-'+k).value);
+    window.press=(id='shared-add')=>document.getElementById(id).click();
+    window.idle=()=>!document.getElementById('shared-add').disabled || !document.getElementById('shared-reload')?.classList.contains('hidden') && !!document.getElementById('shared-reload');
+    editor();draft();
+  });
+  return page;
+}
+
+test('shared lists: late registration retains the next draft and blocks parallel submissions', async t=>{
+  const page=await sharedEditor(t);
+  await page.evaluate(()=>{registry.addDelay=true;press();press();draft('운영 2','D:/second.json');registry.finish();});
+  await page.waitForFunction(()=>registry.reads===1&&idle());
+  assert.deepEqual(await page.evaluate(()=>[readDraft(),registry.adds,qa.state.sharedSources.length]),
+    [['운영 2','D:/second.json'],[{name:'운영',path:'D:/shared/team.json'}],1]);
+});
+
+for (const kind of ['input','reopen','cancel','name','long']) {
+  test('shared lists: file picker '+kind,async t=>{
+    const page=await sharedEditor(t);
+    const result=await page.evaluate(async kind=>{
+      draft('','');press('shared-browse');press('shared-browse');
+      if (kind==='input') draft('','D:/typed.json');
+      if (kind==='name') document.getElementById('shared-source-name').value='직접 입력';
+      if (kind==='reopen') {document.getElementById('settings-dialog').close();editor();}
+      registry.pick(kind==='cancel'?null:kind==='long'?'D:/'+'가'.repeat(184)+'.JSON':'D:/선택.json');
+      await new Promise(resolve=>setTimeout(resolve,0));
+      return [registry.picks,readDraft(),document.getElementById('shared-browse').disabled];
+    },kind);
+    assert.deepEqual(result,[1,({input:['','D:/typed.json'],reopen:['',''],cancel:['',''],name:['직접 입력','D:/선택.json'],long:['가'.repeat(184),'D:/'+'가'.repeat(184)+'.JSON']})[kind],false]);
+  });
+}
+
+for(const [name,path,invalid] of [['  ','D:/팀.json','name'],['팀','../x.json','path'],['팀','C:/목록.csv','path'],['팀','\\\\?\\D:\\목록.json','path'],['팀','D:/'+'x'.repeat(4095)+'.json','path']]){
+  test('shared lists: check the first invalid field '+invalid+' '+path.slice(0,18),async t=>{
+    const page=await sharedEditor(t);
+    const result=await page.evaluate(async ({name,path})=>{
+      draft(name,path);press();await new Promise(resolve=>setTimeout(resolve,0));
+      return [registry.adds.length,document.activeElement.id,document.activeElement.getAttribute('aria-invalid'),readDraft()];
+    },{name,path});
+    assert.deepEqual(result,[0,'shared-source-'+invalid,'true',[name,path]]);
+  });
+}
+
+test('shared lists: composition and held Enter never submit, a single Enter registers UNC once',async t=>{
+  const page=await sharedEditor(t);
+  await page.evaluate(async()=>{
+    draft('  서울  ','\\\\본사\\목록\\서울.JSON');
+    const field=document.getElementById('shared-source-path');
+    for(const options of [{isComposing:true},{keyCode:229},{repeat:true}]) {
+      field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...options}));
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+  });
+  assert.equal(await page.evaluate(()=>registry.adds.length),0);
+  await page.locator('#shared-source-path').press('Enter');
+  await page.waitForFunction(()=>registry.reads===1&&idle());
+  assert.deepEqual(await page.evaluate(()=>[registry.adds,readDraft()]),[[{name:'서울',path:'\\\\본사\\목록\\서울.JSON'}],['','']]);
+});
+
+test('shared lists: saved once, retry reads only and keeps the replacement draft',async t=>{
+  const page=await sharedEditor(t);
+  await page.evaluate(()=>{registry.unavailable=true;press();});
+  await page.waitForFunction(()=>registry.reads===1&&idle());
+  const note=await page.locator('#shared-result').innerText();
+  assert.match(note,/등록했.*(갱신|불러오|표시)/);assert.doesNotMatch(note,/private|EACCES/);
+  assert.equal(await page.locator('#shared-add').isDisabled(),true);
+  await page.evaluate(()=>{draft('새 초안','D:/next.json');registry.unavailable=false;press('shared-reload');});
+  await page.waitForFunction(()=>registry.reads===2&&idle());
+  assert.deepEqual(await page.evaluate(()=>[registry.adds.length,qa.state.sharedSources.length,readDraft()]),[1,1,['새 초안','D:/next.json']]);
+});
+
+for(const [reason,re] of [['ERR_SHARED_DUPLICATE',/이미 등록/],['ERR_SHARED_WRITE_SPACE',/공간/],['ERR_SHARED_FORMAT',/형식|JSON/],['EACCES D:/private/secret.json',/등록하지 못/]]){
+  test('shared lists: safe registration failure '+reason,async t=>{
+    const page=await sharedEditor(t);
+    await page.evaluate(reason=>{registry.error=`Error invoking remote method 'shared:add': Error: ${reason}`;press();},reason);
+    await page.waitForFunction(()=>idle());
+    const note=await page.locator('#shared-result').innerText();
+    assert.match(note,re); assert.doesNotMatch(await page.locator('body').innerText(),/private|EACCES|ERR_SHARED_/);
+    assert.deepEqual(await page.evaluate(()=>[readDraft(),registry.reads]),[['운영','D:/shared/team.json'],0]);
+  });
+}
+
+test('shared lists: failed source refresh immediately marks the list unavailable and restores row focus',async t=>{
+  const page=await sharedEditor(t);
+  await page.evaluate(()=>press());await page.waitForFunction(()=>registry.reads===1&&idle());
+  await page.evaluate(()=>registry.error='ERR_SHARED_READ');
+  await page.locator('.shared-source-row [title="새로고침"]').click();
+  await page.waitForFunction(()=>idle());
+  assert.deepEqual(await page.evaluate(()=>[registry.reads,qa.state.sharedSources[0]?.error,document.activeElement.title]),[2,'파일을 읽을 수 없습니다.','새로고침']);
+  assert.match(await page.locator('#shared-result').innerText(),/읽|원본/);
+});
+
+test('shared lists: unlink confirmation includes the path and reports partial credential cleanup',async t=>{
+  const page=await sharedEditor(t);
+  await page.evaluate(()=>{registry.removeResult={removed:true,bindingPending:true};press();});
+  await page.waitForFunction(()=>registry.reads===1&&idle());
+  await page.locator('.shared-source-row [title="등록 해제"]').click();
+  assert.match(await page.locator('#message-body').innerText(),/D:\/shared\/team.json/);
+  await page.locator('#message-cancel').click();
+  assert.deepEqual(await page.evaluate(()=>registry.removes),[]);
+  await page.locator('.shared-source-row [title="등록 해제"]').click();await page.locator('#message-ok').click();
+  await page.waitForFunction(()=>registry.reads===2&&idle());
+  assert.match(await page.locator('#shared-result').innerText(),/해제했.*계정.*(남|정리)/);
+  assert.deepEqual(await page.evaluate(()=>[registry.removes,qa.state.sharedSources]),[['s1'],[]]);
+});
+
+for (const file of ['D:\\팀 문서\\네트워크.json','\\\\파일 서버\\공유\\네트워크.JSON']) {
+  test('shared list view: use only the filename from a Windows picker '+file.slice(0,2),async t=>{
+    const page=await sharedEditor(t);
+    await page.evaluate(path=>{draft('','');press('shared-browse');registry.pick(path);},file);
+    await page.waitForFunction(()=>idle(),null,{polling:10});
+    assert.deepEqual(await page.evaluate(()=>readDraft()),['네트워크',file]);
+  });
+}
+
+for (const width of [480,640,1280]) {
+  test('shared list view: keep the last operation in view, and expand long paths at '+width,async t=>{
+    const page=await sharedEditor(t);
+    await page.setViewportSize({width,height:width===480?360:width===640?400:720});
+    const path='D:/'+'운영망 공유/'.repeat(120)+'팀 목록.json';
+    await page.evaluate(async path=>{
+      registry.sources=Array.from({length:8},(_,i)=>({id:'s'+i,name:'팀 '+i,count:3,path:i===7?path:'D:/'+i+'.json'}));
+      await qa.refreshData();registry.error='ERR_SHARED_READ';
+    },path);
+    const last=page.locator('.shared-source-row').last();
+    assert.ok((await last.boundingBox()).height<130);
+    assert.equal(await last.locator('code').textContent(),path);
+    await last.locator('summary').focus();await page.keyboard.press('Enter');
+    assert.equal(await last.locator('code').isVisible(),true);
+    await page.keyboard.press('Enter');
+    assert.equal(await last.locator('code').isVisible(),false);
+    for (const fail of [true,false]) {
+      if (!fail) await page.evaluate(()=>registry.error=null);
+      await last.locator('[title="새로고침"]').click();
+      await page.waitForFunction(()=>idle(),null,{polling:10});
+      const result=page.locator('#shared-result');
+      assert.match(await result.innerText(),fail?/읽기 권한/:/새로고침했/);
+      assert.equal(await result.evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return [r.top+2,r.bottom-2].every(y=>document.elementFromPoint(r.left+8,y)===el);
+      }),true);
+      assert.equal(await page.evaluate(()=>document.activeElement.title),'새로고침');
+    }
+    await page.evaluate(()=>draft());
+    assert.equal(await page.locator('#shared-result').count(),1);
+    assert.equal(await page.locator('#shared-result').textContent(),'');
+  });
+}
+
+async function snippetFixture(t) {
+  const {page}=await interactiveEditor(t);
+  await page.evaluate(async()=>{
+    const orig=sessionDock.bootstrap;
+    const snippets=Array.from({length:9},(_,i)=>({id:'cmd'+i,name:'연결 점검 '+i,command:'show interfaces '+i,
+      folder:'백본/운영 장비/장비별 유지보수/공통 명령어',target:'selected'}));
+    sessionDock.bootstrap=async(...args)=>({...await orig(...args),snippets});
+    await qa.refreshData();
+    qa.state.snippetsVisible=false;
+    document.getElementById('nav-snippets').click();
+    window.saves=[];
+    sessionDock.saveSnippet=async(...args)=>{window.saves.push(args);throw new Error('Error invoking remote method: ERR_SNIPPET_SPACE');};
+  });
+  return page;
+}
+for(const method of ['취소','닫기','Escape']){
+  test('command library: protect changed draft on '+method,async t=>{
+    const p=await snippetFixture(t);
+    await p.click('#new-snippet');
+    await p.fill('#snippet-form textarea','show clock');
+    if(method==='Escape') await p.keyboard.press('Escape');
+    else await p.locator('#snippet-dialog').getByRole('button',{name:method,exact:true}).click();
+    assert.equal(await p.isVisible('#message-dialog'),true);
+    await p.click('#message-cancel');
+    assert.equal(await p.inputValue('#snippet-form textarea'),'show clock');
+    await p.keyboard.press('Escape');await p.click('#message-ok');
+    assert.equal(await p.isVisible('#snippet-dialog'),false);
+    assert.equal(await p.evaluate(()=>saves.length),0);
+  });
+}
+for(const [field,text] of [['name','   '],['command',' \t\n'],['command','a\x07'],['folder','A/ .. /B']]) {
+  test('command library: focus invalid '+field+' '+JSON.stringify(text),async t=>{
+    const p=await snippetFixture(t);
+    const answer=await p.evaluate(([field,value])=>{
+      qa.openSnippet(qa.state.snippets[0]);
+      const form=document.querySelector('#snippet-form');form.elements[field].value=value;form.requestSubmit();
+      return [saves.length,document.activeElement?.name,form.elements[field].getAttribute('aria-invalid')];
+    },[field,text]);
+    assert.deepEqual(answer,[0,field,'true']);
+  });
+}
+for(const [width,height] of [[1280,720],[640,400],[569,410],[568,410],[520,360],[426,310],[360,320],[320,300]]) {
+  test('command library: controls, errors and save remain accessible at '+width,async t=>{
+    const p=await snippetFixture(t);await p.setViewportSize({width,height});
+    const measurements=await p.evaluate(()=>['#snippet-search','#snippet-folder-filter','#new-snippet','#close-snippets','.snippet-card'].map(s=>{
+      const e=document.querySelector(s),r=e.getBoundingClientRect();
+      return [e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),r.width];
+    }));
+    assert.ok(measurements.every(m=>m[0])&&measurements[0][1]>79&&measurements[1][1]>72,JSON.stringify(measurements));
+    await p.focus('.snippet-card');await p.keyboard.press('F2');
+    assert.equal(await p.isVisible('#snippet-dialog'),true);
+    await p.fill('#snippet-form textarea','show clock');await p.click('#snippet-form button[type=submit]');
+    assert.match(await p.innerText('#snippet-form'),/저장 공간/);
+    const result=await p.evaluate(()=>['#snippet-error','#snippet-form button[type=submit]','#snippet-form .modal-footer .modal-close'].every(s=>{
+      const e=document.querySelector(s),r=e.getBoundingClientRect();
+      return r.y>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }));
+    assert.equal(result,true);assert.equal(await p.inputValue('#snippet-form textarea'),'show clock');
+  });
+}
+test('command library: reload list without replaying save, ignore an older bootstrap and keep command whitespace',async t=>{
+  const p=await snippetFixture(t);
+  await p.evaluate(async()=>{
+    const gate=Promise.withResolvers(),original=sessionDock.bootstrap;
+    sessionDock.bootstrap=async(...args)=>{const data=await original(...args);await gate.promise;return data;};
+    window.oldLoad=qa.refreshData();window.releaseOld=gate.resolve;
+    sessionDock.saveSnippet=async(...args)=>{saves.push(args);return args[0];};
+    sessionDock.listSnippets=async()=>{throw new Error('private/file');};
+    qa.openSnippet(qa.state.snippets[0]);
+  });
+  await p.fill('#snippet-form textarea','  show clock\n');await p.click('#snippet-form button[type=submit]');
+  await p.evaluate(async()=>{releaseOld();await oldLoad;});
+  assert.deepEqual(await p.evaluate(()=>[qa.state.snippets[0].command,saves[0][1]?.command]),['  show clock\n','show interfaces 0']);
+  assert.equal(await p.isVisible('#snippet-reload'),true);
+  await p.evaluate(()=>{sessionDock.listSnippets=async()=>qa.state.snippets.slice();});
+  await p.click('#snippet-reload');
+  assert.equal(await p.isVisible('#snippet-reload'),false);assert.equal(await p.evaluate(()=>saves.length),1);
+});
+test('command library: deletion shows the exact scope, blocks a stale command and leaves other results usable',async t=>{
+  const p=await snippetFixture(t);
+  await p.evaluate(()=>{
+    sessionDock.deleteSnippet=async(...args)=>{saves.push(args);return true;};
+    sessionDock.listSnippets=async()=>{throw new Error('private/file');};
+  });
+  await p.focus('.snippet-card');await p.keyboard.press('Delete');
+  assert.equal(await p.isVisible('#message-dialog'),true);
+  assert.match(await p.innerText('#message-body'),/선택한 탭 그룹/);assert.match(await p.innerText('#message-body'),/공통 명령어/);
+  await p.click('#message-ok');
+  assert.deepEqual(await p.evaluate(()=>[saves[0][0],saves[0][1]?.id,qa.state.snippets.length]),['cmd0','cmd0',8]);
+  assert.equal(await p.isVisible('[data-snippet-id="cmd0"]'),false);
+  assert.doesNotMatch(await p.innerText('#toasts'),/private/);
+  await p.fill('#snippet-search','없는 명령');assert.match(await p.innerText('#snippet-list'),/없습니다/);
+});

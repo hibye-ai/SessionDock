@@ -58,7 +58,7 @@ body.light #app #terminal-panes .terminal-pane.in-split .pane-heading .pane-meta
 /* Routine commands retain a single working row. Any live safety text gets
    a real row rather than a shrinking pill. Grid order mirrors the retained
    tab traversal. */
-@container (max-width: 525px) {
+@container (max-width: 600px) {
   #app #command-bar .command-sender {
     display: grid;
     grid-template-columns: minmax(58px,1fr) minmax(60px,auto) minmax(84px,112px) auto 24px;
@@ -574,4 +574,93 @@ body.light :is(.menu-popup, .context-menu, dialog.modal) {
 }
 body[data-ui-theme="neon"]:not(.light) .connection-field:focus-within {
   border-color: #419cff;
+}
+
+/* Keep the live terminal wide enough for status and command targets.
+   Opening the session tree on a small screen doesn't resize the PTY. */
+#compact-sessions { display: none; }
+.app-layout.compact-layout { position: relative; }
+.compact-layout .sidebar, .compact-layout #sidebar-resizer { display: none; }
+.compact-layout.drawer-open .sidebar {
+  display: flex;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(290px, 100% - 40px);
+  z-index: 12;
+  border-inline-end: 1px solid var(--control-line);
+  box-shadow: 6px 0 16px rgb(0 0 0 / 18%);
+}
+body:not(.terminal-focus-mode) .compact-layout #compact-sessions {
+  display: inline-flex;
+  align-self: center;
+  flex: 0 0 28px;
+  margin-left: 2px;
+}
+@media (max-width: 390px) {
+  #app .menubar .menu-trigger { padding-inline: 3px; white-space: nowrap; }
+  #app #tabbar :is(#tab-scroll-left,#tab-scroll-right,.tool-separator) { display: none; }
+  #app #tabbar .tab-tools { padding-inline: 2px; gap: 1px; }
+}
+@container (min-width: 301px) and (max-width: 380px) {
+  #app #command-bar .command-sender {
+    grid-template-columns: minmax(58px,1fr) minmax(60px,auto) 86px 42px 24px;
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  #app #command-bar :is(.command-prompt, #send-command span) { display: none; }
+  #app #command-bar #command-target { padding-inline: 3px; }
+}
+
+/* Keep the full first connection workflow in view even at high display scaling. */
+.empty-workspace { overflow: auto; }
+@media (max-width: 480px) {
+  .connection-bar-label, .connection-address-wrap .address-icon, .connection-address-wrap kbd { display: none; }
+  .empty-workspace { padding-inline: 6px; }
+  #empty-workspace-title { font-size: 12px; word-break: keep-all; }
+}
+@media (max-width: 400px) {
+  #connection-bar { padding-inline: 4px; gap: 3px; }
+  #connection-protocol { width: 74px; padding-inline: 5px 2px; }
+  #address-connect { padding-inline: 6px; }
+  #connection-address { padding-inline: 5px; }
+}
+@media (max-height: 400px) {
+  .main:has(> #empty-workspace:not(.hidden)) #command-bar { display: none; }
+  .empty-workspace { padding-block: 6px; }
+  .empty-workspace-actions { margin-block-start: 5px; }
+  #empty-workspace-hint { margin-block-start: 5px; line-height: 1.4; }
+}
+
+/* Keep the active address visible while the result list scrolls. */
+.address-suggestions:not(.hidden) { display: flex; flex-direction: column; max-height: calc(100dvh - 96px); }
+#address-options { overscroll-behavior: contain; }
+.address-match-status { display: flex; align-items: center; gap: 0 12px; flex: none; }
+.address-match-summary { white-space: nowrap; }
+.address-match-action { display: flex; gap: 4px; min-width: 0; white-space: nowrap; }
+.address-match-action strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 568px) {
+  .address-suggestions { left: 30px; right: -54px; }
+  .address-suggestion { grid-template-columns: minmax(0,1fr) minmax(0,1.45fr); column-gap: 8px; padding-inline: 8px; }
+  .address-match-status { align-items: stretch; flex-direction: column; padding: 3px 8px; line-height: 15px; }
+}
+@media (max-height: 400px) {
+  .sidebar-empty { padding: 0 3px; line-height: 16px; }
+  .sidebar-empty svg { display: none; }
+}
+
+/* In the disconnected split view the session tree still needs its own column. */
+@media (max-width: 568px) {
+  .app-layout:has(#empty-workspace:not(.hidden)):has(#snippet-page:not(.hidden)) {
+    --library-height: 72px;
+    position: relative;
+    padding-bottom: var(--library-height);
+  }
+  .app-layout:has(#empty-workspace:not(.hidden)) #snippet-page {
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--library-height);
+  }
+}
+@media (max-width: 568px) and (max-height: 400px) {
+  .app-layout:has(#empty-workspace:not(.hidden)):has(#snippet-page:not(.hidden)) .session-properties { display: none; }
 }

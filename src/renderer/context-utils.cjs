@@ -20,4 +20,15 @@ function visibleTerminalText(terminal) {
 function commandSelection(text, limit = 32768) {
   return typeof text === 'string' && !!text.trim() && text.length <= limit && !/[\r\n\x00]/.test(text);
 }
-module.exports = { sessionAddress, visibleTerminalText, commandSelection };
+// Only compare public routing information, never secrets or mutable profile objects.
+function connectionTarget(profile, lookup) {
+  if (!profile) return null;
+  const target = {
+    protocol: profile.protocol || 'ssh', host: profile.host, port: profile.port,
+    username: profile.protocol === 'telnet' || profile.temporary ? undefined : profile.username,
+    jumpSessionId: profile.jumpSessionId || ''
+  };
+  if (target.jumpSessionId && lookup) target.jumpTarget = connectionTarget(lookup(target.jumpSessionId));
+  return target;
+}
+module.exports = { sessionAddress, visibleTerminalText, commandSelection, connectionTarget };

@@ -233,3 +233,121 @@ test('late TXT failure stays actionable across tabs and reopen without applying 
   await page.evaluate(()=>ui.open());
   assert.equal(await feedback.isVisible(),false);
 });
+
+async function pausedRetry(t, holdRows = false) {
+  const bundle = await build({entryPoints:['src/renderer/batch-ui.js'],bundle:true,write:false,globalName:'batchUI'});
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(3500);
+  await page.setContent('<html><body></body></html>');
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.evaluate(async lag => {
+    const group = {name:'운영',index:0,protocol:'ssh',commands:['show clock']};
+    const row = {id:'r',host:'127.0.0.1',port:2222,groupIndex:0,commandIndex:1};
+    const summary = {id:'job',active:false,counts:{error:1},total:1};
+    window.starts=[];
+    window.requests=[];
+    const api = {
+      listCredentials:async()=>[],listBatchTemplates:async()=>({templates:[],revision:'empty'}),
+      batchSummary:async()=>summary,batchRows:async()=>({rows:[],total:0}),clearBatchPreview:async()=>{},
+      previewBatch:async input=>{
+        const pending=!!input.choices;
+        const answer=pending ? {token:'accepted',deviceCount:1,commandCount:1,concurrency:1,
+          expires:Date.now()+60000,needsPassword:!!window.promptOnRetry,
+          groups:[{...group,targets:[{...row,action:'resend'}]}]} : {groups:[group],rows:[row]};
+        if(pending===lag)return answer;
+        return new Promise((resolve,reject)=>requests.push(error=>error?reject(new Error('previous request')):resolve(answer)));
+      },
+      startBatch:async token=>{starts.push(token);return {...summary,id:'next',counts:{success:1}};}
+    };
+    window.ui=batchUI.installBatchUI({api,toast:()=>{}});
+    await ui.open();
+  },holdRows);
+  return page;
+}
+
+for (const rejected of [false,true]) test('retry lifecycle: late device list '+(rejected?'error':'result')+' cannot clear a reopened approval', async t => {
+  const page=await pausedRetry(t,true);
+  await page.click('#batch-failed');
+  await page.waitForFunction(()=>requests.length===1);
+  await page.evaluate(async()=>{
+    document.querySelector('#batch-close').click();
+    await Promise.resolve();
+    await ui.open();
+  });
+  await page.click('#batch-failed');
+  await page.evaluate(()=>requests[1]());
+  await page.selectOption('#batch-retry-body select','resend');
+  await page.click('#batch-retry-preview');
+  await page.check('#batch-retry-confirm');
+  await page.evaluate(error=>requests[0](error),rejected);
+  assert.equal(await page.locator('#batch-retry-confirm:checked').count(),1);
+  assert.equal(await page.textContent('#batch-error'),'');
+  await page.click('#batch-retry-run');
+  assert.deepEqual(await page.evaluate(()=>starts),['accepted']);
+});
+
+test('retry lifecycle: cancelling a delayed plan restores editing and isolates later plan requests',async t=>{
+  const page=await pausedRetry(t);
+  await page.click('#batch-failed');
+  await page.selectOption('#batch-retry-body select','resend');
+  await page.click('#batch-retry-preview');
+  await page.waitForFunction(()=>requests.length===1);
+  await page.click('#batch-retry-cancel');
+  await page.click('#batch-failed');
+  assert.equal(await page.locator('#batch-retry-body').evaluate(el=>el.inert),false);
+  await page.selectOption('#batch-retry-body select','resend');
+  await page.click('#batch-retry-preview');
+  await page.waitForFunction(()=>requests.length===2);
+  await page.evaluate(()=>requests[0]());
+  assert.equal(await page.isDisabled('#batch-retry-preview'),true);
+  assert.equal(await page.locator('#batch-retry-body').evaluate(el=>el.inert),true);
+  await page.evaluate(()=>requests[1]());
+  await page.check('#batch-retry-confirm');
+  await page.click('#batch-retry-run');
+  assert.deepEqual(await page.evaluate(()=>starts),['accepted']);
+});
+
+test('retry lifecycle: Esc cancels loading failed devices without closing batch results',async t=>{
+  const page=await pausedRetry(t,true);
+  await page.click('#batch-failed');
+  await page.waitForFunction(()=>requests.length===1);
+  assert.equal(await page.isVisible('#batch-retry-dialog'),true);
+  assert.equal(await page.isDisabled('#batch-retry-preview'),true);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#batch-retry-dialog',{state:'hidden'});
+  await page.evaluate(()=>requests[0]());
+  assert.equal(await page.isVisible('#batch-results'),true);
+  assert.equal(await page.locator('#batch-retry-body select').count(),0);
+  assert.deepEqual(await page.evaluate(()=>starts),[]);
+});
+
+for(const prompt of [false,true]) test('retry lifecycle: approval expires '+(prompt?'during password entry':'while reviewing the plan'),async t=>{
+  const page=await pausedRetry(t);
+  await page.clock.install();
+  await page.evaluate(value=>{window.promptOnRetry=value;},prompt);
+  await page.click('#batch-failed');
+  await page.selectOption('#batch-retry-body select','resend');
+  await page.click('#batch-retry-preview');
+  await page.waitForFunction(()=>requests.length===1);
+  await page.evaluate(()=>requests[0]());
+  await page.check('#batch-retry-confirm');
+  if(prompt){
+    await page.click('#batch-retry-run');
+    await page.fill('#batch-run-password','pending');
+    await page.click('#batch-run-password-toggle');
+  }
+  await page.clock.fastForward(61000);
+  await page.waitForSelector('#batch-failed',{state:'visible'});
+  assert.equal(await page.isVisible('#batch-retry-dialog'),false);
+  assert.equal(await page.isVisible('#batch-password-dialog'),false);
+  assert.match(await page.textContent('#batch-error'),/만료/);
+  assert.equal(await page.inputValue('#batch-run-password'),'');
+  assert.equal(await page.getAttribute('#batch-run-password','type'),'password');
+  assert.equal(await page.isDisabled('#batch-run'),true);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'batch-failed');
+  assert.deepEqual(await page.evaluate(()=>starts),[]);
+  await page.click('#batch-failed');
+  assert.equal(await page.isDisabled('#batch-retry-run'),true);
+});

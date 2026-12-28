@@ -54,8 +54,8 @@ registerHooks({
     const native = nextResolve(specifier, context);
     const installed = installedPackage(native.url);
     const engine = installed?.name === 'glob' ? readManifest(installed) : null;
-    if (engine?.name !== 'glob' || engine?.version !== '15.0.16') {
-      throw new Error('Legacy build consumer must resolve the real glob@15.0.16');
+    if (engine?.name !== 'glob' || engine?.version !== '15.0.17') {
+      throw new Error('Legacy build consumer must resolve the real glob@15.0.17');
     }
     return { url: shim, format: 'commonjs', shortCircuit: true };
   }

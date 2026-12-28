@@ -129,7 +129,8 @@ function loadSummary(t, source) {
 
 test('workspace details show counts for one or two split tabs and preserve legacy labels', t => {
   const source = fs.readFileSync(operationsFile, 'utf8');
-  assert.match(source, /workspaceDetails\.append\(hint\(workspaceLayoutSummary\(descriptor\)\)\)/);
+  assert.match(source, /'operations-workspace-summary', workspaceLayoutSummary\(item\.workspace\)/);
+  assert.match(source, /workspaceDetails\.append\(summary, targets\)/);
   const format = loadSummary(t, source);
   const descriptors = [
     [{ sessionIds: ['a', 'b', 'c', 'd'], splitGroups: [{}, {}] }, '탭 4개 · 분할 탭 2개'],

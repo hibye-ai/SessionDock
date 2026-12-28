@@ -120,11 +120,14 @@ npm.cmd run dev
 node scripts/public-source.cjs --check
 npm.cmd test
 npm.cmd run test:integration
+npm.cmd run test:updater
+node node_modules/playwright/cli.js install chromium --only-shell
+npm.cmd run test:browser
 npm.cmd run dist -- --build-only
 node scripts/verify-package.cjs
 ```
 
-Windows 빌드 결과는 `dist/SessionDock.zip`에 생성됩니다. 단위 시험과 통합 시험은 합성 데이터와 루프백 서버를 사용합니다.
+Windows 빌드 결과는 `dist/SessionDock.zip`에 생성됩니다. 단위 시험과 통합 시험은 합성 데이터와 루프백 서버를 사용합니다. 업데이트 도우미 시험은 Windows용 내장 Python으로 실행합니다. 화면 시험은 먼저 앱을 다시 빌드하고 Playwright의 Chromium을 사용합니다. 브라우저를 처음 설치할 때는 인터넷 연결이 필요합니다. 이전 화면과 비교할 자료가 없는 환경에서는 비교 전용 시험 2건을 생략합니다.
 
 ## 라이선스
 

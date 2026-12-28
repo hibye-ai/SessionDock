@@ -9,6 +9,7 @@ const { startupErrorText } = require('./lib/native-error-feedback.cjs');
 const { SessionStore } = require('./lib/session-store.cjs');
 const { LogLossJournal } = require('./lib/log-loss-journal.cjs');
 const { ConnectionService } = require('./lib/connection-service.cjs');
+const { uploadFiles } = require('./lib/sftp-upload.cjs');
 const { TerminalOutput } = require('./lib/terminal-output.cjs');
 const { AutomationService } = require('./lib/automation-service.cjs');
 const { AutomationScreenReader } = require('./lib/automation-screen.cjs');
@@ -135,7 +136,9 @@ const send = input => {
   if(event.type==='status' && event.status==='connected'){
     const connection=ssh?.connections.get(event.id),globalEnabled=store.getSettings().logEnabled;
     // Reconcile changes made while authentication or the TCP handshake was pending.
-    if(connection && (globalEnabled?!connection.logStream:connection.logSource==='global')){
+    // A failed session/global open also has a source. Do not repeat it and
+    // duplicate its warning just because the transport is now connected.
+    if(connection && (globalEnabled ? !connection.logStream && !connection.logSource : connection.logSource==='global')){
       ssh.setLogging(event.id,globalEnabled,'global').catch(error=>sendDirect({type:'log-error',id:event.id,message:error.message}));
     }
   }
@@ -446,14 +449,32 @@ function assertFileOwner(epoch) {
       window.webContents?.isDestroyed?.()) throw staleOwnerError();
 }
 
+// Electron serializes exceptions as strings. Use the filesystem code here,
+// before the operation, native error details and filename become one string.
+function automationFileError(error, writing, sizeMessage) {
+  switch (error?.code) {
+    case 'RENDERER_GONE': return staleOwnerError();
+    case 'ERR_SELECTED_SIZE': if (sizeMessage) return new Error(sizeMessage); break;
+    case 'ERR_SELECTED_TYPE': case 'EISDIR': case 'ELOOP': case 'ERR_SESSION_FILE': return new Error('ERR_AUTOMATION_FILE_TYPE');
+    case 'ERR_SELECTED_ENCODING': return new Error('자동화 작업 파일 형식이 올바르지 않습니다.');
+    case 'ERR_PROTECTED_OUTPUT': return new Error('ERR_AUTOMATION_FILE_PROTECTED');
+    case 'ENOENT': case 'ENOTDIR': return new Error(writing ? 'ERR_AUTOMATION_FOLDER_MISSING' : 'ERR_AUTOMATION_FILE_MISSING');
+    case 'EPERM': case 'EACCES': case 'EROFS': return new Error('ERR_AUTOMATION_FILE_ACCESS');
+    case 'EDQUOT': case 'ENOSPC': return new Error('ERR_AUTOMATION_FILE_SPACE');
+    case 'EBUSY': case 'ERR_OUTPUT_PATH_BUSY': return new Error('ERR_AUTOMATION_FILE_BUSY');
+    case 'ERR_AUTOMATION_OUTPUT': return new Error('ERR_AUTOMATION_OUTPUT');
+  }
+  return new Error(writing ? 'ERR_AUTOMATION_FILE_WRITE' : 'ERR_AUTOMATION_FILE_READ');
+}
 async function checkSelectedFile(filename, limit, message, epoch) {
   const stat = await fs.promises.lstat(filename);
   assertFileOwner(epoch);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > limit) throw new Error(message);
+  if (!stat.isFile() || stat.isSymbolicLink()) throw Object.assign(new Error(message),{code:'ERR_SELECTED_TYPE'});
+  if (stat.size > limit) throw Object.assign(new Error(message),{code:'ERR_SELECTED_SIZE'});
   return stat;
 }
 
-async function readSelectedText(filename, limit, message, epoch) {
+async function readSelectedText(filename, limit, message, epoch, { strictUtf8 = false } = {}) {
   const selected = await checkSelectedFile(filename, limit, message, epoch);
   const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
   const file = await fs.promises.open(filename, flags);
@@ -472,6 +493,9 @@ async function readSelectedText(filename, limit, message, epoch) {
       offset += bytesRead;
     }
     if (offset !== before.size) throw new Error(message);
+    if (strictUtf8 && !require('node:buffer').isUtf8(buffer.subarray(0,offset))) {
+      throw Object.assign(new Error('파일 형식을 확인해 주세요.'),{code:'ERR_SELECTED_ENCODING'});
+    }
     return buffer.toString('utf8', 0, offset);
   } finally { await file.close(); }
 }
@@ -535,7 +559,15 @@ function installHandlers() {
   handle('automation:screen-reply',(requestId,text)=>screenReader.reply(requestId,text));
   handle('automation:jobs',()=>automation.listJobs());
   handle('automation:cancel',id=>automation.cancel(id));
-  const checkOutput=async input=>{if(input.outputFile){if(!selectedAutomationOutputs.has(path.resolve(input.outputFile)))throw new Error('결과 저장 위치를 먼저 선택해 주세요.');await checkOutputPath(input.outputFile);}};
+  const validateOutput = async filename => {
+    try { return await checkOutputPath(filename); }
+    catch (error) { throw automationFileError(error,true); }
+  };
+  const checkOutput = async input => {
+    if (!input.outputFile) return;
+    if (!selectedAutomationOutputs.has(path.resolve(input.outputFile))) throw new Error('결과 저장 위치를 먼저 선택해 주세요.');
+    await validateOutput(input.outputFile);
+  };
   handle('automation:start',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||exitInProgress())throw staleOwnerError();return automation.start(input);});
   handle('automation:python',async input=>{const ownerEpoch=rendererEpoch;await checkOutput(input);if(!ownerIsCurrent(ownerEpoch)||exitInProgress())throw staleOwnerError();if(!selectedScripts.has(path.resolve(input.scriptPath||'')))throw new Error('실행할 Python 파일을 먼저 선택해 주세요.');return automation.startPython(input);});
   handle('automation:choose-python', async () => {
@@ -544,7 +576,9 @@ function installHandlers() {
     if (result.canceled) return null;
     assertFileOwner(epoch);
     const filename = path.resolve(result.filePaths[0]);
-    await checkSelectedFile(filename, 1024 * 1024, '스크립트는 1MB 이하로 줄인 .py 파일을 선택하세요.', epoch);
+    const sizeMessage = '스크립트는 1MB 이하로 줄인 .py 파일을 선택하세요.';
+    try { await checkSelectedFile(filename, 1024 * 1024, sizeMessage, epoch); }
+    catch (error) { throw automationFileError(error,false,sizeMessage); }
     assertFileOwner(epoch);
     selectedScripts.add(filename);
     return filename;
@@ -554,7 +588,7 @@ function installHandlers() {
     const result = await dialog.showSaveDialog(window, { title: '자동화 결과 저장', defaultPath: 'automation-output.txt' });
     if (result.canceled) return null;
     assertFileOwner(epoch);
-    const filename = await checkOutputPath(result.filePath);
+    const filename = await validateOutput(result.filePath);
     assertFileOwner(epoch);
     const selected = await automation.rememberOutputSelection(filename);
     assertFileOwner(epoch);
@@ -566,9 +600,13 @@ function installHandlers() {
     const result = await dialog.showOpenDialog(window, { title: '자동화 작업 불러오기', properties: ['openFile'], filters: [{ name: 'SessionDock 자동화', extensions: ['json'] }] });
     if (result.canceled) return null;
     assertFileOwner(epoch);
-    const text = await readSelectedText(result.filePaths[0], 512 * 1024, '자동화 작업 파일이 너무 큽니다.', epoch);
+    const sizeMessage = '자동화 작업 파일이 너무 큽니다.';
+    let text, flow;
+    try { text = await readSelectedText(result.filePaths[0],512 * 1024,sizeMessage,epoch,{strictUtf8:true}); }
+    catch (error) { throw automationFileError(error,false,sizeMessage); }
     assertFileOwner(epoch);
-    const flow = JSON.parse(text);
+    try { flow = JSON.parse(text.replace(/^\uFEFF/,'')); }
+    catch { throw new Error('자동화 작업 파일 형식이 올바르지 않습니다.'); }
     if (flow?.version !== 1 || (flow.name !== undefined && typeof flow.name !== 'string')) throw new Error('자동화 작업 파일 형식이 올바르지 않습니다.');
     try { require('./lib/automation-service.cjs').validateFlowSteps(flow.steps, {editing:true}); }
     catch { throw new Error('자동화 단계가 올바르지 않습니다. 파일을 확인해 주세요.'); }
@@ -584,7 +622,8 @@ function installHandlers() {
     const result = await dialog.showSaveDialog(window,{title:'자동화 작업 저장',defaultPath:'automation.json',filters:[{name:'SessionDock 자동화',extensions:['json']}]});
     if (result.canceled) return null;
     assertFileOwner(epoch);
-    return writeAtomicFile(result.filePath,content,protectedOutputFiles());
+    try { return writeAtomicFile(result.filePath,content,protectedOutputFiles()); }
+    catch (error) { throw automationFileError(error,true); }
   });
   handle('settings:fonts', () => require('./lib/system-fonts.cjs').systemFonts());
   handle('folders:windterm-plan', () => store.planWindTermFolders());
@@ -615,10 +654,63 @@ function installHandlers() {
   handle('sessions:get-many', listPublicSessionsByIds, { mainFrame: true });
   handle('sessions:save', input => { assertLocalSessions([input?.id]); return store.saveSession(input, { requireVersion: true }); });
   handle('credentials:list', () => store.listCredentials());
-  handle('credentials:save', input => store.saveCredential(input));
-  handle('credentials:delete', (id, options) => store.deleteCredential(id, options));
-  handle('shared:credential',({sourceId,credentialId})=>{if(!shared.listSources().some(source=>source.id===sourceId))throw new Error('공유 목록을 찾을 수 없습니다.');const bindings={...store.getSettings().sharedCredentialBindings};if(credentialId)bindings[sourceId]=credentialId;else delete bindings[sourceId];return store.saveSettings({sharedCredentialBindings:bindings});});
-  handle('sessions:update-many', input => { assertLocalSessions(input?.ids); return store.updateSessions(input); });
+  function writeCredential(action) {
+    try { return action(); }
+    catch (error) {
+      // Electron forwards exception messages. File paths and raw OS diagnostics
+      // must not be copied into the editor or an approval prompt.
+      switch (error?.code) {
+        case 'ERR_CREDENTIAL_CHANGED': case 'ERR_CREDENTIAL_IN_USE': case 'ERR_NOT_FOUND': throw new Error('ERR_CREDENTIAL_CHANGED');
+        case 'ERR_SECRET_ENCRYPTION': case 'ERR_STORE_CHANGED': throw new Error(error.code);
+        case 'EACCES': case 'EPERM': case 'EROFS': throw new Error('ERR_CREDENTIAL_ACCESS');
+        case 'ENOSPC': case 'EDQUOT': throw new Error('ERR_CREDENTIAL_SPACE');
+        case 'ERR_VALIDATION': throw new Error('ERR_CREDENTIAL_INVALID');
+        default: throw new Error('ERR_CREDENTIAL_WRITE');
+      }
+    }
+  }
+  handle('credentials:save', input => writeCredential(() => store.saveCredential(input, { requireVersion: true })));
+  handle('credentials:delete-plan', id => writeCredential(() => store.planCredentialDeletion(id, shared.listSources())));
+  handle('credentials:delete', (id, options) => {
+    if (!options || typeof options.revision !== 'string' || !options.revision) throw new Error('ERR_CREDENTIAL_CHANGED');
+    const { detach, revision } = options;
+    return writeCredential(() => store.deleteCredential(id, { detach, revision }, shared.listSources()));
+  });
+  handle('shared:credential', ({ sourceId, credentialId }, expected) => {
+    const source = shared.listSources().find(item => item.id === sourceId);
+    if (!source) throw new Error('공유 목록을 찾을 수 없습니다.');
+    const bindings = { ...store.getSettings().sharedCredentialBindings };
+    if (source.name !== expected?.sourceName || (bindings[sourceId] || '') !== expected?.previous) {
+      throw new Error('공유 목록 또는 계정이 변경되었습니다.');
+    }
+    if (credentialId) {
+      const account = store.listCredentials().find(item => item.id === credentialId);
+      if (!account || account.name !== expected.credential?.name || account.updatedAt !== expected.credential?.updatedAt) {
+        throw new Error('공유 계정이 변경되었습니다.');
+      }
+      bindings[sourceId] = credentialId;
+    } else {
+      delete bindings[sourceId];
+    }
+    return store.saveSettings({ sharedCredentialBindings: bindings });
+  });
+  function bulkSettings(input, save) {
+    const failure = code => Object.assign(new Error(code), { code });
+    assertLocalSessions(input?.ids);
+    if (save && (typeof input?.revision !== 'string' || !input.revision)) throw failure('ERR_STALE_PLAN');
+    try { return save ? store.updateSessions(input) : store.planSessionUpdates(input); }
+    catch (error) {
+      switch (error?.code) {
+        case 'ERR_CREDENTIAL_CHANGED': case 'ERR_STALE_PLAN': case 'ERR_NOT_FOUND': case 'ERR_STORE_CHANGED': throw failure(error.code);
+        case 'EACCES': case 'EPERM': case 'EROFS': throw failure('ERR_BULK_ACCESS');
+        case 'ENOSPC': case 'EDQUOT': throw failure('ERR_BULK_SPACE');
+        case 'ERR_VALIDATION': throw failure('ERR_BULK_INVALID');
+        default: throw failure(save ? 'ERR_BULK_WRITE' : 'ERR_BULK_READ');
+      }
+    }
+  }
+  handle('sessions:plan-update-many', input => bulkSettings(input, false));
+  handle('sessions:update-many', input => bulkSettings(input, true));
   handle('sessions:move', input => { assertLocalSessions(input?.ids); return store.moveSessions(input); });
   handle('sessions:delete-many', (ids, expectedUpdatedAt) => {
     if (!Array.isArray(ids)) throw new Error('세션 선택이 올바르지 않습니다.');
@@ -629,10 +721,43 @@ function installHandlers() {
   });
   handle('sessions:delete', (id, expectedUpdatedAt) => { assertLocalSessions([id]); if (hasAnyActiveSession(new Set([id]))) throw new Error('세션을 삭제하기 전에 연결을 종료해 주세요.'); return store.deleteSession(id, expectedUpdatedAt); });
   handle('shared:choose-file', async () => { const result = await dialog.showOpenDialog(window, { title:'공유 세션 파일 선택', properties:['openFile'], filters:[{name:'SessionDock 공유 세션',extensions:['json']}] }); return result.canceled ? null : result.filePaths[0]; });
-  handle('shared:add', async input => { const result = await shared.addSource(input); sendDirect({type:'shared-sessions-changed'}); return result; });
-  handle('shared:refresh', async id => { try { return await shared.refreshSource(id); } finally { sendDirect({type:'shared-sessions-changed'}); } });
+  const sharedErrorCodes = new Set([
+  'ERR_SHARED_BUSY', 'ERR_SHARED_CHANGED', 'ERR_SHARED_DUPLICATE', 'ERR_SHARED_FILE',
+  'ERR_SHARED_FORMAT', 'ERR_SHARED_LIMIT', 'ERR_SHARED_READ', 'ERR_SHARED_SIZE',
+  'ERR_SHARED_TIMEOUT', 'ERR_SHARED_VALIDATION', 'ERR_SHARED_WRITE',
+  'ERR_SHARED_WRITE_ACCESS', 'ERR_SHARED_WRITE_SPACE'
+]);
+async function sharedMutation(change) {
+    const epoch = rendererEpoch;
+    try { return await change(); }
+    catch (error) {
+      // Error.code is lost in Electron invoke responses. Do not forward an OS
+      // exception, which can contain a path, a network share or file contents.
+      const code = error?.code;
+      throw new Error(sharedErrorCodes.has(code) ? code : 'ERR_SHARED_OPERATION');
+    } finally {
+      // The requesting page reloads its data once. A new page cannot receive
+      // the reply and needs its own invalidation instead.
+      if (epoch !== rendererEpoch) sendDirect({type:'shared-sessions-changed'});
+    }
+  }
+  handle('shared:add', input => sharedMutation(() => shared.addSource(input)));
+  handle('shared:refresh', id => sharedMutation(() => shared.refreshSource(id)));
   handle('shared:startup-notice', () => sharedStartup.takeNotice());
-  handle('shared:remove', async id => { const result = await shared.removeSource(id); sendDirect({type:'shared-sessions-changed'}); return result; });
+  handle('shared:remove', id => sharedMutation(async () => {
+    const removed = await shared.removeSource(id);
+    if (!removed) return false;
+    // Read after awaiting the registry write. Other lists may have received
+    // new bindings in the meantime. Never report a committed removal as failed.
+    try {
+      const bindings = { ...store.getSettings().sharedCredentialBindings };
+      if (Object.hasOwn(bindings, id)) {
+        delete bindings[id];
+        store.saveSettings({sharedCredentialBindings:bindings});
+      }
+    } catch { return {removed:true, bindingPending:true}; }
+    return true;
+  }));
   handle('sessions:import', async kind => {
     const epoch = rendererEpoch;
     assertFileOwner(epoch);
@@ -717,12 +842,31 @@ function installHandlers() {
     }
   }, { mainFrame: true });
   handle('snippets:list', () => store.listSnippets());
-  handle('snippets:save', input => store.saveSnippet(input));
-  handle('snippets:delete', id => store.deleteSnippet(id));
-  handle('settings:save', async input => {
+  function changeSnippet(method, input, expected) {
+    try { return store[method](input, expected); }
+    catch (error) {
+      // Electron serializes the error message. Keep user paths and command text in main.
+      const failure = code => Object.assign(new Error(code), { code });
+      switch (error?.code) {
+        case 'EPERM': case 'EACCES': case 'EROFS': throw failure('ERR_SNIPPET_ACCESS');
+        case 'EDQUOT': case 'ENOSPC': throw failure('ERR_SNIPPET_SPACE');
+        case 'ERR_VALIDATION': throw failure('ERR_SNIPPET_INVALID');
+        case 'ERR_NOT_FOUND': case 'ERR_SNIPPET_CHANGED': throw failure('ERR_SNIPPET_CHANGED');
+        case 'ERR_SNIPPET_LIMIT': throw failure('ERR_SNIPPET_LIMIT');
+        default: throw failure('ERR_SNIPPET_WRITE');
+      }
+    }
+  }
+  handle('snippets:save', (input, expected) => changeSnippet('saveSnippet', input, expected));
+  handle('snippets:delete', (id, expected) => changeSnippet('deleteSnippet', id, expected));
+  handle('settings:save', async (input, options) => {
     const epoch = rendererEpoch;
-    const saveGeneration = ++settingsSaveGeneration;
     const previous = store.getSettings();
+    if (options && Object.hasOwn(options, 'expectedKeymap') &&
+        JSON.stringify(previous.keymap ?? null) !== JSON.stringify(options.expectedKeymap)) {
+      throw new Error('키 매핑이 변경되었습니다.');
+    }
+    const saveGeneration = ++settingsSaveGeneration;
     const changesSource = (input.updateDirectory !== undefined && input.updateDirectory !== previous.updateDirectory) ||
       (input.updateFromLocalFolder !== undefined && input.updateFromLocalFolder !== previous.updateFromLocalFolder);
     if (updater?.installPending && changesSource) throw new Error('업데이트 설치 준비를 먼저 취소해 주세요.');
@@ -824,8 +968,17 @@ function installHandlers() {
   });
   handle('settings:layout-read', () => store.getSettings().layout);
   handle('settings:log-preview', input => { const current=store.getSettings();return logLocation({...current,...input},path.join(app.getPath('userData'),'logs'),{name:'예시 세션 1',host:'192.0.2.10',port:22,username:'example-user',protocol:'ssh'},'preview1').filename; });
-  handle('ssh:connect', (id, { cols, rows, handshakeTimeoutMs, sshCompatibility, autoEncoding, expectedTarget } = {}) =>
-    startOwnedConnect(rendererEpoch, () => ssh.connect(id, { cols, rows, handshakeTimeoutMs, sshCompatibility, autoEncoding, expectedTarget })));
+  handle('ssh:connect', (id, { cols, rows, handshakeTimeoutMs, sshCompatibility, autoEncoding, expectedTarget, passphrase } = {}) => {
+    // Only the saved quick-connect flow may supply a one-use key passphrase.
+    // The service rechecks this profile after the asynchronous IPC boundary.
+    if (passphrase !== undefined && (typeof passphrase !== 'string' || !passphrase || passphrase.length > 16384 || passphrase.includes('\0') ||
+        expectedTarget?.protocol !== 'ssh' || expectedTarget.authType !== 'key' || expectedTarget.credentialId !== '' ||
+        typeof expectedTarget.privateKeyPath !== 'string' || !expectedTarget.privateKeyPath.trim() ||
+        typeof expectedTarget.updatedAt !== 'string' || !expectedTarget.updatedAt)) {
+      throw new Error('개인키와 연결할 세션을 확인한 뒤 다시 시도해 주세요.');
+    }
+    return startOwnedConnect(rendererEpoch, () => ssh.connect(id, { cols, rows, handshakeTimeoutMs, sshCompatibility, autoEncoding, expectedTarget, passphrase }));
+  });
   handle('ssh:quick-connect', (input, { cols, rows, handshakeTimeoutMs, sshCompatibility, autoEncoding, passphrase } = {}) =>
     startOwnedConnect(rendererEpoch, () => ssh.connectTemporary(input, { cols, rows, handshakeTimeoutMs, sshCompatibility, autoEncoding, passphrase })));
   handle('ssh:cancel-address', () => { addressConnectGeneration++; });
@@ -937,23 +1090,8 @@ function installHandlers() {
   handle('files:upload', async (id, remoteDirectory) => {
     const chosen = await dialog.showOpenDialog(window, { title: '업로드할 파일 선택', properties: ['openFile', 'multiSelections'] });
     if (chosen.canceled) return null;
-    const existing = await ssh.listDirectory(id, remoteDirectory);
-    const names = new Set(existing.entries.map(entry => entry.name));
-    let count = 0;
-    for (const localPath of chosen.filePaths) {
-      const name = path.basename(localPath);
-      if (names.has(name)) {
-        const answer = await dialog.showMessageBox(window, { type: 'question', title: '파일 덮어쓰기', message: `${name} 파일이 이미 있습니다. 덮어쓰시겠습니까?`, buttons: ['취소', '덮어쓰기'], defaultId: 0, cancelId: 0 });
-        if (answer.response !== 1) continue;
-      }
-      try { await ssh.upload(id, localPath, path.posix.join(existing.path, name)); names.add(name); count++; }
-      catch (error) {
-        if (error.cleanupUnknown) return { count, warning:error.message, cancelled:error.code === 'TRANSFER_CANCELLED' };
-        if (error.code === 'TRANSFER_CANCELLED') return { count, cancelled: true };
-        throw error;
-      }
-    }
-    return { count };
+    return uploadFiles({ ssh, id, directory: remoteDirectory, filePaths: chosen.filePaths,
+      confirm: options => dialog.showMessageBox(window, options) });
   });
   handle('dialog:key', async () => {
     const chosen = await dialog.showOpenDialog(window, { title: 'SSH 개인키 선택', properties: ['openFile'], filters: [{ name: '모든 파일', extensions: ['*'] }] });

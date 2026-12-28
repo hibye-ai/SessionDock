@@ -191,3 +191,209 @@ test('safety: continued rotation is a warning and loss stays cumulative only for
   await failWriter();
   assert.deepEqual([current().droppedLogBytes,current().unconfirmedLogBytes],[8,8]);
 });
+
+function logFixture(t, budgetBytes) {
+  const { LogLossJournal } = require('../src/lib/log-loss-journal.cjs');
+  const { LogBudget } = require('../src/lib/terminal-log-queue.cjs');
+  const { SshService } = require('../src/lib/ssh-service.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dock-log-state-'));
+  const events = [], journal = new LogLossJournal(dir);
+  const service = new SshService({ lookupSession: () => null, ask: assert.fail, knownHosts: new Map(),
+    logDirectory: dir, logBudget: new LogBudget(budgetBytes), getLogSettings: () => ({ logFilenameTemplate: 'local.log' }),
+    emit: e => { events.push(e); journal.observe(e); } });
+  const c = { id: 'a', sessionId: 'local', logQueue: Promise.resolve(), pending: new Set(), status: 'connected',
+    info: { name: 'fixture', host: '127.0.0.1', port: 22 } };
+  service.connections.set(c.id, c);
+  journal.bind(c.id, c.sessionId);
+  t.after(async () => {
+    if (service.connections.has(c.id)) await service.setLogging(c.id, false);
+    service.connections.clear();
+    await service.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const write = text => service._writeTerminalLog(c, Buffer.from(text), Buffer.from(text));
+  function duringOpen(err) {
+    const mkdir = fs.promises.mkdir;
+    t.mock.method(fs.promises, 'mkdir', async (...args) => {
+      write('abc'); write('de');
+      if (err) throw Object.assign(Error('private'), { code: err });
+      return mkdir(...args);
+    }, { times: 1 });
+  }
+  return { c, service, events, current: () => new LogLossJournal(dir).get('local'), write, duringOpen };
+}
+
+for (const mode of ['manual', 'global', 'initial']) {
+  test('log state: ' + mode + ' open failure reports the retained and refused output once', async t => {
+    const { c, service, events, current, duringOpen } = logFixture(t, 6);
+    duringOpen('EACCES');
+    if (mode === 'initial') {
+      c.initialLogRequested = true;
+      assert.equal(await service._startAutomaticLogging(c, { logEnabled: true }), false);
+    } else await assert.rejects(service.setLogging(c.id, true, mode), e => e.code === 'EACCES' && !e.message.includes('private'));
+    assert.equal(service.logBudget.used, 0);
+    assert.deepEqual(events.filter(e => e.incomplete).map(e => [e.enabled, e.droppedLogBytes]), [[false, 5]]);
+    assert.equal(events.filter(e => e.type === 'log-error').length, mode === 'initial' ? 1 : 0);
+    assert.equal(current().droppedLogBytes, 5);
+    assert.equal(c.status, 'connected');
+  });
+}
+
+test('log state: pre-open buffer limit is visible while recording continues', async t => {
+  const { c, service, events, current, duringOpen } = logFixture(t, 1);
+  duringOpen();
+  const result = await service.setLogging(c.id, true);
+  assert.equal(result.enabled, true);
+  assert.deepEqual(events.filter(e => e.incomplete).map(e => [e.enabled, e.droppedLogBytes]), [[true, 5]]);
+  assert.equal(current().droppedLogBytes, 5);
+  await service.setLogging(c.id, false);
+  assert.equal(events.filter(e => e.type === 'log-error').length, 0);
+});
+
+for (const automatic of [false, true]) {
+  test('log state: failed replay never announces an active writer (' + (automatic ? 'automatic' : 'manual') + ')', async t => {
+    const { c, service, events, current, duringOpen, write } = logFixture(t);
+    service.logQueue.sessionBytes = 1;
+    duringOpen();
+    c.initialLogRequested = automatic;
+    const enabled = automatic ? await service._startAutomaticLogging(c, { logEnabled: true }) : (await service.setLogging(c.id, true)).enabled;
+    c.initialLogRequested = false;
+    await c.logStoppingPromise;
+    assert.equal(enabled, false);
+    assert.equal(c.logPath, null);
+    assert.equal(c.logFormatter, null);
+    assert.equal(events.some(e => e.enabled), false);
+    assert.deepEqual(events.filter(e => e.type === 'log-error').map(e => e.code), ['LOG_QUEUE_LIMIT']);
+    assert.equal(current().droppedLogBytes, 5);
+    assert.equal(service.logBudget.used, 0);
+    service.logQueue.sessionBytes = 1024;
+    const result = await service.setLogging(c.id, true);
+    write('ok');
+    await service.setLogging(c.id, false);
+    assert.equal(fs.readFileSync(result.path, 'utf8'), 'ok');
+    assert.equal(current().droppedLogBytes, 5);
+  });
+}
+
+test('log state: write failure gives a single actionable warning and cumulative loss after each retry', async t => {
+  const { c, service, events, current, write } = logFixture(t);
+  for (const attempt of [1, 2]) {
+    await service.setLogging(c.id, true);
+    c.logStream.write = (bytes, done) => { queueMicrotask(() => done(Object.assign(Error('private'), { code: 'ENOSPC' }))); return false; };
+    write('fail');
+    for (let i = 0; i < 500 && (c.logWriter || c.logStoppingPromise); i++) await new Promise(resolve => setTimeout(resolve, 4));
+    assert.equal(c.logWriter, null);
+    assert.equal(c.logPath, null);
+    const errors = events.filter(e => e.type === 'log-error');
+    assert.equal(errors.length, attempt);
+    assert.equal(errors.at(-1).code, 'ENOSPC');
+    assert.doesNotMatch(errors.at(-1).message, /private/);
+    assert.deepEqual([current().droppedLogBytes, current().unconfirmedLogBytes], [attempt * 4, attempt * 4]);
+  }
+});
+
+test('log state: disconnect during open reports one warning and one cumulative record', async t => {
+  const { c, service, events, current, write } = logFixture(t, 256);
+  Object.assign(c, { shell: new (require('node:stream').PassThrough)(), handshakes: new Set(), clients: new Map(),
+    resources: new Set(), servers: new Set(), forwardSockets: new Set(), jobs: new Map(), logOpening: true });
+  write('abc');
+  await service.disconnect(c.id);
+  assert.equal(service.logBudget.used, 0);
+  assert.equal(current().droppedLogBytes, 3);
+  assert.equal(events.filter(e => e.type === 'log-error').length, 1);
+  assert.equal(events.at(-1).droppedLogBytes, 3);
+});
+
+for (const source of ['global', 'manual']) {
+  test('log state: ' + source + ' open failure counts only the intended interval', async t => {
+    const { c, service, current, write, duringOpen } = logFixture(t, 256);
+    duringOpen('ENOSPC');
+    await assert.rejects(service.setLogging(c.id, true, source), { code: 'ENOSPC' });
+    write('fg');
+    await service.setLogging(c.id, false, source);
+    write('excluded');
+    const expected = source === 'global' ? 7 : 5;
+    assert.equal(current().droppedLogBytes, expected);
+    assert.equal(service.logLossBytes(c), expected);
+  });
+}
+
+test('log state: a global retry preserves explicit session logging after recovery', async t => {
+  const { c, service, current, write, duringOpen } = logFixture(t, 256);
+  duringOpen('EACCES');
+  await assert.rejects(service.setLogging(c.id, true, 'session'), { code: 'EACCES' });
+  write('fg');
+  assert.equal((await service.setLogging(c.id, true, 'global')).enabled, true);
+  assert.equal((await service.setLogging(c.id, false, 'global')).enabled, true);
+  assert.equal(c.logSource, 'session');
+  assert.equal(current().droppedLogBytes, 7);
+});
+
+for (const [operation,code,expected] of [['mkdir','ENOSPC','SPACE'],['rename','EDQUOT','SPACE'],['rename','EACCES','ACCESS'],['rename','EROFS','ACCESS']]) {
+  test('shared IPC: classify a registry '+operation+' failure '+code+' without committing or leaving a file', async t => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-storage-'));
+    t.after(() => fs.rmSync(tmp,{recursive:true,force:true}));
+    const filename = path.join(tmp,'team.json');
+    fs.writeFileSync(filename,JSON.stringify({version:1,folders:[],sessions:[]}));
+    const shared = new SharedSessions({root:tmp});
+    await shared.initialize();
+    const original = fs.promises[operation];
+    fs.promises[operation] = async () => { throw Object.assign(Error('private'),{code}); };
+    try {
+      await assert.rejects(shared.addSource({name:'팀',path:filename}),error =>
+        error.code === 'ERR_SHARED_WRITE_'+expected && !error.message.includes('private'));
+    } finally { fs.promises[operation] = original; }
+    assert.deepEqual(fs.readdirSync(tmp),['team.json']);
+    assert.deepEqual(shared.listSources(),[]);
+    await shared.addSource({name:'팀',path:filename});
+    assert.equal(shared.listSources().length,1);
+  });
+}
+
+test('shared IPC: filesystem errors with a shared-looking code do not expose their text in the list', async t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-source-error-'));
+  t.after(() => fs.rmSync(tmp,{recursive:true,force:true}));
+  const filename = path.join(tmp,'team.json');
+  fs.writeFileSync(filename,JSON.stringify({version:1,folders:[],sessions:[]}));
+  const shared = new SharedSessions({root:tmp});
+  await shared.initialize();
+  const source = await shared.addSource({name:'팀',path:filename});
+  const open = fs.promises.open;
+  fs.promises.open = async (name,...args) => {
+    if (name === filename) throw Object.assign(Error('private path on server'),{code:'ERR_SHARED_PRIVATE'});
+    return open(name,...args);
+  };
+  try {
+    await assert.rejects(shared.refreshSource(source.id), error =>
+      error.code === 'ERR_SHARED_READ' && !error.message.includes('private'));
+    assert.doesNotMatch(shared.listSources()[0].error,/private/);
+    const other = new SharedSessions({root:tmp});
+    await other.initialize();
+    assert.doesNotMatch(other.listSources()[0].error,/private/);
+  } finally { fs.promises.open = open; }
+});
+
+test('command library: reject stale writes and deletions and preserve exact whitespace inside a command', t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sd-snippet-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const store=new SessionStore(dir);
+  const original=store.saveSnippet({name:'장비',command:'  show clock\n',target:'active',folder:'운영/백본'});
+  assert.equal(original.command,'  show clock\n');
+  const updated=store.saveSnippet({...original,target:'all'},original);
+  assert.throws(()=>store.saveSnippet({...original,name:'장비2'},original),{code:'ERR_SNIPPET_CHANGED'});
+  assert.throws(()=>store.deleteSnippet(original.id,original),{code:'ERR_SNIPPET_CHANGED'});
+  assert.deepEqual(new SessionStore(dir).listSnippets(),[updated]);
+  assert.equal(store.deleteSnippet(updated.id,updated),true);
+  assert.throws(()=>store.deleteSnippet(updated.id,updated),{code:'ERR_SNIPPET_CHANGED'});
+  assert.deepEqual(store.listSnippets(),[]);
+});
+for (const bad of [{command:' \t\n '},{folder:'A/  /B'},{folder:'A/ .. /B'}]) {
+  test('command library: disallow unusable new records '+JSON.stringify(bad),t=>{
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sd-snippet-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const store=new SessionStore(dir);
+    const entry={name:'명령어',command:'show time',...bad};
+    assert.throws(()=>store.saveSnippet(entry),{code:'ERR_VALIDATION'});
+    assert.deepEqual(store.listSnippets(),[]);
+  });
+}

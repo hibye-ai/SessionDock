@@ -6,6 +6,7 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { windTermFolder } = require('./windterm-folders.cjs');
 const { isIP } = require('node:net');
+const { isDeepStrictEqual } = require('node:util');
 const { DEFAULT_LOG_SETTINGS, validateLogTemplate } = require('./logging-settings.cjs');
 const { layoutSettings } = require('./layout-settings.cjs');
 const { normalizeTerminalEncoding } = require('./terminal-encoding.cjs');
@@ -731,10 +732,13 @@ class SessionStore {
   // is synchronous: encrypt(plaintext)->base64, decrypt(base64)->plaintext.
   listCredentials() { return this.#data.credentials.map(publicCredential); }
 
-  saveCredential(input) {
+  saveCredential(input, { requireVersion = false } = {}) {
     record(input, 'credential');
     const requested = identifier(value(input, 'id', ''), 'credential id', true);
     const previous = requested ? this.#data.credentials.find(item => item.id === requested) : undefined;
+    if (((requested && requireVersion) || own(input, 'expectedUpdatedAt')) && (!previous || previous.updatedAt !== input.expectedUpdatedAt)) {
+      fail('공통 계정이 변경되었거나 삭제되었습니다. 목록을 새로고침해 주세요.', 'ERR_CREDENTIAL_CHANGED');
+    }
     if (requested && !previous) fail('자격 증명을 찾을 수 없습니다.', 'ERR_NOT_FOUND');
     if (!previous && this.#data.credentials.length >= MAX_CREDENTIALS) fail('저장할 수 있는 자격 증명 수의 최대 한도에 도달했습니다.');
     const now = changedAt(previous?.updatedAt);
@@ -754,15 +758,45 @@ class SessionStore {
       if (typeof this.#encrypt !== 'function') fail('Windows 자격 증명 암호화를 사용할 수 없습니다.', 'ERR_SECRET_ENCRYPTION');
       try { credential.passphraseEncrypted = cipher(this.#encrypt(passphrase)); }
       catch { fail('자격 증명을 암호화하지 못했습니다.', 'ERR_SECRET_ENCRYPTION'); }
-    } else if (!clearPassphrase && previous?.passphraseEncrypted) credential.passphraseEncrypted = previous.passphraseEncrypted;
+    } else if (!clearPassphrase && previous?.passphraseEncrypted && previous.privateKeyPath === credential.privateKeyPath) {
+      credential.passphraseEncrypted = previous.passphraseEncrypted;
+    }
     const credentials = previous ? this.#data.credentials.map(item => item.id === credential.id ? credential : item) : [...this.#data.credentials, credential];
     this.#commit({ ...this.#data, credentials });
     return publicCredential(credential);
   }
 
-  deleteCredential(id, { detach = false } = {}) {
+  planCredentialDeletion(id, sources = []) {
     identifier(id, 'credential id');
+    const item = this.#data.credentials.find(entry => entry.id === id);
+    if (!item) fail('공통 계정이 이미 삭제되었습니다.', 'ERR_CREDENTIAL_CHANGED');
+    const affected = entries => entries.filter(entry => entry.credentialId === id)
+      .map(entry => [entry.id, entry.name, entry.updatedAt]);
+    const sessions = affected(this.#data.sessions);
+    const names = new Map(sources.map(source => [source.id, source.name]));
+    const bindings = Object.entries(this.#data.settings.sharedCredentialBindings)
+      .filter(([, credentialId]) => credentialId === id)
+      .map(([key]) => [key, names.get(key) || '이름을 확인할 수 없는 공유 목록']);
+    // Templates have their own storage and must not be rewritten on detach.
+    // A failed read is distinct from a verified empty usage list.
+    let templates = null;
+    try { templates = affected(this.listBatchTemplates()); } catch { /* reported as unknown below */ }
+    const revision = createHash('sha256').update(JSON.stringify([id, item.updatedAt, sessions, bindings, templates])).digest('hex');
+    const preview = list => list.slice(0, 12).map(([, name]) => name);
+    return { id, name: item.name, updatedAt: item.updatedAt, revision,
+      sessionCount: sessions.length, sessionNames: preview(sessions),
+      sharedCount: bindings.length, sharedNames: preview(bindings),
+      templateCount: templates?.length ?? null, templateNames: preview(templates || []) };
+  }
+
+  deleteCredential(id, options = {}, sources = []) {
+    identifier(id, 'credential id');
+    record(options, 'credential deletion');
+    const { detach = false, revision } = options;
     boolean(detach, 'detach');
+    if (own(options, 'revision') && this.planCredentialDeletion(id, sources).revision !== revision) {
+      fail('공통 계정 또는 사용처가 변경되었습니다. 삭제 내용을 다시 확인해 주세요.', 'ERR_CREDENTIAL_CHANGED');
+    }
     if (!this.#data.credentials.some(item => item.id === id)) return false;
     const referenced = this.#data.sessions.some(item => item.credentialId === id) ||
       Object.values(this.#data.settings.sharedCredentialBindings).includes(id);
@@ -871,24 +905,38 @@ class SessionStore {
     const keys = Object.keys(patch);
     if (!keys.length || keys.some(key => !SESSION_PATCH_FIELDS.includes(key) || patch[key] === undefined)) fail('session patch contains an unsupported or empty field');
     const updates = new Map(selected.map(item => [item.id, { ...item, ...sanitizeSession(patch, item) }]));
+    if (own(patch, 'credentialId') && patch.credentialId && !this.#data.credentials.some(item => item.id === patch.credentialId)) {
+      fail('선택한 공통 계정을 사용할 수 없습니다.', 'ERR_CREDENTIAL_CHANGED');
+    }
     // sanitizeSession omits cleared credentialId. Spreading over the previous
     // record must not accidentally restore the old reference.
     if (own(patch, 'credentialId') && patch.credentialId === '') for (const item of updates.values()) delete item.credentialId;
+    // Preserve the original record and edit timestamp for unchanged rows.
+    for (const item of selected) {
+      const updated = updates.get(item.id);
+      if (keys.every(key => isDeepStrictEqual(item[key], updated[key]))) updates.set(item.id, item);
+    }
     const sessions = this.#data.sessions.map(item => updates.get(item.id) || item);
     validateJumps(sessions);
     validateCredentials(sessions, this.#data.credentials);
     const references = new Set([...selected, ...updates.values()].map(item => item.credentialId).filter(Boolean));
+    const credentials = this.#data.credentials.filter(item => references.has(item.id));
     const revision = createHash('sha256').update(JSON.stringify([
-      selected, [...updates.values()], this.#data.credentials.filter(item => references.has(item.id))
+      selected, [...updates.values()], credentials
     ])).digest('hex');
-    return { selected, updates, sessions, revision };
+    return { selected, updates, sessions, revision, credentials };
   }
 
   // Optional preview: apply exactly these ids/patch with revision to reject a
   // stale preview, including profile edits with unchanged session.updatedAt.
   planSessionUpdates(input) {
-    const { selected, revision } = this.#sessionUpdatePlan(input);
-    return { ids: selected.map(item => item.id), patch: structuredClone(input.patch), count: selected.length, revision };
+    const { selected, credentials, revision } = this.#sessionUpdatePlan(input);
+    // Build the visible preview and its revision from the same read. Avoid
+    // returning notes, private key paths, secrets or unrelated account details.
+    const fields = ['id', 'name', 'host', 'folder', 'port', 'protocol', 'credentialId', 'updatedAt', ...Object.keys(input.patch)];
+    const sessions = selected.map(item => Object.fromEntries(fields.filter(key => own(item, key)).map(key => [key, structuredClone(item[key])])));
+    return { ids: selected.map(item => item.id), patch: structuredClone(input.patch), count: selected.length, revision, sessions,
+      credentials: credentials.map(({ id, name, username, updatedAt }) => ({ id, name, username, updatedAt })) };
   }
 
   // updateSessions({ids, patch, revision?, expectedUpdatedAt?: {[id]: ISO}})
@@ -903,8 +951,9 @@ class SessionStore {
         if (timestamp(expected[item.id], 'expectedUpdatedAt') !== item.updatedAt) fail('세션 목록이 변경되었습니다. 변경 내용을 다시 확인해 주세요.', 'ERR_STALE_PLAN');
       }
     }
-    for (const item of updates.values()) item.updatedAt = changedAt(item.updatedAt);
-    this.#commit({ ...this.#data, sessions });
+    const changed = selected.filter(item => updates.get(item.id) !== item);
+    for (const item of changed) updates.get(item.id).updatedAt = changedAt(item.updatedAt);
+    if (changed.length) this.#commit({ ...this.#data, sessions });
     return selected.map(item => publicSession(updates.get(item.id)));
   }
 
@@ -952,10 +1001,11 @@ class SessionStore {
     if (session.rememberPassphrase && session.protocol === 'ssh') {
       const secret = value(input, 'passphrase', '');
       if (typeof secret !== 'string' || secret.length > 16384 || secret.includes('\0')) fail('passphrase must be a bounded string');
-      if (!clear && session.authType === 'key' && secret) {
+      if (clear && secret) fail('같은 자격 증명 값을 동시에 저장하고 지울 수 없습니다.');
+      if (session.authType === 'key' && secret) {
         if (typeof this.#encrypt !== 'function') fail('Windows 자격 증명 암호화를 사용할 수 없습니다.', 'ERR_SECRET_ENCRYPTION');
         try { session.passphraseEncrypted = cipher(this.#encrypt(secret)); } catch { fail('자격 증명을 암호화하지 못했습니다.', 'ERR_SECRET_ENCRYPTION'); }
-      } else if (!clear && previous?.passphraseEncrypted) {
+      } else if (!clear && previous?.passphraseEncrypted && previous.privateKeyPath === session.privateKeyPath) {
         session.passphraseEncrypted = previous.passphraseEncrypted;
       }
     }
@@ -1017,6 +1067,7 @@ class SessionStore {
     const result = { ...structuredClone(profile), passphrase: '' };
     if (overrideAuthentication) {
       // A reference chooses all profile authentication fields, including blanks.
+      result.credentialUpdatedAt = source.updatedAt;
       for (const key of ['username', 'authType', 'privateKeyPath', 'agentPath']) result[key] = source[key];
     }
     result.hasPassphrase = Boolean(source.passphraseEncrypted);
@@ -1033,21 +1084,29 @@ class SessionStore {
 
   listSnippets() { return this.#data.snippets.map(item => ({ ...item })); }
 
-  saveSnippet(input) {
+  saveSnippet(input, expected) {
     record(input, 'snippet');
     const id = identifier(value(input, 'id', ''), 'snippet id', true);
     const previous = id ? this.#data.snippets.find(item => item.id === id) : undefined;
+    if (expected !== undefined && (!previous || !isDeepStrictEqual(previous, expected)))
+      fail('저장 명령이 변경됐습니다. 목록에서 다시 열어 주세요.', 'ERR_SNIPPET_CHANGED');
     if (id && !previous) fail('스니펫을 찾을 수 없습니다.', 'ERR_NOT_FOUND');
-    if (!previous && this.#data.snippets.length >= MAX_SNIPPETS) fail('스니펫 수가 최대 한도에 도달했습니다.');
+    if (!previous && this.#data.snippets.length >= MAX_SNIPPETS) fail('스니펫 수가 최대 한도에 도달했습니다.', 'ERR_SNIPPET_LIMIT');
     const snippet = { id: previous ? previous.id : randomUUID(), ...sanitizeSnippet(input, previous) };
+    if (!snippet.command.trim()) fail('명령어를 입력해 주세요.');
+    if (snippet.folder && snippet.folder !== previous?.folder && snippet.folder.split('/').some(part => ['', '.', '..'].includes(part.trim())))
+      fail('폴더 이름에 공백만 있거나 상대 경로가 있습니다.');
     const snippets = previous ? this.#data.snippets.map(item => item.id === id ? snippet : item) : [...this.#data.snippets, snippet];
     this.#commit({ ...this.#data, snippets });
     return { ...snippet };
   }
 
-  deleteSnippet(id) {
+  deleteSnippet(id, expected) {
     identifier(id, 'snippet id');
-    if (!this.#data.snippets.some(item => item.id === id)) return false;
+    const previous = this.#data.snippets.find(item => item.id === id);
+    if (expected !== undefined && (!previous || !isDeepStrictEqual(previous, expected)))
+      fail('저장 명령이 변경됐습니다. 목록에서 다시 열어 주세요.', 'ERR_SNIPPET_CHANGED');
+    if (!previous) return false;
     this.#commit({ ...this.#data, snippets: this.#data.snippets.filter(item => item.id !== id) });
     return true;
   }

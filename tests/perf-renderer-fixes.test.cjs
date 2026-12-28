@@ -649,7 +649,10 @@ test('workspace selection reuses the display index; bulk preview/apply still che
   state.sessionsVersion++;
   list.emit('change');
   assert.equal(reads, 2);
-  assert.ok(workspace.find(n => n.tagName === 'LI' && n.textContent === 'updated'));
+  const rows = workspace.find(n => n.classList.contains('operations-workspace-targets')).children;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].tagName, 'LI');
+  assert.equal(rows[0].find(n => n.tagName === 'STRONG').textContent, 'updated');
   workspace.close();
 
   const bulk = ui.openBulk(['one']);

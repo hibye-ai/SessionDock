@@ -41,7 +41,7 @@
     <form id="connection-bar" class="connection-bar" aria-label="빠른 연결 주소 바">
       <span class="connection-bar-label" aria-hidden="true"><span data-icon="terminal"></span><span class="connection-bar-caption">빠른 연결</span></span>
       <div class="connection-field"><select id="connection-protocol" aria-label="빠른 연결 프로토콜" title="자동: 주소와 포트로 방식 선택 · SSH 포트 거부 또는 Telnet 감지 시 확인 후 전환"><option value="auto">자동</option><option value="ssh">SSH</option><option value="telnet">Telnet</option></select>
-      <div class="connection-address-wrap"><span class="address-icon" aria-hidden="true" data-icon="search"></span><input id="connection-address" aria-label="빠른 연결 주소" placeholder="장비 이름 검색 또는 주소 입력" autocomplete="off" spellcheck="false" maxlength="1024" role="combobox" aria-autocomplete="list" aria-controls="address-options" aria-expanded="false"><kbd>Enter</kbd><div id="address-suggestions" class="address-suggestions hidden"><div id="address-options" role="listbox" aria-label="일치하는 등록 세션"></div><div id="address-match-status" class="address-match-status" role="status"></div></div></div>
+      <div class="connection-address-wrap"><span class="address-icon" aria-hidden="true" data-icon="search"></span><input id="connection-address" aria-label="빠른 연결 주소" placeholder="장비 이름 검색 또는 주소 입력" autocomplete="off" spellcheck="false" maxlength="1024" role="combobox" aria-autocomplete="list" aria-controls="address-options" aria-expanded="false"><kbd>Enter</kbd><div id="address-suggestions" class="address-suggestions hidden"><div id="address-options" role="listbox" tabindex="-1" aria-label="일치하는 등록 세션"></div><div id="address-match-status" class="address-match-status" role="status"></div></div></div>
       <button id="address-connect" type="submit" class="connect-button" title="연결: Enter · 직접 연결: Shift+Enter" aria-label="연결"><span data-icon="play"></span>연결</button>
       </div>
       <button id="quick-options" type="button" class="icon-button" title="빠른 연결 상세 설정" aria-label="빠른 연결 상세 설정"><span data-icon="sliders"></span></button>
@@ -49,7 +49,7 @@
     </form>
 
     <div class="app-layout">
-      <aside class="sidebar">
+      <aside id="session-sidebar" class="sidebar">
         <div class="dock-heading sidebar-header"><span class="session-heading"><span data-icon="server"></span><span id="sidebar-title">세션</span><span id="session-count">0</span></span><div class="sidebar-header-tools"><button class="icon-button" id="new-session" title="새 세션" aria-label="새 세션"><span data-icon="plus"></span></button><button class="icon-button" id="tree-connect" title="선택한 세션 연결" aria-label="선택한 세션 연결"><span data-icon="play"></span></button><button class="icon-button" id="tree-edit" title="세션 속성" aria-label="세션 속성"><span data-icon="edit"></span></button><span class="tool-separator"></span><button class="icon-button" id="collapse-folders" title="모든 폴더 접기" aria-label="모든 폴더 접기"><span data-icon="collapse"></span></button><button class="icon-button" id="hide-sidebar" title="세션 관리자 숨기기" aria-label="세션 관리자 숨기기"><span data-icon="close"></span></button></div></div>
         <div class="search-box"><span data-icon="search"></span><input id="session-search" placeholder="세션 검색" aria-label="세션 검색"><kbd>Ctrl K</kbd></div>
         <div class="filter-tabs"><button id="filter-all" class="selected">전체</button><button id="filter-favorite">즐겨찾기</button><button id="filter-online">연결됨 <span id="online-count">0</span></button></div>
@@ -58,15 +58,43 @@
       </aside>
       <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="세션 관리자 너비" aria-orientation="vertical" tabindex="0"></div>
       <main class="main">
-        <div id="tabbar" class="tabbar hidden"><div id="tabs" class="tabs" role="tablist" aria-label="열린 세션"></div><div class="tab-tools"><button class="icon-button" id="terminal-search" title="터미널 찾기 (Ctrl+Shift+F)" aria-label="터미널 찾기"><span data-icon="search"></span></button><button class="icon-button" id="toggle-files" title="SFTP 파일 탐색기 · SSH 전용" aria-label="SFTP 파일 탐색기"><span data-icon="folder"></span></button><button class="icon-button" id="toggle-split" title="탭 분할 방식 선택" aria-label="탭 분할 방식 선택" aria-haspopup="menu"><span data-icon="split"></span></button><span class="tool-separator"></span><button class="icon-button" id="tab-scroll-left" title="이전 탭 보기" aria-label="이전 탭 보기">‹</button><button class="icon-button" id="tab-scroll-right" title="다음 탭 보기" aria-label="다음 탭 보기">›</button><button class="icon-button" id="tab-list" title="열린 세션 목록" aria-label="열린 세션 목록"><span data-icon="chevron"></span></button><button class="icon-button" id="tab-new" title="새 연결 (Alt+D)" aria-label="새 연결"><span data-icon="plus"></span></button></div></div>
+        <div id="tabbar" class="tabbar hidden"><button type="button" id="compact-sessions" class="icon-button" aria-controls="session-sidebar" aria-expanded="false" aria-label="세션 관리자" title="세션 관리자"><span data-icon="panelLeft"></span></button><div id="tabs" class="tabs" role="tablist" aria-label="열린 세션"></div><div class="tab-tools"><button class="icon-button" id="terminal-search" title="터미널 찾기 (Ctrl+Shift+F)" aria-label="터미널 찾기"><span data-icon="search"></span></button><button class="icon-button" id="toggle-files" title="SFTP 파일 탐색기 · SSH 전용" aria-label="SFTP 파일 탐색기"><span data-icon="folder"></span></button><button class="icon-button" id="toggle-split" title="탭 분할 방식 선택" aria-label="탭 분할 방식 선택" aria-haspopup="menu"><span data-icon="split"></span></button><span class="tool-separator"></span><button class="icon-button" id="tab-scroll-left" title="이전 탭 보기" aria-label="이전 탭 보기">‹</button><button class="icon-button" id="tab-scroll-right" title="다음 탭 보기" aria-label="다음 탭 보기">›</button><button class="icon-button" id="tab-list" title="열린 세션 목록" aria-label="열린 세션 목록"><span data-icon="chevron"></span></button><button class="icon-button" id="tab-new" title="새 연결 (Alt+D)" aria-label="새 연결"><span data-icon="plus"></span></button></div></div>
 
         <section id="empty-workspace" class="empty-workspace" aria-labelledby="empty-workspace-title">
           <h2 id="empty-workspace-title">연결된 세션 없음</h2>
           <div class="empty-workspace-actions"><button type="button" id="empty-create-session" class="primary-button hidden" aria-controls="session-dialog"><span data-icon="plus" aria-hidden="true"></span>새 세션</button></div>
           <p id="empty-workspace-hint">왼쪽에서 세션을 열거나 위 주소창으로 연결하세요.</p>
         </section>
-        <section id="terminal-workspace" class="terminal-workspace hidden"><div id="terminal-search-box" class="terminal-search-box hidden"><input id="terminal-search-input" maxlength="256" placeholder="터미널에서 찾기" aria-label="터미널 검색어"><button id="search-case" class="icon-button search-option" aria-label="대소문자 구분" title="대소문자 구분" aria-pressed="false">Aa</button><button id="search-word" class="icon-button search-option" aria-label="단어 단위" title="단어 단위" aria-pressed="false">ab</button><button id="search-regex" class="icon-button search-option" aria-label="검색 패턴 사용 (정규식)" title="검색 패턴 사용 (정규식) · 입력한 글자 그대로 찾으려면 끄세요" aria-pressed="false">.*</button><output id="search-result" aria-live="polite"></output><button id="find-previous" class="icon-button" aria-label="이전 결과" title="이전 결과 · Shift+F3">↑</button><button id="find-next" class="icon-button" aria-label="다음 결과" title="다음 결과 · F3">↓</button><button id="close-terminal-search" class="icon-button" aria-label="검색 닫기" title="검색 닫기"><span data-icon="close"></span></button></div><div id="terminal-panes" class="terminal-panes"></div><aside id="file-panel" class="file-panel hidden"><div class="file-browser"><div class="file-panel-header"><strong><span data-icon="folder"></span> SFTP</strong><button class="icon-button" id="close-files" aria-label="SFTP 패널 닫기" title="SFTP 패널 닫기"><span data-icon="close"></span></button></div><form id="remote-path-form" class="remote-path-form"><input id="remote-path" value="." aria-label="원격 경로"><button class="icon-button" title="이동" aria-label="경로 이동">→</button></form><div class="file-tools"><button class="text-button" id="remote-parent">↑ 상위 폴더</button><button class="icon-button" id="remote-refresh" title="새로고침" aria-label="새로고침"><span data-icon="refresh"></span></button><button class="text-button" id="remote-upload"><span data-icon="upload"></span> 업로드</button></div><div id="remote-files" class="remote-files"></div></div><div id="transfer-status" class="transfer-status">파일을 두 번 클릭하거나 Enter를 눌러 다운로드하세요.</div></aside></section>
-        <section id="snippet-page" class="snippet-page hidden"><div class="dock-heading"><strong>버튼 바 · 저장된 명령</strong><div class="command-library-tools"><input id="snippet-search" placeholder="저장 명령 검색" aria-label="저장 명령 검색"><select id="snippet-folder-filter" aria-label="명령 폴더"><option value="">모든 폴더</option></select></div><span class="flex-spacer"></span><button class="text-button" id="new-snippet"><span data-icon="plus"></span> 추가</button><button class="icon-button" id="close-snippets" aria-label="버튼 바 닫기" title="버튼 바 닫기"><span data-icon="close"></span></button></div><div id="snippet-list" class="snippet-list"></div></section>
+        <section id="terminal-workspace" class="terminal-workspace hidden"><div id="terminal-search-box" class="terminal-search-box hidden"><input id="terminal-search-input" maxlength="256" placeholder="터미널에서 찾기" aria-label="터미널 검색어" aria-describedby="search-result"><button id="search-case" class="icon-button search-option" aria-label="대소문자 구분" title="대소문자 구분" aria-pressed="false">Aa</button><button id="search-word" class="icon-button search-option" aria-label="단어 단위" title="단어 단위" aria-pressed="false">ab</button><button id="search-regex" class="icon-button search-option" aria-label="검색 패턴 사용 (정규식)" title="검색 패턴 사용 (정규식) · 입력한 글자 그대로 찾으려면 끄세요" aria-pressed="false">.*</button><output id="search-result" aria-live="polite"></output><button id="find-previous" class="icon-button" aria-label="이전 결과" title="이전 결과 · Shift+F3">↑</button><button id="find-next" class="icon-button" aria-label="다음 결과" title="다음 결과 · F3">↓</button><button id="close-terminal-search" class="icon-button" aria-label="검색 닫기" title="검색 닫기"><span data-icon="close"></span></button></div><div id="terminal-panes" class="terminal-panes"></div><aside id="file-panel" class="file-panel hidden" aria-label="SFTP 파일 탐색기">
+          <div class="file-browser">
+            <div class="file-panel-header">
+              <strong><span data-icon="folder"></span> SFTP</strong>
+              <button class="icon-button" id="remote-back" title="뒤로 · Alt+←" aria-label="뒤로" disabled><span data-icon="arrow"></span></button>
+              <button class="icon-button" id="remote-forward" title="앞으로 · Alt+→" aria-label="앞으로" disabled><span data-icon="arrow"></span></button>
+              <button class="icon-button" id="remote-parent" title="상위 폴더 · Alt+↑" aria-label="상위 폴더" disabled><span data-icon="arrow"></span></button>
+              <button class="icon-button" id="remote-refresh" title="새로고침 · F5" aria-label="새로고침" disabled><span data-icon="refresh"></span></button>
+              <button class="icon-button" id="close-files" aria-label="SFTP 패널 닫기" title="SFTP 패널 닫기"><span data-icon="close"></span></button>
+            </div>
+            <form id="remote-path-form" class="remote-path-form">
+              <input id="remote-path" aria-describedby="remote-path-hint" value="." aria-label="원격 경로" autocomplete="off" spellcheck="false">
+              <button class="icon-button" title="이동" aria-label="경로 이동"><span data-icon="arrow"></span></button>
+            </form>
+            <div id="remote-path-hint" role="status" hidden>Enter로 이동 · Esc로 경로 복원</div>
+            <div class="file-management-tools" role="group" aria-label="파일 관리">
+              <button class="text-button" id="remote-upload" disabled><span data-icon="upload"></span> 업로드</button>
+            </div>
+            <div class="file-filter-bar">
+              <input type="search" id="remote-filter" class="remote-filter" aria-label="원격 파일 이름 필터" placeholder="파일 이름 필터" autocomplete="off" spellcheck="false">
+              <span id="remote-count" aria-live="polite" aria-atomic="true"></span>
+              <button class="text-button" id="remote-hidden" aria-pressed="false" title="숨김 파일 표시" aria-label="숨김 파일 표시" disabled>숨김</button>
+            </div>
+            <div id="remote-files" class="remote-files" role="group" aria-label="원격 파일 목록"></div>
+          </div>
+          <div id="transfer-warnings" class="transfer-warnings" aria-label="이전 전송 안내" role="region"></div>
+          <div id="transfer-jobs" class="transfer-jobs" aria-label="진행 중인 전송" role="region"></div>
+          <div id="transfer-status" class="transfer-status">파일을 두 번 클릭하거나 Enter를 눌러 다운로드하세요.</div>
+        </aside></section>
+        <section id="snippet-page" class="snippet-page hidden"><div class="dock-heading"><strong>버튼 바 · 저장된 명령</strong><div class="command-library-tools"><input id="snippet-search" placeholder="저장 명령 검색" aria-label="저장 명령 검색"><select id="snippet-folder-filter" aria-label="명령 폴더"><option value="">모든 폴더</option></select></div><button class="icon-button hidden" id="snippet-reload" aria-label="저장 명령 목록 다시 불러오기" title="저장 명령 목록 다시 불러오기"><span data-icon="refresh"></span></button><button class="text-button" id="new-snippet"><span data-icon="plus"></span> 추가</button><button class="icon-button" id="close-snippets" aria-label="버튼 바 닫기" title="버튼 바 닫기"><span data-icon="close"></span></button></div><div id="snippet-list" class="snippet-list" role="group" aria-label="저장 명령 · 화살표로 이동, F2 수정, Delete 삭제"></div></section>
         <div id="command-bar" class="command-bar" role="region" aria-label="명령 창"><div class="command-sender"><div class="command-field"><span class="command-prompt" aria-hidden="true">&gt;</span><input id="command-input" placeholder="명령 입력 · Enter로 전송" aria-label="보낼 명령어" aria-describedby="command-target-label command-shortcuts"></div><label class="command-private-toggle" title="암호·토큰 입력 전에 켜세요. 입력을 가리고 이력·추천에서 제외하며 현재 세션에만 보냅니다. 자동 감지는 모든 암호를 찾지 못합니다."><input type="checkbox" id="command-sensitive">민감 입력</label><span id="command-target-label" class="hidden" role="status">현재 세션으로 전송</span><span class="command-target-caption" aria-hidden="true">대상</span><select id="command-target" aria-label="명령어 대상"><option value="active">현재 세션</option><option value="split">현재 분할 화면 전체</option><option value="all">연결된 모든 세션</option><option value="selected">선택한 탭 그룹</option></select><button class="secondary-button small" id="send-command">전송 <span data-icon="arrow"></span></button><button class="icon-button" id="close-command" title="명령 창 닫기" aria-label="명령 창 닫기"><span data-icon="close"></span></button></div><span id="command-shortcuts" class="command-shortcuts">↑↓ 이력 · Ctrl+Space 추천</span></div>
         <footer class="statusbar"><div><span class="tiny-dot" id="status-dot"></span><span id="status-text">준비됨</span><button type="button" id="status-detail" class="status-detail hidden" aria-label="연결 상태 자세히 보기" title="연결 상태 자세히 보기">자세히</button><span id="status-protocol-divider" class="status-divider hidden"></span><span id="status-protocol" class="hidden"></span><span id="status-gutter" class="hidden"></span></div><div><span id="connection-counter" class="connection-counter">0개 연결</span><span id="status-terminal" class="hidden"></span><span class="status-divider"></span><span class="status-brand">SessionDock <span id="app-version"></span></span></div></footer>
       </main>
@@ -100,23 +128,28 @@
         </nav>
         <div class="modal-body session-options-body">
           <section data-session-panel="connection">
-            <div class="form-row" id="session-identity"><label>세션 이름<input name="name" required maxlength="100"></label><label id="edit-folder-field" class="hidden">폴더<button type="button" id="edit-folder" aria-haspopup="dialog"></button></label><label id="create-folder-field">폴더<input name="folder" maxlength="1024" placeholder="최상위"></label></div>
+            <div class="form-row" id="session-identity"><label>세션 이름<input name="name" required maxlength="256"></label><label id="edit-folder-field" class="hidden">폴더<button type="button" id="edit-folder" aria-haspopup="dialog"></button></label><label id="create-folder-field">폴더<input name="folder" maxlength="1024" placeholder="최상위"></label></div>
             <label>프로토콜<select name="protocol" id="session-protocol"><option value="ssh">SSH2</option><option value="telnet">Telnet</option></select></label>
             <div class="form-row host-row"><label>호스트 / IP<input name="host" required maxlength="253" placeholder="호스트 이름 또는 IP 주소"></label><label>포트<input name="port" type="number" min="1" max="65535" value="22" required aria-describedby="session-port-hint"></label></div>
             <div id="session-port-hint" class="field-hint hidden" role="status"><span></span> <button type="button" id="session-port-undo" class="text-button"></button></div>
             <div id="ssh-auth-fields"><label>공통 계정<div class="input-with-button"><select name="credentialId" id="session-credential"><option value="">이 세션에 입력한 계정 사용</option></select><button type="button" id="manage-session-credentials" class="secondary-button">관리…</button></div></label>
-              <div class="form-row"><label>사용자 이름<input name="username" maxlength="128" placeholder="연결할 때 입력"></label><label>인증 방식<select name="authType"><option value="password">비밀번호</option><option value="key">개인키 파일</option><option value="agent">SSH 에이전트</option></select></label></div>
+              <div class="form-row"><label>사용자 이름<input name="username" maxlength="256" placeholder="연결할 때 입력"></label><label>인증 방식<select name="authType"><option value="password">비밀번호</option><option value="key">개인키 파일</option><option value="agent">SSH 에이전트</option></select></label></div>
               <p id="password-fields" class="field-hint">비밀번호는 연결할 때 입력합니다.</p>
-              <div id="key-fields" class="hidden"><label>개인키 경로<div class="input-with-button"><input name="privateKeyPath" placeholder="개인키 파일 경로"><button type="button" class="secondary-button" id="browse-key">찾아보기</button></div></label><label>개인키 암호<div class="input-password-wrapper"><input name="passphrase" type="password" autocomplete="new-password"><button type="button" class="password-toggle-button" aria-label="개인키 암호 보기" title="개인키 암호 보기"></button></div></label></div>
-              <div id="agent-fields" class="hidden"><label>에이전트 경로<input name="agentPath" placeholder="비워 두면 Windows OpenSSH 에이전트 사용"></label></div>
+              <div id="key-fields" class="hidden"><label>개인키 경로<div class="input-with-button"><input name="privateKeyPath" maxlength="4096" placeholder="개인키 파일 경로"><button type="button" class="secondary-button" id="browse-key">찾아보기</button></div></label><label>개인키 암호<div class="input-password-wrapper"><input name="passphrase" maxlength="16384" type="password" autocomplete="new-password" aria-describedby="session-key-hint"><button type="button" class="password-toggle-button" aria-label="개인키 암호 보기" title="개인키 암호 보기"></button></div></label></div>
+              <div id="agent-fields" class="hidden"><label>에이전트 경로<input name="agentPath" maxlength="4096" placeholder="비워 두면 Windows OpenSSH 에이전트 사용"></label></div>
             </div>
             <div id="telnet-fields" class="hidden"><p class="field-hint">Telnet은 암호화되지 않습니다. 연결 후 터미널에서 로그인하세요.</p><div class="form-row"><label>Enter 전송<select name="telnetEnter"><option value="cr">기본 · PuTTY 방식 (CR + NUL)</option><option value="crlf">줄 바꿈 (CR + LF)</option></select></label><label class="check-label"><input name="localEcho" type="checkbox"> 내 입력도 표시 (비밀번호 포함)</label></div></div>
+            <p id="session-key-hint" class="field-hint hidden" aria-live="polite"></p>
             <div class="form-checks"><label class="check-label" id="remember-credentials"><input name="rememberPassphrase" type="checkbox"> 개인키 암호 저장 (암호화)</label><label class="check-label" id="favorite-field"><input name="favorite" type="checkbox"> 즐겨찾기</label></div>
             <label id="quick-save-field" class="check-label hidden"><input name="saveQuickSession" type="checkbox"> 세션 목록에 저장</label>
             <details class="advanced-settings"><summary>고급 설정 <span data-icon="chevron"></span></summary><div class="advanced-body">
-              <div class="form-row" id="ssh-jump-fields"><label>점프 서버<select name="jumpSessionId" id="jump-session"><option value="">직접 연결</option></select></label><label>Keepalive 간격 (초)<input name="keepaliveInterval" type="number" min="0" max="3600" value="30"></label></div>
-              <label id="ssh-timeout-field">SSH 연결 제한 시간 (초)<input name="handshakeTimeout" type="number" min="5" max="300" value="30" placeholder="기본 30초"></label><p class="field-hint" id="ssh-timeout-hint">이 시간 안에 SSH 연결이 준비되지 않으면 시간 초과로 표시합니다.</p>
-              <label>태그 (쉼표로 구분)<input name="tags"></label><label>메모<textarea name="notes" rows="2" maxlength="2000"></textarea></label>
+              <label id="ssh-jump-fields">점프 서버<select name="jumpSessionId" id="jump-session"><option value="">직접 연결</option></select></label>
+              <div class="form-row">
+                <label>Keepalive 간격 (초)<input name="keepaliveInterval" type="number" min="0" max="86400" value="30" required></label>
+                <label id="ssh-timeout-field">연결 제한 시간 (초)<input name="handshakeTimeout" type="number" min="5" max="300" value="30" required></label>
+              </div>
+              <p class="field-hint" id="ssh-timeout-hint">Keepalive를 끄려면 0을 입력하세요. 연결 제한 시간은 5~300초로 설정할 수 있습니다.</p>
+              <label>태그 (쉼표로 구분)<input name="tags"></label><label>메모<textarea name="notes" rows="2" maxlength="16384"></textarea></label>
               <div id="ssh-forward-fields"><div class="forward-heading"><strong>로컬 포트 포워딩</strong><button type="button" id="add-forward" class="text-button">+ 추가</button></div><div id="forward-list"></div><p class="field-hint">이 PC의 127.0.0.1 또는 ::1 주소에서만 수신합니다.</p></div>
               <label id="clear-secrets-label" class="check-label hidden"><input name="clearPassphrase" type="checkbox"> 저장된 개인키 암호 삭제</label>
             </div></details>
@@ -128,21 +161,22 @@
             <h3>글꼴과 간격</h3>
             <label>글꼴<input name="fontFamily" maxlength="128" placeholder="전체 설정의 글꼴 사용" autocomplete="off"></label>
             <p class="field-hint system-font-status">설치된 글꼴을 불러옵니다. 고정폭 글꼴을 권장합니다.</p>
-            <div class="form-row"><label>글자 크기 (px)<input name="fontSize" type="number" min="0" max="48" value="0"></label><label>글꼴 굵기<select name="fontWeight"><option value="">전체 설정 사용</option><option value="normal">보통</option><option value="bold">굵게</option></select></label></div>
-            <div class="form-row"><label>줄 간격 (배율)<input name="lineHeight" type="number" min="0" max="2" step="0.05" value="0"></label><label>글자 간격 (px)<input name="letterSpacing" type="number" min="-1" max="5" step="0.1" value="-1"></label></div>
+            <div class="form-row"><label>글자 크기 (px)<input name="fontSize" required type="number" min="0" max="48" value="0"></label><label>글꼴 굵기<select name="fontWeight"><option value="">전체 설정 사용</option><option value="normal">보통</option><option value="bold">굵게</option></select></label></div>
+            <div class="form-row"><label>줄 간격 (배율)<input name="lineHeight" required type="number" min="0" max="2" step="any" value="0"></label><label>글자 간격 (px)<input name="letterSpacing" required type="number" min="-1" max="5" step="any" value="-1"></label></div>
             <button type="button" id="session-font-defaults" class="secondary-button small"><span data-icon="refresh"></span>전체 설정 글꼴로 되돌리기</button>
             <p class="field-hint">글꼴을 비우거나 크기·줄 간격 0, 글자 간격 -1이면 전체 설정을 따릅니다. 직접 지정: 크기 10–48px, 줄 간격 1–2배, 글자 간격 0–5px. 저장 즉시 적용됩니다.</p>
-            <label>이전 출력 보관 줄 수<input name="scrollback" type="number" min="0" max="100000" value="0"></label><p class="field-hint">0이면 전체 설정을 따릅니다(직접 지정: 1,000–100,000줄).</p>
+            <label>이전 출력 보관 줄 수<input name="scrollback" required type="number" min="0" max="100000" value="0"></label><p class="field-hint">0이면 전체 설정을 따릅니다(직접 지정: 1,000–100,000줄).</p>
             <div class="form-row"><label>커서 모양<select name="cursorStyle"><option value="bar">세로 막대</option><option value="block">블록</option><option value="underline">밑줄</option></select></label><label>Backspace 전송<select name="backspace"><option value="del">DEL (0x7F)</option><option value="bs">BS (0x08)</option></select></label></div><label class="check-label"><input name="cursorBlink" type="checkbox" checked> 커서 깜빡임</label>
             <div class="terminal-preview" aria-label="터미널 설정 미리보기">user@server:~$ ls -al <span id="cursor-preview">▏</span><br>한글 출력 · 0O 1Il [] {} →<br><strong>굵은 글씨 Bold · 연결 정상</strong></div>
           </section>
           <section data-session-panel="reconnect" class="hidden">
-            <h3>연결 유지</h3><label class="check-label"><input name="autoReconnect" type="checkbox"> 연결이 끊어지면 자동 재접속</label><div class="form-row"><label>재접속 대기 시간 (초)<input name="reconnectDelay" type="number" min="1" max="300" value="5"></label><label>최대 시도 횟수<input name="reconnectAttempts" type="number" min="1" max="10" value="1"></label></div><p class="field-hint">연결이 예기치 않게 끊기거나 네트워크 오류가 나면 재접속합니다. 직접 종료·인증 실패·취소·호스트 키 변경 시 중지하며 Telnet은 다시 로그인해야 합니다.</p>
+            <h3>연결 유지</h3><label class="check-label"><input name="autoReconnect" type="checkbox"> 연결이 끊어지면 자동 재접속</label><div class="form-row"><label>재접속 대기 시간 (초)<input name="reconnectDelay" required type="number" min="1" max="300" value="5"></label><label>최대 시도 횟수<input name="reconnectAttempts" required type="number" min="1" max="10" value="1"></label></div><p class="field-hint">연결이 예기치 않게 끊기거나 네트워크 오류가 나면 재접속합니다. 직접 종료·인증 실패·취소·호스트 키 변경 시 중지하며 Telnet은 다시 로그인해야 합니다.</p>
             <h3>세션 로그</h3><label class="check-label"><input name="logEnabled" type="checkbox"> 연결 시 로그 저장</label>
           </section>
-          <div id="import-warnings" class="form-warning hidden"></div><div id="session-form-error" class="form-error" role="alert"></div>
+          <div id="import-warnings" class="form-warning hidden"></div>
         </div>
       </div>
+        <div id="session-form-error" class="form-error" role="alert"></div>
       <div class="modal-footer"><button type="button" id="delete-session" class="secondary-button danger-button hidden">세션 삭제…</button><span class="flex-spacer"></span><button type="button" class="secondary-button modal-close">취소</button><button type="submit" class="primary-button" id="save-session">세션 저장</button></div>
     </form>
   </dialog>
@@ -288,7 +322,7 @@
           <p class="field-hint">세션에서 따로 지정한 글꼴·크기·간격이 우선합니다.</p>
           <label for="terminal-transparency">터미널 배경 투명도</label><div class="transparency-control"><input id="terminal-transparency" name="terminalTransparency" type="range" min="0" max="100" step="1" value="0" aria-describedby="terminal-transparency-hint"><output id="terminal-transparency-value" for="terminal-transparency">0%</output></div><p id="terminal-transparency-hint" class="field-hint">0%는 불투명입니다. 투명 모드 전환은 재시작 후, 농도는 바로 적용됩니다.</p><div class="terminal-preview-surface"><div id="terminal-color-preview" class="terminal-color-preview" aria-label="터미널 색상 미리보기"><div><span data-color="prompt">user@server</span>:<span data-color="path">~/logs</span>$ <span data-color="command">tail</span> <span data-color="option">-f</span> <span data-color="path">/var/log/app.log</span></div><div>한글 출력 · 0O 1Il [] {} → <strong>Bold</strong></div><div><span data-color="success">SUCCESS</span> <span data-color="address">203.0.113.10</span> · <span data-color="number">22</span> · <span data-color="warning">WARNING</span> · <span data-color="error">ERROR</span></div></div>
           </div><h3>화면과 스크롤</h3>
-          <label>이전 출력 보관 줄 수<input name="scrollback" type="number" min="1000" max="100000" step="1000" value="10000"></label>
+          <label>이전 출력 보관 줄 수<input name="scrollback" type="number" min="1000" max="100000" step="1" value="10000" required></label>
           <label class="check-label"><input name="scrollOnOutput" type="checkbox"> 새 출력이 있으면 맨 아래로 이동</label>
           <label class="check-label"><input name="scrollOnKeypress" type="checkbox" checked> 키를 누르면 맨 아래로 이동</label>
           <label class="check-label"><input name="visualBell" type="checkbox"> 벨 신호를 받으면 화면 테두리에 알림</label>
@@ -301,7 +335,7 @@
           <h3>로그 저장</h3>
           <label class="check-label"><input name="batchAutoSave" type="checkbox"> 일괄 실행 결과 자동 저장</label><p class="field-hint">다음 작업부터 중단·실패를 포함한 전체 결과를 저장 폴더의 BatchResults에 TXT로 남깁니다. 장비 출력에 민감한 정보가 포함될 수 있습니다.</p>
           <label class="check-label"><input name="logEnabled" type="checkbox"> 모든 연결의 로그 자동 저장</label><p class="field-hint">현재 연결과 새 연결을 기록합니다. 탭 우클릭으로 개별 중지할 수 있습니다.</p>
-          <label>저장 폴더<div class="input-with-button"><input name="logDirectory" id="log-directory" placeholder="기본 로그 폴더 사용"><button type="button" id="browse-log-directory" class="secondary-button">찾아보기</button></div></label>
+          <label>저장 폴더<div class="input-with-button"><input name="logDirectory" id="log-directory" maxlength="4096" placeholder="기본 로그 폴더 사용"><button type="button" id="browse-log-directory" class="secondary-button">찾아보기</button></div></label>
           <label>파일명 양식<div class="form-row"><select id="log-template-preset" aria-label="로그 파일명 양식 예시"><option value="">직접 설정</option><option value="{year}{month}{day}_{hour}{minute}{second}_{host}.log">기본 · 연월일_시각_호스트.log</option><option value="session-{session}-{date}-{time}-{id}.log">세션 · 날짜 · 고유 번호</option><option value="{host}_{date}_{time}.log">호스트 · 날짜 · 시간</option><option value="{date}/{session}_{time}.log">날짜 폴더 / 세션 · 시간</option></select><input name="logFilenameTemplate" required maxlength="512" aria-label="로그 파일명 양식"></div></label>
           <p class="field-hint">{session} 세션 · {host} 호스트 · {username} 사용자 · {protocol} 프로토콜 · {port} 포트<br>{date} 날짜 · {time} 시각 · {year}/{month}/{day} 연/월/일 · {hour}/{minute}/{second} 시/분/초 · {id} 연결 번호<br>중복 파일은 번호를 붙여 보존합니다.</p>
           <label class="check-label"><input name="logRotateDaily" type="checkbox"> 날짜가 바뀌면 새 로그 파일로 저장</label><div class="form-row"><label>저장 형식<select name="logFormat" id="log-format"><option value="text" selected>일반 텍스트</option><option value="raw">원본 출력</option></select></label><label class="check-label"><input name="logTimestamps" id="log-timestamps" type="checkbox"> 줄마다 날짜·시간 표시</label></div><p class="field-hint">일반 텍스트는 색상과 화면 제어 정보를 빼고 저장합니다. 날짜와 시간은 한국 기준입니다. 원본 출력은 받은 데이터를 그대로 저장합니다.</p>
@@ -311,11 +345,14 @@
         <section data-settings-panel="shared" class="hidden shared-settings">
           <h3>공유 목록 등록</h3>
           <p class="field-hint">이 PC나 네트워크 공유 폴더에서 세션 목록 파일(.json)을 선택하세요. 등록한 목록은 읽기 전용입니다.</p>
-          <label>목록 이름<input id="shared-source-name" maxlength="100"></label>
-          <label>공유 파일 경로<div class="input-with-button"><input id="shared-source-path" maxlength="4096" placeholder="예: \\서버\공유\목록.json"><button type="button" class="secondary-button shared-operation" id="shared-browse">찾아보기</button></div></label>
-          <button type="button" class="secondary-button shared-operation" id="shared-add">공유 목록 등록</button>
+          <label>목록 이름<input id="shared-source-name" maxlength="256" aria-describedby="shared-result"></label>
+          <div class="shared-path-field"><label for="shared-source-path">공유 파일 경로</label><div class="input-with-button"><input id="shared-source-path" maxlength="4096" aria-describedby="shared-result" placeholder="예: \\서버\공유\목록.json"><button type="button" class="secondary-button shared-operation" id="shared-browse">찾아보기</button></div></div>
+          <div class="shared-register-actions">
+            <button type="button" class="secondary-button shared-operation" id="shared-add">공유 목록 등록</button>
+            <button type="button" class="secondary-button hidden" id="shared-reload">목록 다시 불러오기</button>
+          </div>
+          <p id="shared-result" class="field-hint" role="status" aria-atomic="true"></p>
           <div id="shared-source-list" class="shared-source-list"></div>
-          <p id="shared-result" class="field-hint" role="status"></p>
         </section>
         <section data-settings-panel="sessions" class="hidden session-data-actions">
           <nav id="session-data-nav" class="session-data-nav" aria-label="세션 파일 작업 이동">
@@ -351,7 +388,22 @@
     </div>
     <div class="modal-footer"><span id="settings-footer-note" class="footer-note" role="status"></span><button type="button" id="settings-cancel" class="secondary-button modal-close">취소</button><button class="primary-button" id="settings-apply" type="submit">적용</button></div>
   </form></dialog>
-  <dialog id="snippet-dialog" class="modal compact-modal" aria-labelledby="snippet-dialog-title"><form id="snippet-form"><div class="modal-header"><div><span class="eyebrow">버튼 바</span><h2 id="snippet-dialog-title">버튼 바 명령 저장</h2></div><button type="button" class="icon-button modal-close" aria-label="닫기"><span data-icon="close"></span></button></div><div class="modal-body"><label>이름<input name="name" required maxlength="100"></label><label>폴더<input name="folder" maxlength="1024" placeholder="최상위"></label><label>전송 대상<select name="target"><option value="active">현재 세션</option><option value="selected">선택한 탭 그룹</option><option value="all">연결된 모든 세션</option></select></label><label>명령어<textarea name="command" required rows="4" maxlength="16000"></textarea></label><p class="field-hint">실행 전에 대상과 명령어를 확인합니다.</p></div><div class="modal-footer"><button type="button" class="secondary-button modal-close">취소</button><button class="primary-button" type="submit">저장</button></div></form></dialog>
+  <dialog id="snippet-dialog" class="modal compact-modal" aria-labelledby="snippet-dialog-title">
+    <form id="snippet-form" novalidate>
+      <div class="modal-header"><h2 id="snippet-dialog-title">저장 명령 추가</h2><button type="button" class="icon-button modal-close" aria-label="닫기"><span data-icon="close"></span></button></div>
+      <div class="modal-body">
+        <div class="snippet-fields">
+          <label>이름<input name="name" required maxlength="256" aria-describedby="snippet-error" autofocus></label>
+          <label>폴더<input name="folder" maxlength="1024" placeholder="최상위" aria-describedby="snippet-error"></label>
+        </div>
+        <label>전송 대상<select name="target" aria-describedby="snippet-error"><option value="active">현재 세션</option><option value="selected">선택한 탭 그룹</option><option value="all">연결된 모든 세션</option></select></label>
+        <label>명령어<textarea name="command" required rows="4" maxlength="32768" spellcheck="false" aria-describedby="snippet-error snippet-help"></textarea></label>
+        <p class="field-hint" id="snippet-help">실행 전에 대상과 명령어를 확인합니다.</p>
+      </div>
+      <p class="form-error" id="snippet-error" role="alert"></p>
+      <div class="modal-footer"><span id="snippet-dirty" class="footer-note dirty hidden" role="status">변경됨</span><button type="button" class="secondary-button modal-close">취소</button><button class="primary-button" type="submit">저장</button></div>
+    </form>
+  </dialog>
   <dialog id="message-dialog" class="modal compact-modal" aria-labelledby="message-title" aria-describedby="message-description"><div class="modal-header"><h2 id="message-title">안내</h2></div><div class="modal-body" id="message-body"></div><div class="modal-footer"><button id="message-cancel" class="secondary-button hidden">취소</button><button id="message-ok" class="primary-button">확인</button></div></dialog>
   <div id="context-menu" class="context-menu hidden" role="menu" aria-label="추가 작업" aria-describedby="context-menu-keyboard-hint"></div>
   <p id="context-menu-keyboard-hint" hidden>위아래 방향키로 항목을 이동하고 Esc로 닫습니다.</p>

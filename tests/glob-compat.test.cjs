@@ -12,7 +12,7 @@ const projectRoot = path.resolve(__dirname, '..');
 const projectRequire = createRequire(path.join(projectRoot, 'package.json'));
 const shimSource = path.join(projectRoot, 'scripts', 'glob-compat', 'index.cjs');
 const registrar = path.join(projectRoot, 'scripts', 'register-glob-compat.cjs');
-const patchedVersion = '15.0.16';
+const patchedVersion = '15.0.17';
 const unix = value => value.replaceAll('\\', '/');
 const real = filename => fs.realpathSync(filename);
 

@@ -349,7 +349,7 @@ test('all seven comparison cards show different lightweight diagrams, support ke
   assert.ok(await p.locator('#settings-footer-note').evaluate(e => !e.classList.contains('dirty')), 'choosing the original card resets dirty state');
 
   const layouts = new Set();
-  for (const [width, height] of [[1600,960], [1280,720], [960,640], [720,580], [580,520], [500,480], [500,640]]) {
+  for (const [width, height] of [[1600,960], [1280,720], [960,640], [720,580], [580,520], [500,480], [500,640], [412,640], [320,640]]) {
     await p.setViewportSize({ width, height });
     await steady(p);
     const geometry = await p.locator(CARD).evaluateAll(cards => {
@@ -743,7 +743,7 @@ test('theme transitions preserve live panes, histories and confirmed split recip
   for (const accept of [false, true]) {
     await p.locator('#send-command').press('Enter');
     await p.locator('#message-dialog').waitFor({ state: 'visible' });
-    assert.match(await p.locator('#message-body').innerText(), /CORE-SW-01.*EDGE-RTR-01|EDGE-RTR-01.*CORE-SW-01/);
+    assert.deepEqual((await p.locator('#message-body .recipient-name').allTextContents()).sort(), ['CORE-SW-01','EDGE-RTR-01']);
     assert.equal(await p.evaluate(() => demoIPC.inputs.length), 0, 'confirmation is still required');
     await p.locator(accept ? '#message-ok' : '#message-cancel').press('Enter');
     await p.locator('#message-dialog').waitFor({ state: 'hidden' });

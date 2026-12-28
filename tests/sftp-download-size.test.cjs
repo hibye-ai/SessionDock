@@ -28,7 +28,7 @@ async function fixture(t, size, source) {
   const connection = { id: 'test', status: 'connected', sftp, pending: new Set(), jobs: new Map() };
   service.connections.set(connection.id, connection);
   return {
-    target, events, get opens() { return opens; },
+    service, sftp, target, events, get opens() { return opens; },
     start: () => service.download(connection.id, '/report.txt', target),
     cancel: () => service.cancelTransfer(connection.id, events[0].transferId),
     async check(status, expected) {
@@ -449,4 +449,82 @@ test('cancellation while the staging handle is being identified waits for owners
   assert.doesNotMatch(failure.message,/임시/);
   assert.equal(f.service.downloadPaths.size,0);
   assert.deepEqual(await fs.readdir(f.dir),[]);
+});
+
+const uploadSnapshot={name:'report',type:'file',size:42,mtime:100,permissions:0o640};
+async function uploadFixture(t, observations) {
+  const f=await raceFixture(t);
+  await fs.writeFile(f.target,'upload content');
+  const calls=[];
+  f.local.lstat=(name,done)=>{
+    calls.push('lstat');
+    const next=observations.shift();
+    if(!next)return done(Object.assign(Error('No such file'),{code:2}));
+    done(null,{mode:0o100640,size:42,mtime:100,...next});
+  };
+  f.local.rename=(a,b,done)=>{calls.push('create');done();};
+  f.local.ext_openssh_rename=(a,b,done)=>{calls.push('replace');done();};
+  f.local.unlink=(name,done)=>{calls.push('cleanup');done();};
+  return {...f,calls,send:approval=>f.service.upload(f.ids[0],f.target,'/report',approval)};
+}
+
+test('upload create uses SFTP v3 no-clobber rename even on OpenSSH',async t=>{
+  const f=await uploadFixture(t,[null,null]);
+  await f.send(null);
+  assert.deepEqual(f.calls,['lstat','lstat','create']);
+  f.calls.length=0;
+  await f.upload();
+  assert.ok(f.calls.includes('create')&&!f.calls.includes('replace'));
+});
+
+test('upload refuses to replace a newly appeared destination even after copying all bytes',async t=>{
+  const f=await uploadFixture(t,[null,{}]);
+  await assert.rejects(f.send(null),{code:'REMOTE_EXISTS'});
+  assert.deepEqual(f.calls,['lstat','lstat','cleanup']);
+  assert.equal(f.events.at(-1).transferred,0);
+});
+
+test('upload revalidates an approved file before OPEN and after CLOSE',async t=>{
+  const f=await uploadFixture(t,[{},{}]);
+  await f.send(uploadSnapshot);
+  assert.deepEqual(f.calls,['lstat','lstat','replace']);
+  assert.equal(f.events.at(-1).status,'completed');
+});
+
+for(const [field,change] of Object.entries({size:{size:99},mtime:{mtime:88},permissions:{mode:0o100600},symlink:{mode:0o120640},directory:{mode:0o040640}})){
+  test('upload preserves a changed remote target after confirmation: '+field,async t=>{
+    const f=await uploadFixture(t,[change,{},change]);
+    await assert.rejects(f.send(uploadSnapshot),{code:'STALE_REMOTE_ENTRY'});
+    assert.deepEqual(f.calls,['lstat']);
+    await assert.rejects(f.send(uploadSnapshot),{code:'STALE_REMOTE_ENTRY'});
+    assert.deepEqual(f.calls,['lstat','lstat','lstat','cleanup']);
+  });
+}
+
+test('upload cancellation during final destination check keeps the target intact',async t=>{
+  const f=await uploadFixture(t,[{}]);
+  let checks=0;
+  const lstat=f.local.lstat;
+  f.local.lstat=(name,done)=>{
+    if(++checks===1)return lstat(name,done);
+    setImmediate(()=>{
+      f.service.cancelTransfer(f.ids[0],f.events[0].transferId);
+      done(null,{mode:0o100640,size:42,mtime:100});
+    });
+  };
+  await assert.rejects(f.send(uploadSnapshot),{code:'TRANSFER_CANCELLED'});
+  assert.deepEqual(f.calls,['lstat','cleanup']);
+  assert.equal(f.events.at(-1).status,'cancelled');
+});
+
+
+test('SFTP listings distinguish regular files from devices, pipes and missing type information',async t=>{
+  const { service, sftp }=await fixture(t,0,Readable.from([]));
+  sftp.readdir=(dir,done)=>done(null,[0o100644,0o040755,0o120777,0o010640,0o020600,0o140700,undefined].map((mode,i)=>({
+    filename:'entry'+i,attrs:{mode,size:42,isDirectory:()=>i===1,isSymbolicLink:()=>i===2},
+  })));
+  const {entries}=await service.listDirectory('test','/data');
+  assert.deepEqual(entries.map(row=>row.type),['file','directory','symlink','other','other','other','other']);
+  assert.equal(entries[0].permissions,0o644);
+  assert.equal(entries.at(-1).permissions,undefined);
 });

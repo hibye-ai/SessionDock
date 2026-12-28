@@ -121,3 +121,39 @@ test('safety: a catalog edit after dispatch cannot redirect SSH or Telnet', asyn
     assert.equal(events.at(-1).code,'TARGET_CHANGED',protocol);
   }
 });
+
+test('safety: editing the jump host after dispatch cannot redirect an SSH connection', async t => {
+  const {ConnectionService} = require('../src/lib/connection-service.cjs');
+  for(const changed of ['host','username','port','missing']) {
+    const main = {host:'127.0.0.1',protocol:'ssh',port:1,username:'local',jumpSessionId:'via'};
+    const via = {host:'127.0.0.2',protocol:'ssh',port:2,username:'jump',jumpSessionId:''};
+    const events = [];
+    const service = new ConnectionService({lookupSession:id=>id==='via'?via:main,ask:assert.fail,knownHosts:new Map(),emit:e=>events.push(e)});
+    t.after(()=>service.close());
+    let opened = false;
+    service.ssh._openClient = () => {opened=true;throw Error('unexpected connection');};
+    service.connect('one',{expectedTarget:{...main,jumpTarget:changed==='missing'?null:{...via}}});
+    if(changed!=='missing') via[changed] = changed==='port'?3:'changed';
+    await turn();await turn();
+    assert.equal(opened,false,changed);
+    assert.equal(events.at(-1).code,'TARGET_CHANGED',changed);
+  }
+});
+
+
+test('saved quick key: recheck the saved version, account and key after IPC before opening the client', async t => {
+  const {ConnectionService} = require('../src/lib/connection-service.cjs');
+  for (const change of [{authType:'password'},{updatedAt:'newer'},{privateKeyPath:'b.key'},{credentialId:'other'},{credentialUpdatedAt:'newer'}]) {
+    let current={host:'127.0.0.1',protocol:'ssh',port:1,username:'local',jumpSessionId:'',authType:'key',
+      privateKeyPath:'a.key',updatedAt:'version',credentialId:'',credentialUpdatedAt:''};
+    const events=[];
+    const service=new ConnectionService({lookupSession:()=>current,ask:assert.fail,knownHosts:new Map(),emit:e=>events.push(e)});
+    t.after(()=>service.close());
+    let opened=false;
+    service.ssh._openClient=()=>{opened=true;throw Error('unexpected connection');};
+    service.connect('one',{expectedTarget:{...current},passphrase:'one-use-fixture'});
+    current={...current,...change};await turn();await turn();
+    assert.equal(opened,false,JSON.stringify(change));assert.equal(events.at(-1).code,'TARGET_CHANGED');
+    assert.doesNotMatch(JSON.stringify(events),/one-use-fixture/);
+  }
+});

@@ -20,8 +20,12 @@ const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const lockKey = value => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
 
+class SharedSessionError extends Error {}
+function sharedReadMessage(error) {
+  return error instanceof SharedSessionError ? error.message : '공유 목록을 읽을 수 없습니다. 파일을 확인하세요.';
+}
 function failure(message, code = 'ERR_SHARED_VALIDATION') {
-  return Object.assign(new Error(message), { code });
+  return Object.assign(new SharedSessionError(message), { code });
 }
 
 function plain(input, label) {
@@ -143,7 +147,7 @@ async function readBounded(filename, maximum = MAX_FILE_BYTES, optional = false,
       const bytes = Buffer.concat(chunks, total);
       return { bytes, stamp: `${after.dev}:${after.ino}:${after.size}:${after.mtimeMs}:${after.ctimeMs}:${digest(bytes)}` };
     } catch (error) {
-      if (error.code?.startsWith('ERR_SHARED_')) throw error;
+      if (error instanceof SharedSessionError) throw error;
       // Filesystem and JSON errors can quote file contents or machine paths.
       if (['EACCES', 'EPERM'].includes(error.code)) throw failure('공유 파일에 접근할 수 없습니다. 읽기 권한을 확인하세요.', 'ERR_SHARED_READ');
       throw failure('공유 파일을 읽을 수 없습니다. 파일 위치와 네트워크 연결을 확인하세요.', 'ERR_SHARED_READ');
@@ -253,6 +257,12 @@ async function readCatalog(filename) {
   return parseCatalog(parseJSON(loaded.bytes));
 }
 
+function sharedWriteError(error) {
+  const code = ['ENOSPC','EDQUOT'].includes(error?.code) ? 'ERR_SHARED_WRITE_SPACE'
+    : ['EACCES','EPERM','EROFS'].includes(error?.code) ? 'ERR_SHARED_WRITE_ACCESS' : 'ERR_SHARED_WRITE';
+  return failure('공유 데이터를 저장하지 못했습니다. 기존 파일은 보존했습니다.', code);
+}
+
 // Always rename a completed same-directory file. Never unlink the destination
 // to work around Windows/SMB rename errors; failure must leave it intact.
 async function atomicWrite(filename, bytes, verify, { preserveTemporary = false, signal } = {}) {
@@ -274,8 +284,8 @@ async function atomicWrite(filename, bytes, verify, { preserveTemporary = false,
     signal?.throwIfAborted();
     await fs.promises.rename(temporary, filename);
   } catch (error) {
-    if (error.code?.startsWith('ERR_SHARED_')) throw error;
-    throw failure('공유 데이터를 저장하지 못했습니다. 기존 파일은 보존했습니다.', 'ERR_SHARED_WRITE');
+    if (error instanceof SharedSessionError) throw error;
+    throw sharedWriteError(error);
   } finally {
     if (handle) await handle.close().catch(() => {});
     if (created && !preserveTemporary) await fs.promises.unlink(temporary).catch(() => {});
@@ -361,7 +371,7 @@ class SharedSessions {
         try {
           if (result.status === 'rejected') throw result.reason;
           this.#apply(source, result.value);
-        } catch (error) { source.status = 'error'; source.error = error.message; }
+        } catch (error) { source.status = 'error'; source.error = sharedReadMessage(error); }
       });
       this.#initialized = true;
       return this.listSources();
@@ -406,7 +416,8 @@ class SharedSessions {
 
   async #persist(sources) {
     const bytes = Buffer.from(`${JSON.stringify({ version: 1, sources: sources.map(({ id, name, path }) => ({ id, name, path })) }, null, 2)}\n`);
-    await fs.promises.mkdir(this.root, { recursive: true, mode: 0o700 });
+    try { await fs.promises.mkdir(this.root, { recursive: true, mode: 0o700 }); }
+    catch (error) { throw sharedWriteError(error); }
     await atomicWrite(this.filePath, bytes, async () => {
       const current = await readBounded(this.filePath, MAX_SUBSCRIPTION_BYTES, true, false);
       if (current?.stamp !== this.#stamp) throw failure('공유 구독 설정이 다른 작업에서 변경되었습니다. 다시 초기화해 주세요.', 'ERR_SHARED_CHANGED');
@@ -444,7 +455,7 @@ class SharedSessions {
         this.#apply(source, catalog);
         return publicSource(source);
       } catch (error) {
-        source.status = 'error'; source.error = error.message;
+        source.status = 'error'; source.error = sharedReadMessage(error);
         throw error;
       }
     });
