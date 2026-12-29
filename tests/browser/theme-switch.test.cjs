@@ -760,6 +760,9 @@ test('hidden DOM output reaches ACK without zero-width measurement and repaints 
     await tab(p, profile.name).waitFor();
   }
   const name = fixture.profiles[0].name;
+  await tab(p, name).click();
+  assert.equal((await p.evaluate(() => sessionDockTest.options())).scrollback, 1000);
+  await tab(p, fixture.profiles[1].name).click();
   const pane = p.locator(`.terminal-pane[data-connection-id="demo-${name}"]`);
   await pane.waitFor({ state: 'hidden' });
   const count = await pane.evaluate((element, name) => {
@@ -774,14 +777,18 @@ test('hidden DOM output reaches ACK without zero-width measurement and repaints 
       }
     });
     sessionDock.acknowledgeOutput = (id, n) => { if (id === 'demo-' + name) window.lastAck = n; };
-    for (let i = 0; i < 8; i++) demoIPC.send(name, 'router 장비 123\r\n'.repeat(256) + '한글완료\r\n');
+    for (let i = 0; i < 8; i++) demoIPC.send(name, (i === 0 ? '보관시작\r\n' : '') + 'router 장비 123\r\n'.repeat(256) + '한글완료\r\n');
     return probes.length;
   }, name);
   assert.ok(count);
   await p.waitForFunction(() => window.lastAck === 8);
   await steady(p);
   assert.equal(await p.evaluate(() => window.zeroWidths), 0);
+  const history = await p.evaluate(name => sessionDockTest.text('demo-' + name, 3000), name);
+  assert.ok(history.includes('보관시작'));
+  assert.equal((history.match(/router 장비 123/g) || []).length, 2048);
   await tab(p, name).click();
+  assert.equal((await p.evaluate(() => sessionDockTest.options())).scrollback, 2250);
   await pane.locator('.xterm-rows').filter({ hasText: '한글완료' }).waitFor();
 });
 

@@ -465,7 +465,7 @@
     },
     {
       "path": "src/lib/terminal-appearance.cjs",
-      "sha256": "f3a2bfbbffcc6582fb8f4dd9a62ef00c46d09b44dd1a7f35c83458e57ffff83f"
+      "sha256": "5916c2863a3051c864e9835744ab6bba706d7f65a95700ba88249a6f59c1c935"
     },
     {
       "path": "src/lib/terminal-encoding.cjs",
@@ -828,7 +828,7 @@
     },
     {
       "path": "tests/browser/theme-switch.test.cjs",
-      "sha256": "51686bc91e706f152f2ddaed849853dfd011adb761c2117bebfb6a46676afa4a"
+      "sha256": "a4ce738d68592456d21dc3599d47e076caf3e11e1df60dc3f3a700bd250f8332"
     },
     {
       "path": "tests/browser/unslop-terminal-colors.test.cjs",

@@ -50,6 +50,32 @@ function createScrollbackController(terminal, onLimit = () => {}) {
   const MAX = 4294967295, originalScroll = service.scroll, originalResize = service.resize;
   let automatic = false, warned = false, blocked = false;
   function warn() { if (!warned) { warned = true; onLimit(); } }
+  function growOption(target) {
+    const element = terminal.element;
+    const renderer = terminal._core?._renderService?._renderer?.value;
+    const hidden = element && (!element.getClientRects().length || !element.getBoundingClientRect().width);
+    if (!hidden || !renderer?._rowFactory || typeof renderer._handleOptionsChanged !== 'function') {
+      terminal.options.scrollback = target;
+      return;
+    }
+    // Scrollback does not affect DOM styling. xterm 6 nevertheless measures a
+    // glyph on every option event, which must not happen under display:none.
+    // Keep the event for the buffer and other listeners, suppress only this
+    // renderer update, and preserve any pre-existing own method.
+    const own = Object.getOwnPropertyDescriptor(renderer, '_handleOptionsChanged');
+    const update = renderer._handleOptionsChanged;
+    const before = { ...terminal.options };
+    renderer._handleOptionsChanged = function (...args) {
+      if (Object.keys(before).some(key => key !== 'scrollback' && before[key] !== terminal.options[key])) {
+        return update.apply(this, args);
+      }
+    };
+    try { terminal.options.scrollback = target; }
+    finally {
+      if (own) Object.defineProperty(renderer, '_handleOptionsChanged', own);
+      else delete renderer._handleOptionsChanged;
+    }
+  }
   function ensure(required, rows) {
     const maxHistory = MAX - Math.max(service.rows, rows);
     const needed = Math.max(0, required - Math.min(service.rows, rows));
@@ -65,7 +91,7 @@ function createScrollbackController(terminal, onLimit = () => {}) {
       // listener exceptions, so allocation inside its option handler cannot
       // be recovered reliably by the caller.
       service.buffers.normal.lines.maxLength = target + service.rows;
-      terminal.options.scrollback = target;
+      growOption(target);
     } catch (error) {
       blocked = true; warn();
     }
