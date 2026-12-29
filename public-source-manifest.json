@@ -549,7 +549,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "d9487432c4ca3dc913b9c5c44eec870100f842a2e4c6d11494db290de290b6c6"
+      "sha256": "999adb0888d961189d05b7550870a967aa3ad3cbf5fc174eb4f6c53bff398ac8"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -577,7 +577,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "494394c76c8de30215336563aa3fa9c06df62f55fe4ec85a2e41b05c7663b9dd"
+      "sha256": "0faeca162f0ba4c3204d1dd0d1c96935eafebf5c6b161560cab1663ea2d96c03"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -593,7 +593,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "e1c11ca201131c46b7a1589c1bbeacada409387aee8ec220cd68753392af5fbd"
+      "sha256": "0d21d0a3f8105b771ae0a20b20406178d8d57df9c08e7a500042dd13ea1a65ae"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",
@@ -725,7 +725,7 @@
     },
     {
       "path": "src/renderer/unslop-polish.css",
-      "sha256": "14d690510517b0e21c0a46fcb2ef1c4adf4ea1944e83cfaf3c972ae0e74cca0b"
+      "sha256": "e59d815a8f924eca68881242fc1cb13a2a44ea9c1e72fb9456ceb9871dcd4abe"
     },
     {
       "path": "src/renderer/update-error-feedback.cjs",

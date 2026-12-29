@@ -39,6 +39,7 @@
     </nav>
 
     <form id="connection-bar" class="connection-bar" aria-label="빠른 연결 주소 바">
+      <button type="button" class="secondary-button small" id="sftp-sessions" aria-controls="session-sidebar"><span class="sessions-hide">세션 접기</span><span class="sessions-show">세션 펼치기</span></button>
       <span class="connection-bar-label" aria-hidden="true"><span data-icon="terminal"></span><span class="connection-bar-caption">빠른 연결</span></span>
       <div class="connection-field"><select id="connection-protocol" aria-label="빠른 연결 프로토콜" title="자동: 주소와 포트로 방식 선택 · SSH 포트 거부 또는 Telnet 감지 시 확인 후 전환"><option value="auto">자동</option><option value="ssh">SSH</option><option value="telnet">Telnet</option></select>
       <div class="connection-address-wrap"><span class="address-icon" aria-hidden="true" data-icon="search"></span><input id="connection-address" aria-label="빠른 연결 주소" placeholder="장비 이름 검색 또는 주소 입력" autocomplete="off" spellcheck="false" maxlength="1024" role="combobox" aria-autocomplete="list" aria-controls="address-options" aria-expanded="false"><kbd>Enter</kbd><div id="address-suggestions" class="address-suggestions hidden"><div id="address-options" role="listbox" tabindex="-1" aria-label="일치하는 등록 세션"></div><div id="address-match-status" class="address-match-status" role="status"></div></div></div>

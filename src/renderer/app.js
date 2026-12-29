@@ -2929,6 +2929,12 @@ function syncCommandPrivacy(){
 function updateCommandTargetLabel(){
   const scope=$('command-target').value,c=state.emptyWorkspace?null:state.connections.get(state.active),label=$('command-target-label');
   const sensitive=isSensitiveConnection(c)||commandInputSensitive,broadcast=!sensitive&&scope!=='active',targets=broadcast?commandTargets(scope):[],count=targets.length;
+  const picker = $('command-target'), activeOption = picker.querySelector('option[value="active"]');
+  const device = state.split && c?.status === 'connected' ? c.name : '';
+  const current = device ? `현재 · ${device}` : '현재 세션';
+  if (activeOption.textContent !== current) activeOption.textContent = current;
+  picker.classList.toggle('named-target', !!device && scope === 'active');
+  picker.title = device && scope === 'active' ? `현재 세션 · ${device}` : picker.selectedOptions[0]?.textContent || '';
   const scopeName = { split: '분할', all: '전체', selected: '선택 탭' }[scope];
   const short = sensitive ? '민감 입력 · 현재 세션만' : broadcast ?
     count ? `${scopeName} ${count}개 · 확인 후 전송` : `${scopeName} 연결 없음` : '현재 세션으로 전송';
@@ -3700,6 +3706,7 @@ $('session-sidebar').addEventListener('keydown', event => {
   restoreWorkFocus($('compact-sessions'));
 });
 listen('compact-sessions', toggleSidebar);
+listen('sftp-sessions', toggleSidebar);
 function toggleSidebar(event) {
   if (compactSessions()) {
     document.body.classList.remove('terminal-focus-mode');
