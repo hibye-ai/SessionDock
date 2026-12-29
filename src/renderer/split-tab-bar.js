@@ -177,7 +177,7 @@ function tabView(connection, id, tabVisualState) {
     .filter(value => typeof value === 'string').flatMap(value => value.split(/\s+/)).filter(value => /^[a-z0-9_-]+$/i.test(value)));
   if (view.commandSelected ?? connection.commandSelected) classes.add('command-selected');
   if (view.automationRunning ?? connection.automationRunning) classes.add('automation-running');
-  return { name, classes: [...classes], statusLabel: view.statusLabel ?? view.stateLabel ?? view.label,
+  return { name, classes: [...classes],
     title: view.title ?? name, ariaLabel: view.ariaLabel ?? name };
 }
 
@@ -201,10 +201,6 @@ function makeTab(doc, options, state, connection, id, groupId, split, view) {
   const mark = doc.createElement('span'); mark.className = 'tab-group-mark'; mark.textContent = '✓';
   mark.setAttribute('aria-hidden', 'true'); mark.title = '명령 전송 그룹에 선택됨';
   tab.append(dot, label, mark);
-  if (view.statusLabel) {
-    const status = doc.createElement('span'); status.className = 'tab-state-label'; status.textContent = view.statusLabel;
-    tab.append(status);
-  }
   const close = doc.createElement('span'); close.className = 'tab-close'; close.title = '탭 닫기';
   close.setAttribute('role', 'button');
   close.setAttribute('aria-label', view.name + ' 탭 닫기');

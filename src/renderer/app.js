@@ -701,6 +701,7 @@ function applySettings() {
     const saved = !connection.profile.temporary && sessionById(connection.sessionId);
     const profile = saved ? { ...connection.profile, ...Object.fromEntries(SESSION_APPEARANCE_KEYS.map(key => [key, saved[key]])) } : connection.profile;
     connection.terminal.options = { ...terminalAppearance(state.settings, profile), ...(connection.fontZoomSize?{fontSize:connection.fontZoomSize}:{}) };
+    connection.pane.classList.toggle('regular-output', connection.terminal.options.fontWeight === 'normal');
     connection.compatibility?.update({sessionKeymap:saved?saved.keymap:connection.profile.keymap,globalKeymap:state.settings.keymap||[],protocol:connection.protocol||'ssh',ctrlArrowMode:(saved||connection.profile).ctrlArrowMode});
     connection.semantic.configure(terminalSettings, state.semanticBackground); connection.gutter.configure({...state.settings,...connection.gutterOverrides});
   }
@@ -1841,6 +1842,7 @@ function createTerminal(id, session, logLoss) {
   heading.append(el('span', 'tiny-dot'), el('span', 'pane-title', session.name), meta, actions);
   const mount = el('div', 'terminal-mount'), body = el('div', 'terminal-body'), gutter = el('div', 'terminal-gutter hidden'); gutter.setAttribute('aria-hidden', 'true'); body.append(gutter, mount); pane.append(heading, body);
   const terminal = new Terminal({ ...terminalAppearance(state.settings,session), theme: state.terminalTheme, allowTransparency: true, allowProposedApi: true, convertEol: false, minimumContrastRatio: terminalContrast(state.settings), screenReaderMode: false });
+  pane.classList.toggle('regular-output', terminal.options.fontWeight === 'normal');
   const fit = new FitAddon(), search = new TerminalSearch(); terminal.loadAddon(fit); terminal.loadAddon(search); $('terminal-panes').append(pane); terminal.open(mount);
   const record = { id, sessionId: session.id, profile: { ...session }, protocol:session.protocol||'ssh', name: session.name, host: session.host, port:session.port, username:session.username, status: 'connecting', terminal, fit, search, pane, mount, logging: false, overlay: null, reconnectTimer: null, manualDisconnect: false, reconnecting: false, everConnected: false, telnetFallback: false };
   applyLogLoss(record, logLoss);
@@ -1967,7 +1969,7 @@ function createTerminal(id, session, logLoss) {
     if (state.settings.rightClickAction === 'paste' && !event.shiftKey) { pasteClipboard(record).catch(showError); return; }
     showTerminalMenu(event, record);
   });
-  terminal.writeln(`\x1b[90m${session.protocol==='telnet'?'Telnet':'SSH2'} · ${session.username?`${session.username}@`:''}${session.host}:${session.port} 연결 시작\x1b[0m\r\n`);
+  terminal.writeln(`\x1b[90m${session.protocol==='telnet'?'Telnet':'SSH2'} · ${session.username?`${session.username}@`:''}${session.host}:${session.port}\x1b[0m\r\n`);
   record.observer = new ResizeObserver(() => scheduleFit()); record.observer.observe(mount);
 }
 async function pasteTerminal(record, text, isCurrent = () => true) {
@@ -2160,11 +2162,9 @@ function renderTabs() {
     tabVisualState(c) {
       const visual = tabVisualState(c);
       syncPaneHeading(c);
-      const showState = !['connected', 'disconnected'].includes(c.status) && !(c.status === 'error' && !c.authCancelled);
       return {
         key: visual.key,
         name: c.name,
-        statusLabel: showState ? visual.label : '',
         title: tabTitleText(c, visual),
         ariaLabel: `${c.name} · ${visual.label}`,
         commandSelected: !!c.commandSelected,
@@ -2370,14 +2370,13 @@ function updateStatus() {
   logButton.setAttribute('aria-busy',String(!!c?.logRequest));
   logButton.textContent=logLabel;
   logButton.title=[logLabel,c?.logging&&c.logPath,logNote].filter(Boolean).join('\n');
-  const names={connected:'연결됨',connecting:'연결 중',disconnected:'연결 종료',error:c?.authCancelled?'연결 취소':'연결 실패'};
   const healthy=!c||(c.status==='connected'&&!c.receivePaused&&!c.reconnecting&&!c.reconnectOperation&&!c.reconnectTimer);
-  let status=c?`${names[c.status]||'연결 중'} · ${c.username?`${c.username}@`:''}${c.host}`:'';
-  if(c?.status==='connecting'&&c.authState){const phases={'transport-ready':'서버 연결됨','host-key':'서버 키 확인','credential-await':'인증 대기',authenticating:'인증 중',ready:'연결 준비 중'};if(Object.hasOwn(phases,c.authState))status=`${phases[c.authState]} · ${c.host}`;}
+  let status = c ? tabVisualState(c).label : '';
   if(c?.receivePaused&&c.status==='connected')status='출력 처리 대기 · 연결 유지';
   if(c?.reconnectTimer)status='재접속 대기';else if((c?.reconnecting||c?.reconnectOperation)&&!(c.status==='connecting'&&c.authState&&['transport-ready','host-key','credential-await','authenticating','ready'].includes(c.authState)))status='재접속 중';
   if(c?.disconnectReason&&(!healthy))status+=` · ${c.disconnectReason}`;
-  $('status-text').textContent=status;$('status-text').title=status;
+  $('status-text').textContent = status;
+  $('status-text').title = c ? `${status}\n${c.username ? c.username + '@' : ''}${c.host}` : '';
   $('status-text').classList.toggle('hidden',healthy);$('status-dot').classList.toggle('hidden',healthy);$('status-detail').classList.toggle('hidden',healthy);$('status-dot').dataset.status=c?.status||'';
   const encoding=(c?.profile.encoding||'utf-8').toUpperCase();
   $('status-terminal').classList.toggle('hidden',!c);
@@ -3865,6 +3864,7 @@ async function reconnectTerminal(c, { automatic = false } = {}) {
     c.pane.dataset.connectionId = result.id; syncPaneHeading(c);
     c.overlay?.remove(); c.overlay = null;
     c.terminal.options = terminalAppearance(state.settings,profile);
+    c.pane.classList.toggle('regular-output', c.terminal.options.fontWeight === 'normal');
     // Cancel unfinished escapes, leave the alternate buffer, release mouse
     // tracking and perform a local DECSTR before any new remote output.
     // A full xterm reset would also erase the user's scrollback.
@@ -4227,7 +4227,7 @@ $('empty-workspace').addEventListener('dragover',event=>{if(!canDropSession(even
 $('empty-workspace').addEventListener('dragleave',event=>{if(!$('empty-workspace').contains(event.relatedTarget))$('empty-workspace').classList.remove('session-drop-target');});
 $('empty-workspace').addEventListener('drop',event=>{if(!canDropSession(event))return;event.preventDefault();const id=state.treeConnectionDrag;endTreeDrag();connectSession(id).catch(showError);});
 $('tabs').addEventListener('scroll', updateTabControls);
-listen('status-detail',()=>message('연결 상태',[$('status-text').textContent,$('status-protocol').title].filter(Boolean).join('\n')));
+listen('status-detail',()=>message('연결 상태',[$('status-text').title,$('status-protocol').title].filter(Boolean).join('\n')));
 $('tabs').addEventListener('keydown', handleTabKey);
 let tabRevealRaf = 0;
 new ResizeObserver(() => {

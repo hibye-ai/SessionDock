@@ -20,6 +20,11 @@
   <link rel="stylesheet" href="./unslop-polish.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs><filter id="light-terminal-ink" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feComponentTransfer><feFuncA type="table" tableValues="0 .34 .61 .83 1"/></feComponentTransfer>
+    </filter></defs>
+  </svg>
   <div id="app">
     <header class="titlebar">
       <div class="brand"><span data-icon="terminal"></span><span>SessionDock — <span id="workspace-name">시작</span></span></div>

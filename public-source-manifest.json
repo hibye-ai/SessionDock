@@ -549,7 +549,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "999adb0888d961189d05b7550870a967aa3ad3cbf5fc174eb4f6c53bff398ac8"
+      "sha256": "4c7fe7303d7e68e2e7719209ff6d8c3082fc54d8feaa276b83d2f7b9415bffef"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -577,7 +577,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "0faeca162f0ba4c3204d1dd0d1c96935eafebf5c6b161560cab1663ea2d96c03"
+      "sha256": "7b28d388d8ecc9ffa67209cc1a0b97b40066affc9ee704537e1af2a13b684a1f"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -593,7 +593,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "0d21d0a3f8105b771ae0a20b20406178d8d57df9c08e7a500042dd13ea1a65ae"
+      "sha256": "3c5b8f4993f233f9c5fb994803e555337001e6e3df2362cc887e961c880cef7d"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",
@@ -641,7 +641,7 @@
     },
     {
       "path": "src/renderer/split-tab-bar.js",
-      "sha256": "907249022c9e1d702defe34f3f4e921ad03d60a65a2d29acbfdbaa60a40b2aaf"
+      "sha256": "755996bb89f6faaf810eb4c54f5fb1f66c630dce2db71254e923096c2a05b1c4"
     },
     {
       "path": "src/renderer/split-tabs.cjs",
@@ -653,7 +653,7 @@
     },
     {
       "path": "src/renderer/terminal-colors.cjs",
-      "sha256": "fb8809230219ed9945a9e7725da2edbd90d9765fd13c31da59457b7818a10a11"
+      "sha256": "19e320a5284de11f9f4e63e44700d9fed7e49b298f29c11a9279a8b58c2efc29"
     },
     {
       "path": "src/renderer/terminal-compatibility.cjs",
@@ -725,7 +725,7 @@
     },
     {
       "path": "src/renderer/unslop-polish.css",
-      "sha256": "e59d815a8f924eca68881242fc1cb13a2a44ea9c1e72fb9456ceb9871dcd4abe"
+      "sha256": "0f2e8446d946f642e3ce680c13a334c5384a81b1330fd8f874c8b8cb08563a0c"
     },
     {
       "path": "src/renderer/update-error-feedback.cjs",
@@ -947,7 +947,7 @@
     },
     {
       "path": "tests/split-tab-ui.test.cjs",
-      "sha256": "6e9ca8a13a06728c4b18a8880297d60e07eb0a0e661dfa3aedc672a93271d285"
+      "sha256": "2eb91f3ee22ee4a501bc424fac3577f649bb2ad3dbc0c50476e2e852fa87e32f"
     },
     {
       "path": "tests/split-tabs-model.test.cjs",
@@ -1034,7 +1034,7 @@
     },
     {
       "path": "src/renderer/classic-palettes.cjs",
-      "sha256": "c09d8097f66a3411f49a77b8ee7d2ef28987bb708e6b46a3e2c072218249ed93"
+      "sha256": "1c6bd958efd1bb2d4cbbf9b0e6e2266a7c635dba55848fbc8d0d2a5d0d57bb77"
     },
     {
       "path": "src/lib/sftp-upload.cjs",

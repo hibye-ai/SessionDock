@@ -317,7 +317,6 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 #tabs .terminal-tab.auth-waiting > .tiny-dot { border-color: var(--accent); }
 #tabs .terminal-tab.disconnected > .tiny-dot { border-color: var(--subtle); }
 #tabs .terminal-tab.error > .tiny-dot { border-color: var(--danger); }
-.tab-state-label { flex: 0 0 auto; color: var(--muted); font-size: 10px; white-space: nowrap; }
 .terminal-tab.disconnected .tab-label { color: var(--subtle); }
 /* Send-group membership (Ctrl+click) is amber and on the bottom edge, distinct
    from the teal top edge of the focused tab. */

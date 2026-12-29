@@ -9,10 +9,10 @@ function colorPreset(settings = {}) {
   const mode = colorMode(settings), brightness = settings.theme === 'light' ? 'light' : 'dark';
   const preset = PRESETS[mode][brightness];
   if (mode !== 'wind' || settings.terminalTransparency || !Object.hasOwn(palettes, settings.uiTheme)) return preset;
-  const [background,foreground,cursor,secondary,selectionBackground] =
+  const [background,foreground,cursor,secondary,selectionBackground,ansiBackground = background] =
     palettes[settings.uiTheme][brightness].split(' ').map(hex => '#' + hex);
   const theme = { ...preset.theme, background, foreground, cursor, cursorAccent:background, selectionBackground };
-  const readable = color => readableColor(color, background, standardContrast(settings));
+  const readable = color => readableColor(color, ansiBackground, standardContrast(settings));
   const tint = (color, target, amount) => '#' + color.slice(1).match(/../g).map((byte,i) =>
     Math.round(parseInt(byte,16)*(1-amount) + parseInt(target.slice(1+2*i,3+2*i),16)*amount).toString(16).padStart(2,'0')).join('');
   // Reserve the full accent for the cursor and UI. Soften only our default

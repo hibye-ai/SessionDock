@@ -160,7 +160,7 @@ test('standalone tab stays a direct child; split tabs preserve status, selection
   assert.equal(tab('a').getAttribute('role'), 'tab');
   assert.equal(tab('a').getAttribute('aria-label'), '단독');
   assert.equal(tab('a').classList.contains('auth-waiting'), true);
-  assert.equal(tab('a').querySelector('.tab-state-label').textContent, '인증 대기');
+  assert.equal(tab('a').querySelector('.tab-state-label'), null);
   assert.equal(group.dataset.groupId, 'pair');
   assert.equal(group.dataset.splitAxis, 'rows');
   assert.equal(group.getAttribute('role'), 'group');
