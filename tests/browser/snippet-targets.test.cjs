@@ -526,7 +526,10 @@ for (const empty of [true, false]) test('compact startup keeps quick connect and
         const main=document.getElementById('empty-workspace');
         if(main.scrollHeight>main.clientHeight+1||main.scrollWidth>main.clientWidth+1)issues.push('intro');
         if(document.getElementById('empty-workspace-title').clientHeight>23)issues.push('title');
-        for(const node of document.querySelectorAll('#connection-bar button,#connection-protocol,#empty-create-session:not(.hidden)')){
+        // This control is available only while the SSH file panel is open.
+        const sessions=document.getElementById('sftp-sessions');
+        if(!sessions || getComputedStyle(sessions).display!=='none')issues.push('sftp-sessions');
+        for(const node of document.querySelectorAll('#connection-bar button:not(#sftp-sessions),#connection-protocol,#empty-create-session:not(.hidden)')){
           const r=node.getBoundingClientRect(); if(!node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))issues.push(node.id);
         }
         return issues;

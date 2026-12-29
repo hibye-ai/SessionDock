@@ -812,7 +812,7 @@
     },
     {
       "path": "tests/browser/snippet-targets.test.cjs",
-      "sha256": "facdcc1ade520b513c59dd35d7fae0854f53e9c01cfe814414c0ae3ef722721e"
+      "sha256": "837e0f52db84b11c7afda8809620436af3d93a1f3a114c63202b5a0b1d997693"
     },
     {
       "path": "tests/browser/split-tabs.test.cjs",
