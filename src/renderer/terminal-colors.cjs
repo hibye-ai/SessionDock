@@ -8,7 +8,14 @@ const palettes = require('./classic-palettes.cjs');
 function colorPreset(settings = {}) {
   const mode = colorMode(settings), brightness = settings.theme === 'light' ? 'light' : 'dark';
   const preset = PRESETS[mode][brightness];
-  if (mode !== 'wind' || settings.terminalTransparency || !Object.hasOwn(palettes, settings.uiTheme)) return preset;
+  if (settings.terminalTransparency) return preset;
+  if (mode === 'securecrt') {
+    const theme = { ...preset.theme };
+    if (brightness === 'dark') { theme.blue = '#7676dd'; theme.brightBlack = '#a5a5a5'; }
+    else { theme.white = '#3a3a3a'; theme.brightWhite = '#555555'; }
+    return { ...preset, theme: selectionTheme(theme, brightness) };
+  }
+  if (!Object.hasOwn(palettes, settings.uiTheme)) return preset;
   const [background,foreground,cursor,secondary,selectionBackground,ansiBackground = background] =
     palettes[settings.uiTheme][brightness].split(' ').map(hex => '#' + hex);
   const theme = { ...preset.theme, background, foreground, cursor, cursorAccent:background, selectionBackground };
@@ -23,12 +30,29 @@ function colorPreset(settings = {}) {
     const tone = tint(theme[key], key.startsWith('bright') ? secondary : emphasis, .12);
     theme[key] = /black|white/i.test(key) ? tone : readable(tint(tone, foreground, .16));
   }
+  if (brightness === 'dark') {
+    theme.black = readableColor('#899795', background, 5.4);
+    theme.brightBlack = readableColor('#b5c4c3', background, 7);
+    if (settings.uiTheme === 'graphite-teal') theme.red = readableColor(theme.red, background, 5);
+  } else {
+    if (['graphite-teal', 'cobalt', 'sage', 'plum', 'neon'].includes(settings.uiTheme)) {
+      theme.cyan = readableColor('#00645b', background, 7.5);
+    }
+    if (settings.uiTheme === 'amber') theme.brightBlue = readableColor('#145091', background, 7.5);
+    if (settings.uiTheme === 'ice') { theme.white = '#383f45'; theme.brightWhite = '#555e66'; }
+  }
   const semantic = { ...preset.semantic, prompt:emphasis, command:foreground, number:secondary,
     address:emphasis, path:secondary, string:secondary, info:theme.brightBlue };
   for (const key of ['option', 'permissions', 'boolean', 'sign', 'debug']) {
     semantic[key] = tint(semantic[key], foreground, .2);
   }
-  return { theme, semantic };
+  return { theme: selectionTheme(theme, brightness), semantic };
+}
+function selectionTheme(theme, brightness) {
+  const selectionForeground = brightness === 'light' ? '#ffffff' : '#000000';
+  const againstBackground = readableColor(theme.selectionBackground, theme.background, 3.5);
+  const selectionBackground = readableColor(againstBackground, selectionForeground, 4.6);
+  return { ...theme, selectionBackground, selectionForeground };
 }
 function terminalTheme(settings = {}) { return { ...colorPreset(settings).theme }; }
 function standardContrast(settings) { return settings.theme === 'light' ? 7 : 4.5; }

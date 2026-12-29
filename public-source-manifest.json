@@ -549,7 +549,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "4c7fe7303d7e68e2e7719209ff6d8c3082fc54d8feaa276b83d2f7b9415bffef"
+      "sha256": "47026bf18f08022616d5fc9a54a659b616a3e5539c8a157808afa7e0e624b22d"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -653,7 +653,7 @@
     },
     {
       "path": "src/renderer/terminal-colors.cjs",
-      "sha256": "19e320a5284de11f9f4e63e44700d9fed7e49b298f29c11a9279a8b58c2efc29"
+      "sha256": "06342a8bcf0513c562a58a893a90da64d25916071bfe9f2c231af58b0af968d2"
     },
     {
       "path": "src/renderer/terminal-compatibility.cjs",

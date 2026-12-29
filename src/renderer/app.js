@@ -623,8 +623,27 @@ function updateTerminalDecorations(settings, surface, managedOpaque) {
   const body = document.body, light = settings.theme === 'light';
   const accent = opaqueHex(getComputedStyle(body).getPropertyValue('--accent')) ?? (light ? '#414fc4' : '#a6b9ff');
   const selection = opaqueHex(surface.theme.selectionBackground ?? '') ?? background;
-  body.style.setProperty('--sd-find-match', readableColor(light ? '#535c6d' : '#a7b2c2', background, 4.5));
-  body.style.setProperty('--sd-find-current', readableColor(readableColor(accent, background, 4.5), selection, 4.5));
+  if (settings.terminalTransparency) {
+    body.style.setProperty('--sd-find-match', readableColor(light ? '#535c6d' : '#a7b2c2', background, 4.5));
+    body.style.setProperty('--sd-find-current', readableColor(readableColor(accent, background, 4.5), selection, 4.5));
+    return;
+  }
+  const luminance = color => color.slice(1).match(/../g).map(channel => parseInt(channel, 16) / 255)
+    .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4)
+    .reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0);
+  const backgrounds = [luminance(background), luminance(selection)];
+  const searchColor = color => {
+    const rgb = color.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+    const target = light ? 0 : 255;
+    for (let step = 0; step <= 255; step++) {
+      const candidate = '#' + rgb.map(channel => Math.round(channel + (target - channel) * step / 255).toString(16).padStart(2, '0')).join('');
+      const value = luminance(candidate);
+      if (backgrounds.every(bg => (Math.max(value, bg) + .05) / (Math.min(value, bg) + .05) >= 3)) return candidate;
+    }
+    return light ? '#000000' : '#ffffff';
+  };
+  body.style.setProperty('--sd-find-match', searchColor(light ? '#535c6d' : '#a7b2c2'));
+  body.style.setProperty('--sd-find-current', searchColor(accent));
 }
 // xterm 6 snapshots the original color objects by reference. OSC 4/10/11/12
 // replace individual objects, even if the requested RGB equals the default.
