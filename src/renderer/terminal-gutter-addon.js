@@ -64,7 +64,7 @@ function GutterAddressedRow(params, terminal) {
 export class TerminalGutterAddon {
   constructor(element, settings, { onModeChange } = {}) {
     this.element = element;
-    this.ranges = new TimestampRanges({ maxRanges: 4096 });
+    this.ranges = new TimestampRanges({ maxRanges: 4096, maxRetainedRows: Infinity, maxRetainedRanges: Infinity });
     this.listeners = [];
     this.rows = [];
     this.revision = 0;
@@ -212,12 +212,22 @@ export class TerminalGutterAddon {
       this.trimListener?.dispose();
       this.insertListener?.dispose();
       this.deleteListener?.dispose();
+      this.resizeListener?.dispose();
       this.boundLines = lines;
+      this.resizeListener = adapter?.onNormalResize(() => { this.reflowEvents = []; }, () => {
+        this.flushReflow();
+        this.reflowEvents = null;
+        const row = adapter.normalCursorRow();
+        if (row != null && this.terminal.buffer.active.type === 'normal' && this.lastAbsolute != null)
+          this.lastAbsolute = this.trimmedRows + row;
+        else if (row != null && this.altEntryRow !== undefined) this.altEntryRow = this.trimmedRows + row;
+      });
       // A replaced buffer object keeps its scrollback contents, so the absolute
       // origin does not restart: resetting `trimmedRows` to 0 shifted every
       // recorded range and made the history resolve to the wrong rows.
       this.lastAbsolute = null;
       this.trimListener = adapter?.onTrim(amount => {
+        this.flushReflow();
         this.trimmedRows += amount;
         this.revision++;
         // Ranges are absolute, so a trim only retires rows that fell off the top
@@ -227,18 +237,28 @@ export class TerminalGutterAddon {
       });
       this.insertListener = adapter?.onInsert?.(({ index, amount }) => {
         this.structureDirty = true;
+        if (this.reflowEvents) { this.reflowEvents.push({ index, amount }); return; }
         this.ranges.shift(this.trimmedRows + index, amount);
         this.revision++;
         this.schedule();
       });
       this.deleteListener = adapter?.onDelete?.(({ index, amount }) => {
         this.structureDirty = true;
+        if (this.reflowEvents) { this.reflowEvents.push({ index, amount: -amount }); return; }
         this.ranges.shift(this.trimmedRows + index, -amount);
         this.revision++;
         this.schedule();
       });
     }
     return lines;
+  }
+
+  flushReflow() {
+    if (!this.reflowEvents?.length) return;
+    this.ranges.reflow(this.reflowEvents, this.trimmedRows);
+    this.reflowEvents.length = 0;
+    this.revision++;
+    this.schedule();
   }
 
   // Records rows that a redraw repainted, so their receive time is this batch's
@@ -564,7 +584,9 @@ export class TerminalGutterAddon {
     const gutterSize = Math.min(16, fontSize);
     const cellHeight = cell?.height || fontSize * 1.2 * terminal.options.lineHeight;
     this.cellHeight = cellHeight;
-    const digits = Math.max(4, String(normal.length).length);
+    // Keep the terminal's columns stable as output crosses a digit boundary.
+    // Larger numbers are compressed within this same column below.
+    const digits = 7;
     const numberChars = this.lineNumbers ? digits + 1 : 0;
     const glyph = cell?.width ? Math.max(1, cell.width - (terminal.options.letterSpacing || 0)) : 0;
     const mode = this.timestamps
@@ -630,7 +652,11 @@ export class TerminalGutterAddon {
           const node = document.createElement('div');
           node.className = 'terminal-gutter-row';
           entry = { node, top: null, height: null, lineHeight: null, bufferRow: null };
-          if (this.lineNumbers) { entry.number = document.createElement('span'); entry.number.className = 'gutter-number'; node.append(entry.number); }
+          if (this.lineNumbers) {
+            entry.number = document.createElement('span'); entry.number.className = 'gutter-number';
+            entry.numberTextNode = document.createElement('span'); entry.numberTextNode.className = 'gutter-number-text';
+            entry.number.append(entry.numberTextNode); node.append(entry.number);
+          }
           if (this.timestamps) { entry.time = document.createElement('span'); entry.time.className = 'gutter-time'; node.append(entry.time); }
           this.rows.push(entry);
           root.append(node);
@@ -648,7 +674,11 @@ export class TerminalGutterAddon {
         if (number) {
           if (entry.numberWidth !== numberWidth) { number.style.width = numberWidth; entry.numberWidth = numberWidth; }
           const value = populated ? String(absolute + 1) : '';
-          if (entry.numberText !== value) { number.textContent = value; entry.numberText = value; }
+          if (entry.numberText !== value) {
+            entry.numberTextNode.textContent = value;
+            entry.numberTextNode.style.transform = value.length > digits ? `scaleX(${digits / value.length})` : '';
+            entry.numberText = value;
+          }
         }
         if (time) {
           const stamp = timestamp === undefined ? '' : String(timestamp);
@@ -701,6 +731,7 @@ export class TerminalGutterAddon {
     this.trimListener?.dispose();
     this.insertListener?.dispose();
     this.deleteListener?.dispose();
+    this.resizeListener?.dispose();
     for (const listener of this.listeners) listener.dispose();
     this.element.removeEventListener('wheel', this.wheel);
     this.element.replaceChildren();

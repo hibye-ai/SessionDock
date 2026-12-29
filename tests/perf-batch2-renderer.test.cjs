@@ -14,6 +14,44 @@ const { createLayoutPersistence, createOperationsReads, createSessionIndex } = r
 const { installAdvancedTerminalUI } = require('../src/renderer/advanced-terminal-ui.js');
 const { createTerminalResourceManager } = require('../src/renderer/terminal-resource-manager.js');
 
+test('bulk reflow maps timestamps across retained ranges, gaps and wrapped boundaries', () => {
+  for (const kind of [1, -1]) for (let seed = 1; seed <= 40; seed++) {
+    const ranges = new TimestampRanges({ maxRanges: 3, maxRetainedRanges: Infinity, maxRetainedRows: Infinity });
+    const rows = [];
+    for (let i = 0; i < 80; i++) {
+      const timestamp = (i + seed) % 7 ? 100 + i : undefined;
+      rows.push(timestamp);
+      if (timestamp) ranges.add(i + 10, i + 11, timestamp, i % 11 === 0 ? { firstWrappedTimestamp: timestamp + 1000 } : {});
+      if (timestamp && i % 11 === 0) rows[i] += 1000;
+    }
+    const events = [];
+    let offset = 0;
+    for (let original = 2; original < 75; original += 2 + (seed + original) % 4) {
+      const index = original + offset;
+      events.push({ index, amount: kind });
+      if (kind > 0) { rows.splice(index, 0, rows[index - 1]); offset++; }
+      else { rows.splice(index, 1); offset--; }
+    }
+    ranges.reflow(events, 10);
+    assert.deepEqual(rows.map((_, i) => ranges.timestampAt(i + 10)), rows, `kind=${kind} seed=${seed}`);
+    ranges.trimStart(25);
+    assert.equal(ranges.timestampAt(24), undefined);
+    assert.equal(ranges.timestampAt(25), rows[15]);
+  }
+});
+
+test('gutter keeps timestamps beyond the old retention limits and releases trimmed history', t => {
+  clock(t);
+  const gutter = new TerminalGutterAddon(dom(t).doc.createElement('div'), {});
+  for (let i = 0; i < 105000; i++) gutter.ranges.add(i, i + 1, i + 1);
+  assert.equal(gutter.ranges.timestampAt(0), 1);
+  gutter.ranges.add(105000, 370000, 200000);
+  assert.equal(gutter.ranges.timestampAt(0), 1);
+  gutter.ranges.trimStart(104999);
+  assert.equal(gutter.ranges.timestampAt(0), undefined);
+  assert.equal(gutter.ranges.timestampAt(104999), 105000);
+});
+
 function replace(t, object, key, value) {
   const previous = Object.getOwnPropertyDescriptor(object, key);
   Object.defineProperty(object, key, { value, configurable: true, writable: true });

@@ -28,6 +28,7 @@ export function createGutterAdapter(terminal) {
     },
     isWrapped(line) { return !!line?.isWrapped; },
     cursorRow() { const buffer = terminal?.buffer?.active; return buffer ? buffer.baseY + buffer.cursorY : 0; },
+    normalCursorRow() { const buffer = core?._bufferService?.buffers?.normal; return buffer ? buffer.ybase + buffer.y : null; },
     baseY() { return terminal?.buffer?.active?.baseY ?? 0; },
     viewportY() { return terminal?.buffer?.active?.viewportY ?? 0; },
     bufferType() { return terminal?.buffer?.active?.type ?? 'normal'; },
@@ -35,6 +36,17 @@ export function createGutterAdapter(terminal) {
     onInsert(listener) { return this.lines?.onInsert?.(listener); },
     onDelete(listener) { return this.lines?.onDelete?.(listener); },
     onBufferChange(listener) { return terminal?.buffer?.onBufferChange?.(listener); },
+    onNormalResize(begin, end) {
+      const buffer = core?._bufferService?.buffers?.normal;
+      if (!buffer || typeof buffer.resize !== 'function') return null;
+      const original = buffer.resize;
+      function wrapped(...args) {
+        begin();
+        try { return original.apply(this, args); } finally { end(); }
+      }
+      buffer.resize = wrapped;
+      return { dispose() { if (buffer.resize === wrapped) buffer.resize = original; } };
+    },
   };
 }
 
@@ -244,11 +256,11 @@ export class TimestampRanges {
   _retain(range) {
     if (!(this.maxRetainedRanges > 0) || !(this.maxRetainedRows > 0)) return;
     const last = this.retained[this.retained.length - 1];
-    if (last && last.timestamp === range.timestamp && last.end === range.start) {
+    if (last && last.timestamp === range.timestamp && last.end === range.start && range.firstWrappedTimestamp === undefined) {
       last.end = range.end;
       this.retainedRows += range.end - range.start;
     } else {
-      this.retained.push({ start: range.start, end: range.end, timestamp: range.timestamp });
+      this.retained.push({ ...range });
       this.retainedRows += range.end - range.start;
     }
     // Evict by rows, oldest first: the budget is what keeps the structure bounded,
@@ -319,6 +331,74 @@ export class TimestampRanges {
     this.head = 0;
     this._recount();
     if (this.ranges.length > this.maxRanges) this._compact();
+  }
+
+  // xterm emits ascending insertions or deletions for a reflow. Map all
+  // ranges in one sweep instead of shifting the entire suffix per event.
+  reflow(events, origin) {
+    if (!events.length) return;
+    const kind = events[0].amount > 0 ? 1 : -1;
+    let cumulative = 0, previous = -Infinity;
+    const changes = [];
+    for (const event of events) {
+      const amount = Math.abs(event.amount);
+      const index = origin + event.index - cumulative;
+      if (Math.sign(event.amount) !== kind || index < previous) {
+        for (const item of events) this.reflow([item], origin);
+        return;
+      }
+      changes.push({ index, amount });
+      previous = index;
+      cumulative += event.amount;
+    }
+    const source = [
+      ...this.retained.slice(this.retainedHead).map(range => ({ range, retained: true })),
+      ...this.ranges.slice(this.head).map(range => ({ range, retained: false }))
+    ];
+    const live = [], retained = [];
+    let at = 0, cursor = source[0]?.range.start ?? 0, delta = 0;
+    const append = (entry, start, end, offset) => {
+      if (end <= start) return;
+      const range = entry.range, list = entry.retained ? retained : live;
+      const item = { ...range, start: start + offset, end: end + offset };
+      if (start !== range.start) item.firstWrappedTimestamp = undefined;
+      const last = list[list.length - 1];
+      if (last && last.end === item.start && last.timestamp === item.timestamp && item.firstWrappedTimestamp === undefined && last.epoch === item.epoch) last.end = item.end;
+      else list.push(item);
+    };
+    const consume = (end, keep) => {
+      while (at < source.length) {
+        const entry = source[at], range = entry.range;
+        if (cursor < range.start) cursor = range.start;
+        if (cursor >= end) break;
+        const stop = Math.min(end, range.end);
+        if (keep) append(entry, cursor, stop, delta);
+        cursor = stop;
+        if (cursor >= range.end) { at++; cursor = source[at]?.range.start ?? end; }
+      }
+    };
+    for (const change of changes) {
+      consume(change.index, true);
+      if (kind > 0) {
+        // Newly wrapped rows carry the preceding row's receive time.
+        const row = change.index - 1, stamp = this.timestampAt(row);
+        if (stamp !== undefined) {
+          const old = this.find(row) || this._findRetained(row);
+          const entry = { range: { timestamp: stamp, epoch: old.epoch }, retained: !this.find(row) };
+          append(entry, change.index, change.index + change.amount, delta);
+        }
+        delta += change.amount;
+      } else {
+        consume(change.index + change.amount, false);
+        delta -= change.amount;
+      }
+    }
+    consume(Infinity, true);
+    this.ranges = live; this.head = 0;
+    this.retained = retained; this.retainedHead = 0;
+    this._recount();
+    this.retainedRows = retained.reduce((sum, range) => sum + range.end - range.start, 0);
+    if (this.size > this.maxRanges) this._compact();
   }
 
   // Ranges are absolute (origin = total rows trimmed away), so a trim only

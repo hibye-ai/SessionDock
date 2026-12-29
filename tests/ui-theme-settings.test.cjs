@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { SessionStore } = require('../src/lib/session-store.cjs');
+const { terminalAppearance, createScrollbackController } = require('../src/lib/terminal-appearance.cjs');
 const { DEFAULT_UI_THEME, UI_THEMES, normalizeUiTheme } = require('../src/lib/ui-themes.cjs');
 
 const device = { name: 'Sample router', host: '192.0.2.10', username: 'netops' };
@@ -15,6 +16,87 @@ function fixture(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return { root, open: () => new SessionStore(root) };
 }
+
+test('scrollback defaults for new and legacy profiles while explicit values survive reload', t => {
+  const { open } = fixture(t);
+  const store = open();
+  assert.equal(store.getSettings().scrollback, 0);
+  assert.equal(terminalAppearance({}).scrollback, 0);
+  assert.equal(terminalAppearance({ scrollback: undefined }).scrollback, 0);
+  assert.equal(fs.existsSync(store.filePath), false);
+
+  store.saveSettings({ scrollback: 10000 });
+  assert.equal(open().getSettings().scrollback, 10000);
+  const legacy = JSON.parse(fs.readFileSync(store.filePath, 'utf8'));
+  delete legacy.settings.scrollback;
+  const raw = JSON.stringify(legacy);
+  fs.writeFileSync(store.filePath, raw);
+  assert.equal(open().getSettings().scrollback, 0);
+  assert.equal(fs.readFileSync(store.filePath, 'utf8'), raw);
+  legacy.settings.scrollback = 10000;
+  delete legacy.settings.scrollbackPreferenceRevision;
+  fs.writeFileSync(store.filePath, JSON.stringify(legacy));
+  assert.equal(open().getSettings().scrollback, 0);
+  legacy.settings.scrollback = 30000;
+  fs.writeFileSync(store.filePath, JSON.stringify(legacy));
+  assert.equal(open().getSettings().scrollback, 30000);
+
+  for (const scrollback of [0, 1000, 10000, 30000, 100000]) {
+    const current = open();
+    current.saveSettings({ scrollback });
+    assert.equal(open().getSettings().scrollback, scrollback);
+    assert.equal(terminalAppearance(open().getSettings()).scrollback, scrollback);
+  }
+  assert.throws(() => open().saveSettings({ scrollback: 999 }));
+});
+
+test('sessions inherit global scrollback or retain an explicit override after reload', t => {
+  const { open } = fixture(t);
+  const store = open();
+  const inherited = store.saveSession({ ...device, name: 'Inherited' });
+  const override = store.saveSession({ ...device, name: 'Override', scrollback: 10000 });
+  store.saveSettings({ scrollOnOutput: true, scrollOnKeypress: false });
+  for (const globalValue of [0, 30000, 10000, 45000]) {
+    const current = open();
+    current.saveSettings({ scrollback: globalValue });
+    const reopened = open();
+    const settings = reopened.getSettings();
+    const sessions = reopened.listSessions();
+    const inheritedProfile = sessions.find(session => session.id === inherited.id);
+    const overrideProfile = sessions.find(session => session.id === override.id);
+    assert.equal(inheritedProfile.scrollback, 0);
+    assert.equal(overrideProfile.scrollback, 10000);
+    assert.equal(terminalAppearance(settings, inheritedProfile).scrollback, globalValue);
+    assert.equal(terminalAppearance(settings, overrideProfile).scrollback, 10000);
+    assert.equal(settings.scrollOnOutput, true);
+    assert.equal(terminalAppearance(settings, inheritedProfile).scrollOnUserInput, false);
+  }
+});
+
+test('automatic growth warns once and continues scrolling if list allocation fails', () => {
+  let allocations = 0, warnings = 0, scrolls = 0;
+  const lines = { length: 1024, get maxLength() { return 1024; }, set maxLength(value) { allocations++; throw new RangeError('allocation failed'); }, get isFull() { return true; } };
+  const buffer = { lines, scrollTop: 0 };
+  const service = { rows: 24, cols: 80, buffers: { normal: buffer }, buffer, scroll() { scrolls++; }, resize() {} };
+  const terminal = { _core: { _bufferService: service }, options: { scrollback: 1000 } };
+  const controller = createScrollbackController(terminal, () => warnings++);
+  controller.apply({ scrollback: 0 });
+  service.scroll(); service.scroll();
+  assert.deepEqual({ allocations, warnings, scrolls, scrollback: terminal.options.scrollback }, { allocations: 1, warnings: 1, scrolls: 2, scrollback: 1000 });
+});
+
+test('automatic growth respects xterm maximum length including viewport rows', () => {
+  let warnings = 0, allocations = 0;
+  const lines = { length: 4294967295, maxLength: 4294967295, isFull: true };
+  const buffer = { lines, scrollTop: 0 };
+  const service = { rows: 24, cols: 80, buffers: { normal: buffer }, buffer, scroll() { allocations++; }, resize() {} };
+  const terminal = { _core: { _bufferService: service }, options: { scrollback: 4294967271 } };
+  createScrollbackController(terminal, () => warnings++).apply({ scrollback: 0 });
+  service.scroll();
+  assert.equal(terminal.options.scrollback, 4294967271);
+  assert.equal(warnings, 1);
+  assert.equal(allocations, 1);
+});
 
 test('new and legacy settings keep the previous default UI and original data', t => {
   const { open } = fixture(t);

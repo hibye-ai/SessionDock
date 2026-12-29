@@ -439,6 +439,7 @@ kbd { font: 11px var(--font-ui); color: var(--subtle); white-space: nowrap; }
 .terminal-gutter { position: relative; flex: 0 0 auto; width: 0; overflow: hidden; color: var(--gutter-text); border-right: 1px solid var(--line); margin-right: 6px; font-variant-numeric: tabular-nums; user-select: none; }
 .terminal-gutter-row { position: absolute; left: 0; right: 0; display: flex; white-space: nowrap; }
 .gutter-number { flex: 0 0 auto; text-align: right; padding-right: 1ch; }
+.gutter-number-text { display: inline-block; transform-origin: right center; }
 .gutter-time { flex: 0 0 9ch; text-align: left; color: var(--gutter-text); }
 /* Same time as the row above: still present but receded, so changes stand out. */
 .gutter-time.repeat { color: var(--gutter-faint); }

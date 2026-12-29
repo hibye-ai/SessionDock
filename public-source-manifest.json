@@ -405,7 +405,7 @@
     },
     {
       "path": "src/lib/session-store.cjs",
-      "sha256": "1b82d63dae0e059c74b3c0610a3886bf225dce7b7e0427bb384ba11aba7a9b34"
+      "sha256": "824c7d4c7fbe3bb5c95133e8cc7cd4d05139dc35e79031c61a885009e10557e1"
     },
     {
       "path": "src/lib/session-table-ipc.cjs",
@@ -465,7 +465,7 @@
     },
     {
       "path": "src/lib/terminal-appearance.cjs",
-      "sha256": "6581182ed4e314f4ddf94690727a2091610433bf660e34ee0a62f7cf9feb964b"
+      "sha256": "f3a2bfbbffcc6582fb8f4dd9a62ef00c46d09b44dd1a7f35c83458e57ffff83f"
     },
     {
       "path": "src/lib/terminal-encoding.cjs",
@@ -549,7 +549,7 @@
     },
     {
       "path": "src/renderer/app.js",
-      "sha256": "47026bf18f08022616d5fc9a54a659b616a3e5539c8a157808afa7e0e624b22d"
+      "sha256": "24f6d9234658c26341dd3d17e6929b0fc0dde5e8ed41940d8ace48fc540000ec"
     },
     {
       "path": "src/renderer/batch-export-feedback.cjs",
@@ -577,7 +577,7 @@
     },
     {
       "path": "src/renderer/desktop.css",
-      "sha256": "7b28d388d8ecc9ffa67209cc1a0b97b40066affc9ee704537e1af2a13b684a1f"
+      "sha256": "80d186368a6fec2e64214bc20300a6430414d807918fdb40a76069d31352e151"
     },
     {
       "path": "src/renderer/font-picker.css",
@@ -593,7 +593,7 @@
     },
     {
       "path": "src/renderer/index.html",
-      "sha256": "3c5b8f4993f233f9c5fb994803e555337001e6e3df2362cc887e961c880cef7d"
+      "sha256": "5463832c2b7eb5b90336a21756392b9dc0cd65e61383a7864409132bef9028e2"
     },
     {
       "path": "src/renderer/layout-persistence.cjs",
@@ -669,11 +669,11 @@
     },
     {
       "path": "src/renderer/terminal-gutter-addon.js",
-      "sha256": "7851fc55e17affe531f04f443c037dbcdaeebead0514c1a06e33a4a46ee96e1a"
+      "sha256": "11986b906377fe3cbc9112d8d900389ee806065de5a9fe3a27dc8d8c0d45c083"
     },
     {
       "path": "src/renderer/terminal-gutter-metadata.js",
-      "sha256": "522c70042c8397a572c63b0fb7d6a6304f7172439a20b42192fbb9ca902bed82"
+      "sha256": "1a1e97c82d77fd57e44f880d4e2acd3f11624369d895564ad8c7da44543f02cf"
     },
     {
       "path": "src/renderer/terminal-keymap.cjs",
@@ -800,7 +800,7 @@
     },
     {
       "path": "tests/browser/session-recovery.test.cjs",
-      "sha256": "fc0bd8078d3405845667f1012ca21dffb7d6fe3df47442860974bad6194e88a5"
+      "sha256": "1f0d6b4cfa67414473a4b8c5eb2b2c72fb27b09ef971fb26b5a8529ba73d6d82"
     },
     {
       "path": "tests/browser/sftp-keyboard.test.cjs",
@@ -899,7 +899,7 @@
     },
     {
       "path": "tests/perf-batch2-renderer.test.cjs",
-      "sha256": "0662d33aace7c5ea8fae6a822c8210a0dad76764ed19e3c5e3f08b487ebd2416"
+      "sha256": "05bca39655b0ca3d8d2feb314d96b3ed77210649dcd053d83d0a7b29d103819b"
     },
     {
       "path": "tests/perf-lib-fixes.test.cjs",
@@ -971,7 +971,7 @@
     },
     {
       "path": "tests/ui-theme-settings.test.cjs",
-      "sha256": "69e6b7e0b77c8fd5bc5726462cd977393ada118fde2ee70da6da85fd443fddb5"
+      "sha256": "2a6c2ade842b803478f28d303737d61c7ed31b97bf90e5924f0fc18e381bf3ef"
     },
     {
       "path": "tests/unsigned-release-fixture.cjs",

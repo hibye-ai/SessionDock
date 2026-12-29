@@ -1,5 +1,7 @@
 'use strict';
 
+const DEFAULT_SCROLLBACK = 0;
+const INITIAL_AUTO_SCROLLBACK = 1000;
 const APPEARANCE_DEFAULTS = Object.freeze({ fontFamily: 'Consolas', fontWeight: 'normal', lineHeight: 1, letterSpacing: 0, terminalTransparency: 0, scrollOnOutput: false, scrollOnKeypress: true, visualBell: false });
 const FONT_FALLBACKS = ['Consolas', 'Malgun Gothic'];
 const FONT_SUGGESTIONS = ['Consolas', 'Cascadia Code', 'Cascadia Mono', 'D2Coding', 'D2Coding ligature', 'JetBrains Mono', 'Lucida Console', 'Roboto Mono', 'Source Code Pro'];
@@ -29,7 +31,7 @@ function appearanceSettings(input, previous = APPEARANCE_DEFAULTS, session = fal
   return result;
 }
 function terminalAppearance(settings, profile = {}) {
-  const global = { ...APPEARANCE_DEFAULTS, fontSize: 14, scrollback: 10000, ...settings };
+  const global = { ...APPEARANCE_DEFAULTS, fontSize: 14, ...settings, scrollback: settings?.scrollback ?? DEFAULT_SCROLLBACK };
   const family = profile.fontFamily || global.fontFamily;
   return {
     fontFamily: [...new Set([family, ...FONT_FALLBACKS])].map(name => JSON.stringify(name)).join(', ') + ', monospace',
@@ -41,4 +43,65 @@ function terminalAppearance(settings, profile = {}) {
     scrollOnUserInput: global.scrollOnKeypress
   };
 }
-module.exports = { APPEARANCE_DEFAULTS, APPEARANCE_KEYS, SESSION_APPEARANCE_KEYS, FONT_SUGGESTIONS, appearanceSettings, terminalAppearance };
+// Grow xterm's circular list before its scroll operation recycles a row.
+function createScrollbackController(terminal, onLimit = () => {}) {
+  const service = terminal?._core?._bufferService;
+  if (!service?.buffers?.normal?.lines || typeof service.scroll !== 'function' || typeof service.resize !== 'function') throw new Error('xterm 스크롤 버퍼를 사용할 수 없습니다.');
+  const MAX = 4294967295, originalScroll = service.scroll, originalResize = service.resize;
+  let automatic = false, warned = false, blocked = false;
+  function warn() { if (!warned) { warned = true; onLimit(); } }
+  function ensure(required, rows) {
+    const maxHistory = MAX - Math.max(service.rows, rows);
+    const needed = Math.max(0, required - Math.min(service.rows, rows));
+    if (needed > maxHistory) { blocked = true; warn(); return; }
+    if (terminal.options.scrollback >= needed) return;
+    if (blocked) return;
+    const target = Math.min(maxHistory, Math.max(needed, Math.ceil(terminal.options.scrollback * 1.5), INITIAL_AUTO_SCROLLBACK));
+    // Leave space for the new backing array and the existing terminal data.
+    const memory = globalThis.performance?.memory;
+    if (memory && Number.isFinite(memory.jsHeapSizeLimit) && Number.isFinite(memory.usedJSHeapSize) && (target + service.rows) * 16 > (memory.jsHeapSizeLimit - memory.usedJSHeapSize)) { blocked = true; warn(); return; }
+    try {
+      // Allocate before changing the option. xterm's event emitter catches
+      // listener exceptions, so allocation inside its option handler cannot
+      // be recovered reliably by the caller.
+      service.buffers.normal.lines.maxLength = target + service.rows;
+      terminal.options.scrollback = target;
+    } catch (error) {
+      blocked = true; warn();
+    }
+  }
+  service.scroll = function (...args) {
+    const buffer = service.buffers.normal;
+    if (automatic && service.buffer === buffer && buffer.scrollTop === 0 && buffer.lines.isFull) ensure(buffer.lines.length + 1, service.rows);
+    return originalScroll.apply(this, args);
+  };
+  service.resize = function (cols, rows) {
+    if (automatic) {
+      const lines = service.buffers.normal.lines;
+      // A wide character can leave one unused cell per reflowed row.
+      let estimate = lines.length + Math.max(0, rows - service.rows);
+      if (cols < service.cols && cols >= 2) {
+        let cells = 0, group = 0;
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines.get(i), next = i + 1 < lines.length ? lines.get(i + 1) : null;
+          group++;
+          cells += next?.isWrapped ? service.cols : line.getTrimmedLength();
+          if (!next?.isWrapped) {
+            estimate += Math.max(0, Math.ceil(cells / (cols - 1)) - group);
+            cells = 0; group = 0;
+          }
+        }
+      }
+      ensure(estimate, rows);
+    }
+    return originalResize.apply(this, arguments);
+  };
+  return {
+    apply(options) {
+      automatic = options.scrollback === DEFAULT_SCROLLBACK;
+      const scrollback = automatic ? Math.max(terminal.options.scrollback, INITIAL_AUTO_SCROLLBACK) : options.scrollback;
+      terminal.options = { ...options, scrollback };
+    }
+  };
+}
+module.exports = { DEFAULT_SCROLLBACK, INITIAL_AUTO_SCROLLBACK, APPEARANCE_DEFAULTS, APPEARANCE_KEYS, SESSION_APPEARANCE_KEYS, FONT_SUGGESTIONS, appearanceSettings, terminalAppearance, createScrollbackController };

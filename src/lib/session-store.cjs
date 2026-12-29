@@ -11,7 +11,7 @@ const { DEFAULT_LOG_SETTINGS, validateLogTemplate } = require('./logging-setting
 const { layoutSettings } = require('./layout-settings.cjs');
 const { normalizeTerminalEncoding } = require('./terminal-encoding.cjs');
 const { INTERACTION_DEFAULTS, interactionSettings } = require('./interaction-settings.cjs');
-const { APPEARANCE_DEFAULTS, appearanceSettings } = require('./terminal-appearance.cjs');
+const { DEFAULT_SCROLLBACK, APPEARANCE_DEFAULTS, appearanceSettings } = require('./terminal-appearance.cjs');
 const { DEFAULT_UI_THEME, normalizeUiTheme } = require('./ui-themes.cjs');
 const { normalizeKeymap } = require('../renderer/terminal-keymap.cjs');
 const { normalizeOverrides, effectiveBindings, validateOverrides, collectSendTextKeys } = require('./shortcut-config.cjs');
@@ -35,7 +35,7 @@ const BATCH_TEMPLATE_SCHEMA = 1;
 // absent") is a single state; `#checkTemplateRevision` accepts it only while the
 // file is still absent.
 const EMPTY_TEMPLATE_REVISION = '__empty__';
-const DEFAULT_SETTINGS = Object.freeze({ fontSize: 14, scrollback: 10000, theme: 'dark', uiTheme: DEFAULT_UI_THEME, terminalColorScheme: 'wind', semanticColoring: true, terminalLineNumbers:false, terminalTimestamps:false, ...APPEARANCE_DEFAULTS, ...DEFAULT_LOG_SETTINGS, batchAutoSave:false, logFormatPreferenceRevision: LOG_FORMAT_PREFERENCE_REVISION, logRotateDaily: false, updateDirectory: '', updateFromLocalFolder: false, updateCheckOnStartup: true, updateSnoozeUntil: 0, keymap: [], shortcuts: {}, sharedCredentialBindings: {}, ...INTERACTION_DEFAULTS, quickUsername: '', layout: layoutSettings() });
+const DEFAULT_SETTINGS = Object.freeze({ fontSize: 14, scrollback: DEFAULT_SCROLLBACK, theme: 'dark', uiTheme: DEFAULT_UI_THEME, terminalColorScheme: 'wind', semanticColoring: true, terminalLineNumbers:false, terminalTimestamps:false, ...APPEARANCE_DEFAULTS, ...DEFAULT_LOG_SETTINGS, batchAutoSave:false, logFormatPreferenceRevision: LOG_FORMAT_PREFERENCE_REVISION, logRotateDaily: false, updateDirectory: '', updateFromLocalFolder: false, updateCheckOnStartup: true, updateSnoozeUntil: 0, keymap: [], shortcuts: {}, sharedCredentialBindings: {}, ...INTERACTION_DEFAULTS, quickUsername: '', layout: layoutSettings() });
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const value = (object, key, fallback) => own(object, key) && object[key] !== undefined ? object[key] : fallback;
 
@@ -294,7 +294,8 @@ function settings(input, previous = DEFAULT_SETTINGS, { fromDisk = false } = {})
     ...interactionSettings(input, previous),
     ...appearanceSettings(input, previous),
     fontSize: integer(value(input, 'fontSize', previous.fontSize), 'fontSize', 10, 48),
-    scrollback: integer(value(input, 'scrollback', previous.scrollback), 'scrollback', 1000, 100000),
+    scrollback: integer(value(input, 'scrollback', previous.scrollback), 'scrollback', 0, 100000),
+    scrollbackPreferenceRevision: 1,
     theme: string(value(input, 'theme', previous.theme), 'theme', 5, { empty: false }),
     uiTheme: normalizeUiTheme(value(input, 'uiTheme', previous.uiTheme)),
     terminalColorScheme: string(value(input, 'terminalColorScheme', previous.terminalColorScheme), 'terminalColorScheme', 10, { empty: false }),
@@ -323,6 +324,9 @@ function settings(input, previous = DEFAULT_SETTINGS, { fromDisk = false } = {})
     quickUsername: string(value(input,'quickUsername',previous.quickUsername),'quickUsername',256),
     layout: layoutSettings(value(input,'layout',previous.layout), previous.layout)
   };
+  if (result.scrollback > 0 && result.scrollback < 1000) fail('scrollback must be 0 or from 1000 to 100000');
+  if (own(input, 'scrollbackPreferenceRevision') && input.scrollbackPreferenceRevision !== 1) fail('이전 출력 보관 설정 버전이 올바르지 않습니다.');
+  if (fromDisk && !own(input, 'scrollbackPreferenceRevision') && input.scrollback === 10000) result.scrollback = DEFAULT_SCROLLBACK;
   if (!['dark', 'light'].includes(result.theme)) fail('theme must be dark or light');
   if (!['wind', 'securecrt', 'classic'].includes(result.terminalColorScheme)) fail('터미널 색상은 WindTerm 또는 SecureCRT 방식을 선택해 주세요.');
   if(result.logDirectory&&!path.isAbsolute(result.logDirectory))fail('로그 저장 폴더는 절대 경로로 지정해 주세요.');

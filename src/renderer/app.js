@@ -36,7 +36,7 @@ import { SessionTreeModel, viewportRange } from './session-tree-model.cjs';
 import { SessionFinder } from './session-finder.cjs';
 import { quickConnectionProtocol, protocolForEditedPort, isPortRefusedError, isConnectionTimeout, telnetFallbackPorts, telnetFallbackAddress } from './connection-choice.cjs';
 import { TerminalGutterAddon } from './terminal-gutter-addon.js';
-import { APPEARANCE_DEFAULTS, APPEARANCE_KEYS, SESSION_APPEARANCE_KEYS, FONT_SUGGESTIONS, appearanceSettings, terminalAppearance } from '../lib/terminal-appearance.cjs';
+import { DEFAULT_SCROLLBACK, INITIAL_AUTO_SCROLLBACK, createScrollbackController, APPEARANCE_DEFAULTS, APPEARANCE_KEYS, SESSION_APPEARANCE_KEYS, FONT_SUGGESTIONS, appearanceSettings, terminalAppearance } from '../lib/terminal-appearance.cjs';
 import { applyPasswordVisibility, passwordToggleLabel } from './password-visibility.js';
 import { normalizeUiTheme } from '../lib/ui-themes.cjs';
 import { createUiThemeController } from './themes/theme-runtime.js';
@@ -81,7 +81,7 @@ const $ = id => document.getElementById(id);
 const uiThemes = createUiThemeController(document);
 const savedUiTheme = () => normalizeUiTheme(state.settings.uiTheme);
 const EARLY_BUFFER_MAX_EVENTS=64,EARLY_BUFFER_MAX_BYTES=512*1024,EARLY_BUFFER_GLOBAL_BYTES=2*1024*1024,EARLY_BUFFER_TTL_MS=10000;
-const state = { sessions: [], snippets: [], settings: { fontSize: 14, scrollback: 10000, theme: 'dark' }, settingsLoaded: false, runtimeTransparent: false, connections: new Map(), active: null, filter: 'all', search: '', selected: null, split: false, files: false, remotePath: '.', editId: null, snippetId: null, eventBuffer: new Map(), earlyBufferBytes: 0, encryptionAvailable: false };
+const state = { sessions: [], snippets: [], settings: { fontSize: 14, scrollback: DEFAULT_SCROLLBACK, theme: 'dark' }, settingsLoaded: false, runtimeTransparent: false, connections: new Map(), active: null, filter: 'all', search: '', selected: null, split: false, files: false, remotePath: '.', editId: null, snippetId: null, eventBuffer: new Map(), earlyBufferBytes: 0, encryptionAvailable: false };
 Object.assign(state, { folders: [], selectedFolder: '', folderEdit: '', moveId: null, emptyWorkspace: true, collapsed: new Set(), snippetsVisible: false, commandVisible: true, splitDirection: 'columns', quick: false });
 Object.assign(state, { selection: new Set(), selectionAnchor: null, moveIds: [], treeDrag: null, treeMoveBusy: false, tabDrag: null, tabDragMeta: null, groupDrag: null, splitTracks: { columns: [1, 1], rows: [1] }, sharedSources: [] });
 const splitTabs = createSplitTabStore();
@@ -719,7 +719,7 @@ function applySettings() {
   for (const connection of state.connections.values()) {
     const saved = !connection.profile.temporary && sessionById(connection.sessionId);
     const profile = saved ? { ...connection.profile, ...Object.fromEntries(SESSION_APPEARANCE_KEYS.map(key => [key, saved[key]])) } : connection.profile;
-    connection.terminal.options = { ...terminalAppearance(state.settings, profile), ...(connection.fontZoomSize?{fontSize:connection.fontZoomSize}:{}) };
+    connection.scrollback.apply({ ...terminalAppearance(state.settings, profile), ...(connection.fontZoomSize?{fontSize:connection.fontZoomSize}:{}) });
     connection.pane.classList.toggle('regular-output', connection.terminal.options.fontWeight === 'normal');
     connection.compatibility?.update({sessionKeymap:saved?saved.keymap:connection.profile.keymap,globalKeymap:state.settings.keymap||[],protocol:connection.protocol||'ssh',ctrlArrowMode:(saved||connection.profile).ctrlArrowMode});
     connection.semantic.configure(terminalSettings, state.semanticBackground); connection.gutter.configure({...state.settings,...connection.gutterOverrides});
@@ -949,7 +949,7 @@ function openSettings() {
   form.elements.logDirectory.placeholder=state.defaultLogDirectory;
   $('log-template-preset').value=[...$('log-template-preset').options].some(option=>option.value===state.settings.logFilenameTemplate)?state.settings.logFilenameTemplate:'';
   getShortcutSettings().open(state.settings.shortcuts, { sendTextKeys: collectSendTextKeys(state.settings.keymap, state.sessions) });
-  $('settings-form-error').textContent='';settingsBaseline=settingsSnapshot();showSettingsPage('general');$('settings-dialog').showModal();updateLogPreview();updateColorPreview();loadFontChoices();
+  validateGlobalScrollback();$('settings-form-error').textContent='';settingsBaseline=settingsSnapshot();showSettingsPage('general');$('settings-dialog').showModal();updateLogPreview();updateColorPreview();loadFontChoices();
   refreshUpdateStatus().catch(showError);
 }
 let fontChoices,installedFontFamilies=[...FONT_SUGGESTIONS];
@@ -1860,10 +1860,13 @@ function createTerminal(id, session, logLoss) {
   meta.title = meta.textContent;
   heading.append(el('span', 'tiny-dot'), el('span', 'pane-title', session.name), meta, actions);
   const mount = el('div', 'terminal-mount'), body = el('div', 'terminal-body'), gutter = el('div', 'terminal-gutter hidden'); gutter.setAttribute('aria-hidden', 'true'); body.append(gutter, mount); pane.append(heading, body);
-  const terminal = new Terminal({ ...terminalAppearance(state.settings,session), theme: state.terminalTheme, allowTransparency: true, allowProposedApi: true, convertEol: false, minimumContrastRatio: terminalContrast(state.settings), screenReaderMode: false });
+  const initialAppearance = terminalAppearance(state.settings,session);
+  const terminal = new Terminal({ ...initialAppearance, scrollback: initialAppearance.scrollback || INITIAL_AUTO_SCROLLBACK, theme: state.terminalTheme, allowTransparency: true, allowProposedApi: true, convertEol: false, minimumContrastRatio: terminalContrast(state.settings), screenReaderMode: false });
+  const scrollback = createScrollbackController(terminal, () => toast('이전 출력을 더 보관할 수 없습니다. 메모리와 터미널 크기를 확인하세요.'));
+  scrollback.apply(initialAppearance);
   pane.classList.toggle('regular-output', terminal.options.fontWeight === 'normal');
   const fit = new FitAddon(), search = new TerminalSearch(); terminal.loadAddon(fit); terminal.loadAddon(search); $('terminal-panes').append(pane); terminal.open(mount);
-  const record = { id, sessionId: session.id, profile: { ...session }, protocol:session.protocol||'ssh', name: session.name, host: session.host, port:session.port, username:session.username, status: 'connecting', terminal, fit, search, pane, mount, logging: false, overlay: null, reconnectTimer: null, manualDisconnect: false, reconnecting: false, everConnected: false, telnetFallback: false };
+  const record = { id, sessionId: session.id, profile: { ...session }, protocol:session.protocol||'ssh', name: session.name, host: session.host, port:session.port, username:session.username, status: 'connecting', terminal, scrollback, fit, search, pane, mount, logging: false, overlay: null, reconnectTimer: null, manualDisconnect: false, reconnecting: false, everConnected: false, telnetFallback: false };
   applyLogLoss(record, logLoss);
   record.authenticationPrompt = createAuthenticationPromptTracker();
   // Tracks whole-screen repaints (device pagers such as ExtremeXOS `show ports`)
@@ -3882,7 +3885,7 @@ async function reconnectTerminal(c, { automatic = false } = {}) {
     c.name = profile.name; c.host = profile.host; c.port = profile.port; c.username = profile.username; c.protocol = profile.protocol || 'ssh';
     c.pane.dataset.connectionId = result.id; syncPaneHeading(c);
     c.overlay?.remove(); c.overlay = null;
-    c.terminal.options = terminalAppearance(state.settings,profile);
+    c.scrollback.apply(terminalAppearance(state.settings,profile));
     c.pane.classList.toggle('regular-output', c.terminal.options.fontWeight === 'normal');
     // Cancel unfinished escapes, leave the alternate buffer, release mouse
     // tracking and perform a local DECSTR before any new remote output.
@@ -4422,7 +4425,11 @@ function showFirstInvalidPanel(event, selector, show) {
   if (details) details.open = true;
 }
 $('settings-form').addEventListener('invalid', event => showFirstInvalidPanel(event,'[data-settings-panel]',panel=>showSettingsPage(panel.dataset.settingsPanel)), true);
-$('settings-form').addEventListener('input',()=>{$('settings-form-error').textContent='';updateColorPreview();updateSettingsFooter();});
+function validateGlobalScrollback() {
+  const field = $('settings-form').elements.scrollback, value = Number(field.value);
+  field.setCustomValidity(field.value !== '' && value > 0 && value < 1000 ? '0 또는 1,000~100,000을 입력해 주세요.' : '');
+}
+$('settings-form').addEventListener('input',()=>{validateGlobalScrollback();$('settings-form-error').textContent='';updateColorPreview();updateSettingsFooter();});
 $('settings-form').addEventListener('change',updateSettingsFooter);
 // Brightness and UI color are independent controls, backed by the two
 // existing settings keys. Draft controls only repaint the small previews.

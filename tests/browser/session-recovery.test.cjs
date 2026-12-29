@@ -20,7 +20,7 @@ before(async () => {
   fs.cpSync(path.resolve(__dirname, '../..', css), path.join(root, css), { recursive: true });
   require('esbuild').buildSync({
     stdin: { resolveDir: source, contents: fs.readFileSync(path.join(source, 'app.js'), 'utf8') +
-      '\nwindow.qa={get finder(){return sessionFinder;},state,restoreWorkspace,activateTerminal,setSplit,closeTerminals,closeTerminal,openSession,refreshData,reconnectTerminal,pasteClipboard,openSnippet,openSettings,connectSession,sendCommand,openFolder,openSessionRename,openSessionMove,importSessions};' },
+      '\nwindow.qa={get finder(){return sessionFinder;},state,restoreWorkspace,activateTerminal,setSplit,closeTerminals,closeTerminal,openSession,refreshData,reconnectTerminal,pasteClipboard,openSnippet,openSettings,applySettings,connectSession,sendCommand,openFolder,openSessionRename,openSessionMove,importSessions};' },
     bundle: true, outfile: path.join(renderer, 'bundle.js')
   });
   browser = await chromium.launch({ args: ['--enable-begin-frame-control',
@@ -44,6 +44,91 @@ async function open(t, runner = browser) {
   await page.waitForFunction(() => document.body.dataset.ready, null, { polling: 10 });
   return { page, store };
 }
+
+test('automatic scrollback survives a large write, reflow, settings and reconnect', async t => {
+  const { page } = await open(t);
+  const result = await page.evaluate(async () => {
+    await qa.restoreWorkspace({ sessionIds: [qa.state.sessions[0].id], activeIndex: 0 });
+    const c = [...qa.state.connections.values()][0], term = c.terminal;
+    term.resize(117, 5);
+    const record = 'FIRST' + 'x'.repeat(175);
+    await new Promise(resolve => term.write((record + '\r\n').repeat(55000), resolve));
+    const normal = () => term._core._bufferService.buffers.normal;
+    const snapshot = () => ({ length: normal().lines.length, first: normal().lines.get(0).translateToString(true), early: Array.from({length: Math.min(20, normal().lines.length)}, (_, i) => normal().lines.get(i).translateToString(true)).join('\n'), capacity: normal().lines.maxLength });
+    const before = snapshot();
+    term.resize(78, 5);
+    const narrow = snapshot();
+    term.resize(117, 5);
+    const wide = snapshot();
+    qa.applySettings();
+    const afterSettings = snapshot();
+    await qa.reconnectTerminal(c);
+    await new Promise(resolve => term.write('', resolve));
+    const afterReconnect = snapshot();
+    return { before, narrow, wide, afterSettings, afterReconnect };
+  });
+  assert.ok(result.before.length > 100000, JSON.stringify(result));
+  assert.ok(result.narrow.length > result.before.length, JSON.stringify(result));
+  for (const key of ['before', 'narrow', 'wide', 'afterSettings', 'afterReconnect']) {
+    assert.equal(result[key].first, result.before.first, key);
+    assert.match(result[key].early, /FIRST/, key);
+  }
+  assert.ok(result.afterSettings.length >= result.wide.length);
+  assert.ok(result.afterReconnect.length >= result.wide.length);
+});
+
+test('automatic scrollback does not grow capacity on repeated height changes with no history', async t => {
+  const { page } = await open(t);
+  const result = await page.evaluate(async () => {
+    await qa.restoreWorkspace({ sessionIds: [qa.state.sessions[0].id], activeIndex: 0 });
+    const term = [...qa.state.connections.values()][0].terminal;
+    term.resize(117, 5);
+    const initial = term.options.scrollback;
+    for (let i = 0; i < 50; i++) { term.resize(117, 50); term.resize(117, 5); }
+    return { initial, final: term.options.scrollback };
+  });
+  assert.equal(result.final, result.initial);
+});
+
+test('line-number gutter keeps the grid stable while long records cross digit boundaries', async t => {
+  const { page } = await open(t);
+  const result = await page.evaluate(async () => {
+    await qa.restoreWorkspace({ sessionIds: [qa.state.sessions[0].id], activeIndex: 0 });
+    const c = [...qa.state.connections.values()][0], term = c.terminal, gutter = c.gutter;
+    gutter.configure({ terminalLineNumbers: true, terminalTimestamps: false });
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+    gutter.render(); c.fit.fit(); await settle();
+    const initialCols = term.cols, width = gutter.element.style.width, widths = [];
+    const write = text => new Promise(resolve => term.write(text, resolve));
+    const record = n => `ID${String(n).padStart(5, '0')}` + 'x'.repeat(170) + 'SUFFIX\r\n';
+    let done = 0;
+    for (const target of [4, 49, 499, 4999, 55000]) {
+      let batch = '';
+      while (done < target) batch += record(++done);
+      await write(batch + 'SPLIT' + 'z'.repeat(115));
+      gutter.render(); c.fit.fit(); await settle();
+      widths.push([term.cols, gutter.element.style.width]);
+      await write('z'.repeat(60) + 'TAIL\r\n');
+    }
+    const b = term.buffer.normal;
+    let text = '';
+    for (let i = 0; i < b.length; i++) text += b.getLine(i).translateToString(true);
+    const ids = (text.match(/ID\d{5}/g) || []).length;
+    const suffixes = (text.match(/SUFFIX/g) || []).length;
+    const tails = (text.match(/TAIL/g) || []).length;
+    gutter.trimmedRows = 10000000; gutter.revision++; gutter.render();
+    const large = { width: gutter.element.style.width, text: gutter.rows[0].numberTextNode.textContent, transform: gutter.rows[0].numberTextNode.style.transform };
+    gutter.configure({ terminalLineNumbers: false, terminalTimestamps: true });
+    gutter.render();
+    const timeOnly = gutter.element.style.width;
+    return { initialCols, width, widths, ids, suffixes, tails, large, timeOnly };
+  });
+  assert.equal(result.width, '8ch');
+  for (const [cols, width] of result.widths) { assert.equal(cols, result.initialCols); assert.equal(width, result.width); }
+  assert.equal(result.ids, 55000); assert.equal(result.suffixes, 55000); assert.equal(result.tails, 5);
+  assert.equal(result.large.width, result.width); assert.match(result.large.text, /^\d{8,}$/); assert.match(result.large.transform, /scaleX/);
+  assert.notEqual(result.timeOnly, result.width);
+});
 
 test('failed group close restores only the live owner and sends its latest PTY size', async t => {
   const { page } = await open(t);
