@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "publicationApproved": false,
-  "scope": "SessionDock 0.2.3 development sources, synthetic tests and Windows build inputs.",
+  "scope": "SessionDock 0.2.4 development sources, synthetic tests and Windows build inputs.",
   "files": [
     {
       "path": ".gitattributes",
@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "7d24dc0c5fd73325d66f99bde496056dc8da0046c3af0d4c12026ba11c04405c"
+      "sha256": "baaf9d7b057bf563efa9889c0637f579929c0e9b579e069c33c8539af9b0815f"
     },
     {
       "path": "assets/automation/python_bridge.py",
@@ -89,11 +89,11 @@
     },
     {
       "path": "docs/cta-download-dark.svg",
-      "sha256": "2ac258389ef7486c4018dcb788d40768bd0a911371da750ddd3c5a0e18bf9b31"
+      "sha256": "3306a090a2f30a1772d4cf4fcfffb1aa96fdff57e78680fc59aed34a3ea4e117"
     },
     {
       "path": "docs/cta-download-light.svg",
-      "sha256": "5faff75cfaa8966aa1e37ef27d07e6d1c62fcf3b27b7bbf755cee9a7256613f0"
+      "sha256": "90d43db1c9c101550571c27d38e37bd9cf5e742d6bd8bd980e6743d5b447aea3"
     },
     {
       "path": "docs/readme-hero.png",
@@ -101,11 +101,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "0cd2209c2b80230d50916d2d762a4cd08c8f3055c31e521d8f928c9a9ed2af17"
+      "sha256": "517b09efeac181f7be32ece9f1d3ef0693c268df4abb28ab18a4823886abbdbb"
     },
     {
       "path": "package.json",
-      "sha256": "e0fbbd91b043b44ea437e3561371d74302d8d05b87730d14327b510a07d41760"
+      "sha256": "09c48655a36ac67090d4933357f1cc271e6817779f5a7e0148e87d782c0c5e71"
     },
     {
       "path": "scripts/after-pack.cjs",
@@ -852,7 +852,7 @@
     },
     {
       "path": "tests/dependency-security.test.cjs",
-      "sha256": "6ff91f03292b15ddf8ceff88c8b52fbbcfb900f914136f4afe7548d6fd9dcf40"
+      "sha256": "3bcbc3f7f19fc3830226575a955886cf57033fafa2debad87cf882632aef8d4d"
     },
     {
       "path": "tests/device-password-batch.test.cjs",
@@ -923,7 +923,7 @@
     },
     {
       "path": "tests/release-config.test.cjs",
-      "sha256": "53cb9b5f017595c522ea7157bf178ea03fb402f9824825eb13c2d2c9239c6b3d"
+      "sha256": "3b239885d5ce330e70e167881af2cf756036a41a5ade01cfaa01419f3d16458c"
     },
     {
       "path": "tests/session-data-feedback.test.cjs",
@@ -935,11 +935,11 @@
     },
     {
       "path": "tests/sessiondock-017-import-copy.test.cjs",
-      "sha256": "b7fcf8a1ad8cb2d86925b1ec1cfe0fa0af82180f42e68f227a509bcac85ec25b"
+      "sha256": "5f2b6bad18bf1e7f23cad12d07da822450aec3691e8dcea3d1c7c2fe2e45d665"
     },
     {
       "path": "tests/sessiondock-017-update-notes.test.cjs",
-      "sha256": "e7640844ffc7ea964f49dcba30fed66c71b6ed4f1c5b155622bb24a99cf3be68"
+      "sha256": "4694ca3a5a41396d280ce9209cac01dbb88a071cf76df31f24384c14d1734d63"
     },
     {
       "path": "tests/sftp-download-size.test.cjs",
